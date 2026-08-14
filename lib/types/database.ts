@@ -1,0 +1,370 @@
+export type BusinessRole = 'owner' | 'admin' | 'staff'
+
+export type IntegrationProvider = 'whatsapp' | 'paystack'
+
+export interface Profile {
+  id: string
+  email: string
+  full_name: string | null
+  avatar_url: string | null
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Business {
+  id: string
+  name: string
+  slug: string | null
+  logo: string | null
+  description: string | null
+  status: string
+  owner_id: string
+  created_at: string
+  updated_at: string
+}
+
+export type UserBusiness = Business & { role: BusinessRole }
+
+export interface BusinessMember {
+  id: string
+  business_id: string
+  user_id: string
+  role: BusinessRole
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessMemberWithProfile extends BusinessMember {
+  email: string | null
+  full_name: string | null
+}
+
+export interface AuditLog {
+  id: string
+  user_id: string | null
+  business_id: string | null
+  action: string
+  table_name: string
+  record_id: string | null
+  old_data: Record<string, unknown> | null
+  new_data: Record<string, unknown> | null
+  ip_address: string | null
+  user_agent: string | null
+  created_at: string
+}
+
+export interface IntegrationConnection {
+  id: string
+  business_id: string
+  provider: IntegrationProvider
+  status: 'connected' | 'disconnected' | 'error'
+  external_id: string | null
+  phone_number: string | null
+  last_error: string | null
+  connected_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 — Business core
+// ---------------------------------------------------------------------------
+
+export type CategoryStatus = 'active' | 'inactive'
+
+export interface Category {
+  id: string
+  business_id: string
+  name: string
+  description: string | null
+  status: CategoryStatus
+  created_at: string
+  updated_at: string
+}
+
+export type ProductStatus = 'active' | 'inactive' | 'archived'
+export type ProductAvailability = 'available' | 'unavailable'
+export type InventoryStatus = 'in_stock' | 'low_stock' | 'out_of_stock'
+
+export interface Product {
+  id: string
+  business_id: string
+  category_id: string | null
+  name: string
+  description: string | null
+  sku: string | null
+  price: number
+  currency: string
+  images: string[]
+  status: ProductStatus
+  availability: ProductAvailability
+  created_at: string
+  updated_at: string
+}
+
+export interface Inventory {
+  id: string
+  business_id: string
+  product_id: string
+  quantity: number
+  low_stock_threshold: number
+  updated_at: string
+}
+
+export type InventoryMovementType = 'RESTOCK' | 'SALE' | 'MANUAL_ADJUSTMENT' | 'RETURN' | 'CORRECTION'
+
+export interface InventoryMovement {
+  id: string
+  business_id: string
+  product_id: string
+  previous_quantity: number
+  new_quantity: number
+  change: number
+  type: InventoryMovementType
+  reason: string | null
+  reference_id: string | null
+  actor: string | null
+  created_at: string
+}
+
+export type CustomerStatus = 'active' | 'inactive'
+
+export interface Customer {
+  id: string
+  business_id: string
+  name: string
+  phone: string | null
+  email: string | null
+  address: string | null
+  notes: string | null
+  status: CustomerStatus
+  created_at: string
+  updated_at: string
+}
+
+export type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'ready' | 'completed' | 'cancelled'
+export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded'
+
+export interface Order {
+  id: string
+  business_id: string
+  customer_id: string | null
+  order_number: string
+  status: OrderStatus
+  payment_status: PaymentStatus
+  subtotal: number
+  discount: number
+  total: number
+  currency: string
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface OrderItem {
+  id: string
+  order_id: string
+  business_id: string
+  product_id: string | null
+  product_name: string
+  unit_price: number
+  quantity: number
+  subtotal: number
+}
+
+export interface OrderWithItems extends Order {
+  customer: Pick<Customer, 'id' | 'name' | 'phone' | 'email'> | null
+  items: OrderItem[]
+}
+
+export type PaymentLedgerStatus = 'pending' | 'successful' | 'failed' | 'refunded'
+
+export interface Payment {
+  id: string
+  business_id: string
+  order_id: string
+  amount: number
+  currency: string
+  status: PaymentLedgerStatus
+  provider: string | null
+  provider_reference: string | null
+  paid_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessSummary {
+  productCount: number
+  activeProductCount: number
+  lowStockCount: number
+  customerCount: number
+  pendingOrderCount: number
+  completedOrderCount: number
+  recentOrders: OrderWithItems[]
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 — Business knowledge & intelligence layer
+// ---------------------------------------------------------------------------
+
+export interface BusinessProfile {
+  id: string
+  business_id: string
+  phone: string | null
+  email: string | null
+  website: string | null
+  address: string | null
+  city: string | null
+  state: string | null
+  country: string
+  timezone: string
+  currency: string
+  industry: string | null
+  support_email: string | null
+  support_phone: string | null
+  social_links: Record<string, string>
+  created_at: string
+  updated_at: string
+}
+
+/** ISO week: 1 = Monday ... 7 = Sunday */
+export type DayOfWeek = 1 | 2 | 3 | 4 | 5 | 6 | 7
+
+export interface BusinessHours {
+  id: string
+  business_id: string
+  day_of_week: DayOfWeek
+  open_time: string
+  close_time: string
+  is_closed: boolean
+  label: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessDelivery {
+  id: string
+  business_id: string
+  delivery_available: boolean
+  delivery_fee: number
+  free_delivery_threshold: number | null
+  estimated_minutes: number | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessDeliveryZone {
+  id: string
+  business_id: string
+  name: string
+  fee: number
+  free_delivery_threshold: number | null
+  estimated_minutes: number | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessPaymentInfo {
+  id: string
+  business_id: string
+  accepted_methods: string[]
+  bank_name: string | null
+  account_name: string | null
+  account_number: string | null
+  payment_instructions: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type PolicyType =
+  | 'return'
+  | 'refund'
+  | 'cancellation'
+  | 'delivery'
+  | 'payment'
+  | 'privacy'
+  | 'customer_service'
+  | 'other'
+
+export interface BusinessPolicy {
+  id: string
+  business_id: string
+  type: PolicyType
+  title: string
+  content: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessFaq {
+  id: string
+  business_id: string
+  question: string
+  answer: string
+  category: string | null
+  is_active: boolean
+  position: number
+  created_at: string
+  updated_at: string
+}
+
+export type KnowledgeDocumentStatus = 'uploaded' | 'processing' | 'ready' | 'failed'
+
+export interface KnowledgeDocument {
+  id: string
+  business_id: string
+  file_name: string
+  storage_path: string
+  mime_type: string
+  size_bytes: number
+  status: KnowledgeDocumentStatus
+  status_message: string | null
+  title: string | null
+  source: string | null
+  chunk_count: number
+  extracted_at: string | null
+  archived_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface KnowledgeChunk {
+  id: string
+  business_id: string
+  document_id: string
+  chunk_index: number
+  content: string
+  source_title: string | null
+  source_location: string | null
+  created_at: string
+}
+
+export type KnowledgeSourceType = 'faq' | 'policy' | 'document'
+
+export interface KnowledgeSearchResult {
+  sourceType: KnowledgeSourceType
+  id: string
+  title: string
+  snippet: string
+  category?: string | null
+  policyType?: string | null
+  documentId?: string | null
+  documentName?: string | null
+  isActive?: boolean
+}
+
+export interface BusinessOpenStatus {
+  ok: boolean
+  open: boolean
+  day_closed: boolean
+  timezone: string
+  day_of_week: number
+  local_time: string
+  period?: { open_time: string; close_time: string; label?: string | null } | null
+  error?: string
+}

@@ -1,0 +1,282 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+const migrationsDir = join(process.cwd(), 'supabase', 'migrations')
+
+function readMigration(name: string) {
+  return readFileSync(join(migrationsDir, name), 'utf8')
+}
+
+describe('migration schema assertions', () => {
+  it('001 creates the core foundation tables', () => {
+    const sql = readMigration('001_foundation_tables.sql')
+
+    expect(sql).toContain('create table if not exists public.profiles')
+    expect(sql).toContain('create table if not exists public.businesses')
+    expect(sql).toContain('create table if not exists public.business_members')
+    expect(sql).toContain('enable row level security')
+  })
+
+  it('003 adds businesses.owner_id as a required column', () => {
+    const sql = readMigration('003_foundation_repair.sql')
+
+    expect(sql).toContain('add column if not exists owner_id')
+    expect(sql).toContain('alter column owner_id set not null')
+    expect(sql).toContain('businesses_owner_id_fkey')
+  })
+
+  it('003 creates the integration tables with tenant-scoped RLS', () => {
+    const sql = readMigration('003_foundation_repair.sql')
+
+    expect(sql).toContain('create table if not exists public.integration_connections')
+    expect(sql).toContain('create table if not exists public.integration_audit_logs')
+    expect(sql).toContain('create policy "integration_connections viewable to business members"')
+    expect(sql).toContain('create policy "integration_audit_logs viewable to business members"')
+  })
+
+  it('003 guards the last owner at the database level', () => {
+    const sql = readMigration('003_foundation_repair.sql')
+
+    expect(sql).toContain('protect_last_business_owner')
+    expect(sql).toContain('cannot_remove_last_owner')
+    expect(sql).toContain('before update or delete on public.business_members')
+  })
+
+  it('003 prevents owner assignment through client RLS', () => {
+    const sql = readMigration('003_foundation_repair.sql')
+
+    expect(sql).toContain("business_members.role in ('admin', 'staff')")
+  })
+
+  it('003 exposes Vault RPCs to the service role only', () => {
+    const sql = readMigration('003_foundation_repair.sql')
+
+    expect(sql).toContain('create or replace function public.create_secret')
+    expect(sql).toContain('create or replace function public.get_business_secret')
+    expect(sql).toContain('revoke execute on function public.create_secret(text, text) from public')
+    expect(sql).toContain('grant execute on function public.create_secret(text, text) to service_role')
+    expect(sql).toContain('grant execute on function public.get_business_secret(uuid, text) to service_role')
+  })
+
+  it('004 creates every Phase 2 business-core table', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('create extension if not exists pg_trgm')
+    expect(sql).toContain('create table if not exists public.categories')
+    expect(sql).toContain('create table if not exists public.products')
+    expect(sql).toContain('create table if not exists public.inventory')
+    expect(sql).toContain('create table if not exists public.inventory_movements')
+    expect(sql).toContain('create table if not exists public.customers')
+    expect(sql).toContain('create table if not exists public.orders')
+    expect(sql).toContain('create table if not exists public.order_items')
+    expect(sql).toContain('create table if not exists public.payments')
+  })
+
+  it('004 enables RLS on every new table', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('alter table public.categories enable row level security')
+    expect(sql).toContain('alter table public.products enable row level security')
+    expect(sql).toContain('alter table public.inventory enable row level security')
+    expect(sql).toContain('alter table public.inventory_movements enable row level security')
+    expect(sql).toContain('alter table public.customers enable row level security')
+    expect(sql).toContain('alter table public.orders enable row level security')
+    expect(sql).toContain('alter table public.order_items enable row level security')
+    expect(sql).toContain('alter table public.payments enable row level security')
+  })
+
+  it('004 scopes all new tables to business members', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('create policy "products viewable to business members"')
+    expect(sql).toContain('create policy "inventory viewable to business members"')
+    expect(sql).toContain('create policy "inventory_movements viewable to business members"')
+    expect(sql).toContain('create policy "customers viewable to business members"')
+    expect(sql).toContain('create policy "orders viewable to business members"')
+    expect(sql).toContain('create policy "order_items viewable to business members"')
+    expect(sql).toContain('create policy "payments viewable to business members"')
+  })
+
+  it('004 blocks direct client writes to the money tables', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('create policy "orders viewable to business members"')
+    expect(sql).toContain('create policy "order_items viewable to business members"')
+    expect(sql).toContain('create policy "payments viewable to business members"')
+    expect(sql).toContain('create policy "inventory_movements viewable to business members"')
+    expect(sql).not.toContain('create policy "orders can be inserted')
+    expect(sql).not.toContain('create policy "payments can be inserted')
+  })
+
+  it('004 defines the business-critical RPCs with SECURITY DEFINER and member checks', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    for (const fn of ['is_business_member', 'next_order_number', 'create_product_inventory', 'adjust_inventory', 'set_inventory_threshold', 'create_order', 'set_order_status', 'set_payment_status', 'set_order_notes']) {
+      expect(sql).toContain(`create or replace function public.${fn}`)
+    }
+    expect(sql).toContain('language plpgsql security definer')
+    expect(sql).toContain('grant execute on function public.create_order')
+    expect(sql).toContain('grant execute on function public.adjust_inventory')
+    expect(sql).toContain('grant execute on function public.set_order_status')
+  })
+
+  it('004 keeps RPC grants out of anon and public roles', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('revoke execute on function public.adjust_inventory')
+    expect(sql).toContain('revoke execute on function public.create_order')
+    expect(sql).toContain('revoke execute on function public.set_order_status(uuid, uuid, text, text) from public, anon')
+    expect(sql).toContain('revoke execute on function public.set_order_notes')
+  })
+
+  it('004 enforces stock discipline in the order lifecycle', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain("p_new_status not in ('pending', 'confirmed', 'processing', 'ready', 'completed', 'cancelled')")
+    expect(sql).toContain("if v_current = 'pending' and p_new_status = 'confirmed'")
+    expect(sql).toContain('insufficient_stock')
+    expect(sql).toContain('quantity integer not null check (quantity > 0)')
+  })
+
+  it('004 snapshots product pricing into order items', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('select name, price, status, availability')
+    expect(sql).toContain('insert into public.order_items')
+    expect(sql).toContain('product_name')
+    expect(sql).toContain('unit_price')
+  })
+
+  it('004 validates payment transitions in the ledger', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('p_new_status not in (')
+    expect(sql).toContain("v_current = 'unpaid' and p_new_status in ('pending', 'paid', 'failed')")
+    expect(sql).toContain('invalid_payment_transition')
+  })
+
+  it('004 preserves customer order history on deactivation', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('customer_id uuid references public.customers(id) on delete set null')
+  })
+
+  it('004 rejects duplicate SKUs, phones, and emails per business', () => {
+    const sql = readMigration('004_business_core.sql')
+
+    expect(sql).toContain('idx_products_business_sku_unique on public.products(business_id, sku)')
+    expect(sql).toContain('idx_customers_business_phone on public.customers(business_id, phone)')
+    expect(sql).toContain('idx_customers_business_email on public.customers(business_id, email)')
+  })
+
+  it('005 creates every Phase 3 knowledge table', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('create table if not exists public.business_profiles')
+    expect(sql).toContain('create table if not exists public.business_hours')
+    expect(sql).toContain('create table if not exists public.business_delivery')
+    expect(sql).toContain('create table if not exists public.business_delivery_zones')
+    expect(sql).toContain('create table if not exists public.business_payment_info')
+    expect(sql).toContain('create table if not exists public.business_policies')
+    expect(sql).toContain('create table if not exists public.business_faqs')
+    expect(sql).toContain('create table if not exists public.knowledge_documents')
+    expect(sql).toContain('create table if not exists public.knowledge_chunks')
+  })
+
+  it('005 enables RLS on every new table', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('alter table public.business_profiles enable row level security')
+    expect(sql).toContain('alter table public.business_hours enable row level security')
+    expect(sql).toContain('alter table public.business_delivery enable row level security')
+    expect(sql).toContain('alter table public.business_delivery_zones enable row level security')
+    expect(sql).toContain('alter table public.business_payment_info enable row level security')
+    expect(sql).toContain('alter table public.business_policies enable row level security')
+    expect(sql).toContain('alter table public.business_faqs enable row level security')
+    expect(sql).toContain('alter table public.knowledge_documents enable row level security')
+    expect(sql).toContain('alter table public.knowledge_chunks enable row level security')
+  })
+
+  it('005 defines role helpers and scopes settings tables to managers', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('create or replace function public.is_business_owner')
+    expect(sql).toContain('create or replace function public.is_business_manager')
+    expect(sql).toContain('create policy "business_profiles manageable by owners and admins"')
+    expect(sql).toContain('create policy "business_delivery manageable by owners and admins"')
+    expect(sql).toContain('create policy "business_payment_info manageable by owners and admins"')
+    expect(sql).toContain('business_payment_info for all using (public.is_business_manager(business_id))')
+  })
+
+  it('005 treats hours, zones, policies, FAQs and documents as member-editable content', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('create policy "business_hours can be inserted by business members"')
+    expect(sql).toContain('create policy "business_delivery_zones can be inserted by business members"')
+    expect(sql).toContain('create policy "business_policies can be inserted by business members"')
+    expect(sql).toContain('create policy "business_faqs can be inserted by business members"')
+    expect(sql).toContain('create policy "knowledge_documents can be inserted by business members"')
+    expect(sql).toContain('create policy "knowledge_documents can be deleted by owners and admins"')
+  })
+
+  it('005 keeps knowledge chunks read-only for members', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('create policy "knowledge_chunks viewable to business members"')
+    expect(sql).not.toContain('create policy "knowledge_chunks can be inserted')
+    expect(sql).not.toContain('create policy "knowledge_chunks can be updated')
+    expect(sql).not.toContain('create policy "knowledge_chunks can be deleted')
+  })
+
+  it('005 enforces one active policy per type per business', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('create unique index if not exists idx_business_policies_active_type')
+    expect(sql).toContain('on public.business_policies(business_id, type) where is_active')
+  })
+
+  it('005 adds trgm indexes for knowledge search', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('idx_business_policies_title_trgm on public.business_policies using gin (title gin_trgm_ops)')
+    expect(sql).toContain('idx_business_faqs_question_trgm on public.business_faqs using gin (question gin_trgm_ops)')
+    expect(sql).toContain('idx_knowledge_chunks_content_trgm on public.knowledge_chunks using gin (content gin_trgm_ops)')
+  })
+
+  it('005 defines the is_business_open RPC for authenticated members only', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain('create or replace function public.is_business_open(p_business_id uuid, p_at timestamptz default null)')
+    expect(sql).toContain('language plpgsql security definer set search_path = public')
+    expect(sql).toContain('revoke execute on function public.is_business_open(uuid, timestamptz) from public, anon')
+    expect(sql).toContain('grant execute on function public.is_business_open(uuid, timestamptz) to authenticated')
+  })
+
+  it('005 creates a private documents bucket with a restrictive deny policy', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    expect(sql).toContain("insert into storage.buckets (id, name, public)")
+    expect(sql).toContain("values ('business-documents', 'business-documents', false)")
+    expect(sql).toContain('on storage.objects as restrictive for all')
+    expect(sql).toContain("using (bucket_id <> 'business-documents')")
+    expect(sql).toContain("with check (bucket_id <> 'business-documents')")
+    // A permissive `... and false` policy cannot override a broad permissive
+    // policy (RLS ORs permissive policies), so it must never be used here.
+    expect(sql).not.toMatch(/on storage\.objects for (select|insert|update|delete) using \(bucket_id = 'business-documents' and false\)/)
+  })
+
+  it('005 keeps document content out of the metadata table', () => {
+    const sql = readMigration('005_business_knowledge.sql')
+
+    const docTable = sql.slice(
+      sql.indexOf('create table if not exists public.knowledge_documents'),
+      sql.indexOf('create table if not exists public.knowledge_chunks'),
+    )
+
+    expect(docTable).toContain('storage_path text not null')
+    expect(docTable).toContain('mime_type text not null')
+    expect(docTable).not.toContain('content text')
+  })
+})
