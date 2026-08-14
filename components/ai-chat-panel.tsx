@@ -141,7 +141,7 @@ export function AiChatPanel({ businessId, role }: { businessId: string; role: Bu
         business_id: businessId,
         role: 'assistant',
         content: data.data.message,
-        metadata: {},
+        metadata: { sources: data.data.sources ?? [] },
         created_at: new Date().toISOString(),
       }
       setActive((current) => (current ? { ...current, messages: [...current.messages, assistant] } : current))
@@ -313,6 +313,11 @@ export function AiChatPanel({ businessId, role }: { businessId: string; role: Bu
                   }`}
                 >
                   {message.content}
+                  {message.role === 'assistant' && Array.isArray(message.metadata?.sources) && message.metadata.sources.length > 0 && (
+                    <div className="mt-1.5 border-t border-[#e0e0e6] pt-1.5 text-[10px] text-[#9a9ba7]">
+                      Sources: {(message.metadata.sources as string[]).join(', ')}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

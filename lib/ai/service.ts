@@ -8,19 +8,21 @@
  *   4. a provider must be configured (never crashes the rest of Qotan)
  *   5. lightweight rate limit
  *   6. persist the user turn through the member client (RLS allows role='user')
- *   7. load bounded history + business context
+ *   7. load bounded history + retrieve verified business context (intent-driven)
  *   8. assemble modular system prompt, call provider (with retry)
  *   9. normalize the response, persist the assistant turn through the service
  *      role (members can never forge assistant turns)
  *
- * Phase 4.1 takes NO business actions: the model only generates language.
+ * Phase 4.2 takes NO business actions: the model only generates language, and
+ * every fact it may use comes from the retrieval orchestrator (tenant-scoped,
+ * live data preferred over static knowledge).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { createAdminSupabaseClient, createServerSupabaseClient, getCurrentUser } from '@/lib/auth/supabase-server'
 import { getUserBusinessMembership } from '@/lib/auth/tenant'
-import { normalizeAgentSettings, loadAgentContext } from '@/lib/ai/context'
+import { normalizeAgentSettings } from '@/lib/ai/context'
 import { getAiModelConfig, getHistoryMessageLimit, type AiEnv, type AiModelConfig } from '@/lib/ai/config'
 import { buildHistoryMessages, loadRecentMessages } from '@/lib/ai/history'
 import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/normalize'
@@ -28,6 +30,8 @@ import { buildSystemPrompt } from '@/lib/ai/prompts'
 import { createAiProvider } from '@/lib/ai/provider-factory'
 import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/lib/ai/rate-limit'
 import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
+import { formatSourceList } from '@/lib/retrieval/format'
+import { retrieveBusinessContext } from '@/lib/retrieval/orchestrator'
 import { AppError, ForbiddenError, NotFoundError, UnauthorizedError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 
@@ -68,6 +72,8 @@ export interface AgentTurnResult {
   userMessageId: string
   assistantMessageId: string
   response: NormalizedAgentResponse
+  sources: string[]
+  queryType: string
 }
 
 export interface AgentServiceDeps {
@@ -117,7 +123,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
 
   const conversation = await supabase
     .from('ai_conversations')
-    .select('id, business_id, status')
+    .select('id, business_id, status, customer_id')
     .eq('id', input.conversationId)
     .eq('business_id', input.businessId)
     .maybeSingle()
@@ -154,14 +160,22 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   }
 
   const history = await loadRecentMessages(supabase, input.conversationId, deps.historyLimit)
-  const facts = await loadAgentContext(supabase, input.businessId)
+
+  const retrievalStartedAt = Date.now()
+  const businessContext = await retrieveBusinessContext({
+    supabase,
+    businessId: input.businessId,
+    query: input.message,
+    customerId: (conversation.data as { customer_id: string | null } | null)?.customer_id ?? null,
+  })
+  const retrievalLatencyMs = Date.now() - retrievalStartedAt
+  const sources = formatSourceList(businessContext)
 
   const systemPrompt = buildSystemPrompt({
-    businessName: facts.businessName,
     agentName: settings.agentName,
     tone: settings.tone,
     instructions: settings.instructions,
-    facts,
+    context: businessContext,
   })
 
   const request: AiGenerateRequest = {
@@ -193,6 +207,9 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
         model: response.model,
         latency_ms: response.latencyMs,
         usage: response.usage ?? null,
+        query_type: businessContext.intent,
+        sources,
+        retrieval_latency_ms: retrievalLatencyMs,
       },
     })
     .select('id')
@@ -211,6 +228,9 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     model: response.model,
     latencyMs: Date.now() - startedAt,
     promptMessages: request.messages.length,
+    queryType: businessContext.intent,
+    sources,
+    retrievalLatencyMs,
   })
 
   return {
@@ -218,6 +238,8 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     userMessageId: userInsert.data.id,
     assistantMessageId: assistantInsert.data.id,
     response,
+    sources,
+    queryType: businessContext.intent,
   }
 }
 

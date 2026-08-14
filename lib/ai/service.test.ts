@@ -13,7 +13,7 @@ import { createConversationRateLimiter } from '@/lib/ai/rate-limit'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 interface FakeDb {
-  conversation: { id: string; business_id: string; status: string } | null
+  conversation: { id: string; business_id: string; status: string; customer_id: string | null } | null
   settings: {
     business_id: string
     enabled: boolean
@@ -28,6 +28,9 @@ interface FakeDb {
   faqs: unknown[]
   policies: unknown[]
   openStatus: Record<string, unknown>
+  delivery: Record<string, unknown> | null
+  customer: { id: string; name: string } | null
+  order: Record<string, unknown> | null
 }
 
 function fakeSupabase(
@@ -60,6 +63,9 @@ function fakeSupabase(
     range() {
       return this
     }
+    is() {
+      return this
+    }
     insert(payload: Record<string, unknown>) {
       const chain = new Chain(this.table)
       chain.mode = 'insert'
@@ -88,13 +94,19 @@ function fakeSupabase(
         case 'ai_messages':
           return db.history
         case 'businesses':
-          return db.businessName ? { name: db.businessName } : null
+          return db.businessName ? { id: this.filters.id ?? 'b-1', name: db.businessName, slug: null, description: null } : null
         case 'business_profiles':
           return db.profile
         case 'business_faqs':
           return db.faqs
         case 'business_policies':
           return db.policies
+        case 'business_delivery':
+          return db.delivery
+        case 'customers':
+          return db.customer
+        case 'orders':
+          return db.order
         default:
           return null
       }
@@ -125,7 +137,7 @@ class FakeProvider implements AiProvider {
 }
 
 const baseDb: FakeDb = {
-  conversation: { id: 'conv-1', business_id: 'b-1', status: 'open' },
+  conversation: { id: 'conv-1', business_id: 'b-1', status: 'open', customer_id: null },
   settings: {
     business_id: 'b-1',
     enabled: true,
@@ -140,6 +152,9 @@ const baseDb: FakeDb = {
   faqs: [],
   policies: [],
   openStatus: { ok: true, open: true },
+  delivery: null,
+  customer: null,
+  order: null,
 }
 
 function context(overrides: Partial<AgentTurnContext> = {}): AgentTurnContext {
@@ -187,12 +202,59 @@ describe('runAgentTurn orchestration', () => {
     expect(assistantInsert.payload.role).toBe('assistant')
     expect(assistantMetadata.provider).toBe('fake')
     expect(assistantMetadata.model).toBe('gpt-4o-mini')
+    expect(assistantMetadata.query_type).toBe('DELIVERY')
+    expect(assistantMetadata.retrieval_latency_ms).toBeGreaterThanOrEqual(0)
     expect(assistantMetadata).not.toHaveProperty('apiKey')
     expect(assistantMetadata).not.toHaveProperty('authorization')
   })
 
+  it('returns the verified source labels and query type to the caller', async () => {
+    const db = { ...baseDb, delivery: { id: 'd1', delivery_available: true, delivery_fee: 1500, free_delivery_threshold: null, estimated_minutes: 45, notes: null } }
+    const provider = new FakeProvider({ text: 'Yes, we deliver.', model: 'm', latencyMs: 10 })
+    const result = await runAgentTurn(
+      { ...context(), supabase: fakeSupabase(db), deps: { ...context().deps, provider } },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'Do you deliver?' },
+    )
+    expect(result.queryType).toBe('DELIVERY')
+    expect(result.sources).toEqual(['Delivery'])
+  })
+
+  it('records order intent metadata but never exposes order data without a verified customer', async () => {
+    const provider = new FakeProvider({ text: 'Please verify your account.', model: 'm', latencyMs: 10 })
+    const result = await runAgentTurn(
+      { ...context(), supabase: fakeSupabase(baseDb), deps: { ...context().deps, provider } },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the status of my order QTN-20240715-00123?' },
+    )
+    expect(result.queryType).toBe('ORDER_STATUS')
+    expect(result.sources).toEqual([])
+  })
+
+  it('includes an Order source when the conversation has a verified customer', async () => {
+    const db: FakeDb = {
+      ...baseDb,
+      conversation: { id: 'conv-1', business_id: 'b-1', status: 'open', customer_id: 'c1' },
+      customer: { id: 'c1', name: 'Ada' },
+      order: {
+        id: 'o1',
+        order_number: 'QTN-20240715-00123',
+        status: 'processing',
+        payment_status: 'paid',
+        total: 3500,
+        currency: 'NGN',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    }
+    const provider = new FakeProvider({ text: 'Your order is being processed.', model: 'm', latencyMs: 10 })
+    const result = await runAgentTurn(
+      { ...context(), supabase: fakeSupabase(db), deps: { ...context().deps, provider } },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the status of my order QTN-20240715-00123?' },
+    )
+    expect(result.queryType).toBe('ORDER_STATUS')
+    expect(result.sources).toContain('Order')
+  })
+
   it('refuses a conversation from another business', async () => {
-    const db = { ...baseDb, conversation: { id: 'conv-1', business_id: 'b-2', status: 'open' } }
+    const db = { ...baseDb, conversation: { id: 'conv-1', business_id: 'b-2', status: 'open', customer_id: null } }
     await expect(
       runAgentTurn({ ...context(), supabase: fakeSupabase(db) }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
     ).rejects.toThrow(NotFoundError)

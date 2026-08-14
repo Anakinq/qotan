@@ -116,6 +116,8 @@ export async function POST(request: Request) {
         message: result.response.text,
         model: result.response.model,
         latencyMs: result.response.latencyMs,
+        sources: result.sources,
+        queryType: result.queryType,
       },
     })
   } catch (err) {

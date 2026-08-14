@@ -1,0 +1,304 @@
+/**
+ * Retrieval sources — one function per domain. Each function is forced through
+ * `business_id` and executes on the caller's authenticated, RLS-enforced
+ * Supabase client, so tenant isolation is guaranteed by construction.
+ *
+ * Live structured data (products, inventory, hours, delivery, payment, orders)
+ * is always preferred over static knowledge content. Documents can describe
+ * things, but they never override a live fact.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { buildLikePattern } from '@/lib/knowledge/search'
+import { searchBusinessKnowledge } from '@/lib/knowledge/search'
+import type {
+  BusinessDelivery,
+  BusinessOpenStatus,
+  BusinessPaymentInfo,
+  BusinessProfile,
+  Customer,
+  KnowledgeSearchResult,
+  Order,
+} from '@/lib/types/database'
+
+import type { RetrievedCustomer, RetrievedHoursDay, RetrievedKnowledgeItem, RetrievedOrder, RetrievedProduct } from './types'
+
+type Supabase = SupabaseClient
+
+export interface SearchProductsResult {
+  products: RetrievedProduct[]
+  stockByProduct: Record<string, { quantity: number; low_stock_threshold: number }>
+}
+
+function toRetrievedProduct(
+  row: Record<string, unknown>,
+  stock: { quantity: number | null; low_stock_threshold: number },
+): RetrievedProduct {
+  const status = String(row.status ?? 'inactive')
+  const availability = String(row.availability ?? 'unavailable')
+  const threshold = stock.low_stock_threshold
+  const quantity = stock.quantity
+
+  let state: RetrievedProduct['stock']['state'] = 'unknown'
+  let verified = false
+  if (quantity !== null && quantity !== undefined) {
+    state = quantity === 0 ? 'out_of_stock' : quantity <= threshold ? 'low_stock' : 'in_stock'
+    verified = true
+  }
+
+  return {
+    id: String(row.id),
+    name: String(row.name ?? ''),
+    description: (row.description as string | null) ?? null,
+    sku: (row.sku as string | null) ?? null,
+    price: Number(row.price ?? 0),
+    currency: String(row.currency ?? 'NGN'),
+    availability,
+    status,
+    categoryName: null,
+    stock: { state, quantity: verified ? quantity : null, verified },
+    matchedBy: 'name',
+  }
+}
+
+export async function searchProducts(
+  supabase: Supabase,
+  businessId: string,
+  query: string,
+  limit = 8,
+): Promise<SearchProductsResult> {
+  const pattern = buildLikePattern(query)
+  const { data } = await supabase
+    .from('products')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('status', 'active')
+    .eq('availability', 'available')
+    .or(`name.ilike.${pattern},sku.ilike.${pattern},description.ilike.${pattern}`)
+    .order('name', { ascending: true })
+    .limit(limit)
+
+  const rows = (data ?? []) as Record<string, unknown>[]
+  const productIds = rows.map((row) => String(row.id))
+  const categoryIds = Array.from(
+    new Set(
+      rows
+        .map((row) => row.category_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  )
+
+  const [inventoryResult, categoriesResult] = await Promise.all([
+    productIds.length > 0
+      ? supabase
+          .from('inventory')
+          .select('product_id, quantity, low_stock_threshold')
+          .eq('business_id', businessId)
+          .in('product_id', productIds)
+      : Promise.resolve({ data: [] as unknown[] }),
+    categoryIds.length > 0
+      ? supabase
+          .from('categories')
+          .select('id, name')
+          .eq('business_id', businessId)
+          .in('id', categoryIds)
+      : Promise.resolve({ data: [] as unknown[] }),
+  ])
+
+  const stockByProductId = new Map<string, { quantity: number; low_stock_threshold: number }>()
+  for (const row of (inventoryResult.data ?? []) as Array<Record<string, unknown>>) {
+    if (typeof row.product_id !== 'string') continue
+    const quantity = Number(row.quantity)
+    if (!Number.isFinite(quantity)) continue
+    stockByProductId.set(row.product_id, {
+      quantity,
+      low_stock_threshold: Number(row.low_stock_threshold ?? 5),
+    })
+  }
+
+  const categoryNameById = new Map<string, string | null>()
+  for (const row of (categoriesResult.data ?? []) as Array<Record<string, unknown>>) {
+    if (typeof row.id !== 'string') continue
+    categoryNameById.set(row.id, row.name ? String(row.name) : null)
+  }
+
+  const products: RetrievedProduct[] = []
+  const stockByProduct: Record<string, { quantity: number; low_stock_threshold: number }> = {}
+
+  for (const row of rows) {
+    const productId = String(row.id)
+    const stock = stockByProductId.get(productId) ?? { quantity: null, low_stock_threshold: 5 }
+    const product = toRetrievedProduct(row, stock)
+    product.categoryName = categoryNameById.get(String(row.category_id ?? '')) ?? null
+
+    const upperQuery = query.toUpperCase()
+    if (product.sku && upperQuery.includes(product.sku)) product.matchedBy = 'sku'
+    else if (product.name && upperQuery.includes(product.name.toUpperCase())) product.matchedBy = 'name'
+    else product.matchedBy = 'description'
+    products.push(product)
+
+    if (stock.quantity !== null && stock.quantity !== undefined) {
+      stockByProduct[productId] = stock
+    }
+  }
+
+  return { products, stockByProduct }
+}
+
+export async function getBusinessProfileData(supabase: Supabase, businessId: string): Promise<BusinessProfile | null> {
+  const { data } = await supabase
+    .from('business_profiles')
+    .select('*')
+    .eq('business_id', businessId)
+    .maybeSingle()
+  return data ?? null
+}
+
+export async function getHoursData(supabase: Supabase, businessId: string): Promise<RetrievedHoursDay[]> {
+  const { data } = await supabase
+    .from('business_hours')
+    .select('*')
+    .eq('business_id', businessId)
+    .order('day_of_week', { ascending: true })
+    .order('open_time', { ascending: true })
+
+  return (data ?? []).map((row) => ({
+    dayOfWeek: row.day_of_week,
+    openTime: row.is_closed ? null : row.open_time,
+    closeTime: row.is_closed ? null : row.close_time,
+    isClosed: row.is_closed,
+    label: row.label,
+  }))
+}
+
+export async function getIsOpen(supabase: Supabase, businessId: string): Promise<BusinessOpenStatus | null> {
+  const { data, error } = await supabase.rpc('is_business_open', { p_business_id: businessId })
+  if (error) return null
+  return (data ?? null) as BusinessOpenStatus | null
+}
+
+export async function getDeliveryData(supabase: Supabase, businessId: string): Promise<BusinessDelivery | null> {
+  const { data } = await supabase
+    .from('business_delivery')
+    .select('*')
+    .eq('business_id', businessId)
+    .maybeSingle()
+  return data ?? null
+}
+
+export async function getPaymentData(supabase: Supabase, businessId: string): Promise<BusinessPaymentInfo | null> {
+  const { data } = await supabase
+    .from('business_payment_info')
+    .select('*')
+    .eq('business_id', businessId)
+    .maybeSingle()
+  return data ?? null
+}
+
+export interface KnowledgeSearchBundle {
+  faqs: RetrievedKnowledgeItem[]
+  policies: RetrievedKnowledgeItem[]
+  knowledge: RetrievedKnowledgeItem[]
+}
+
+function toRetrievedKnowledgeItem(result: KnowledgeSearchResult): RetrievedKnowledgeItem {
+  return {
+    id: result.id,
+    title: result.title,
+    snippet: result.snippet,
+    contentType: result.sourceType,
+  }
+}
+
+export async function searchKnowledgeBundle(
+  supabase: Supabase,
+  businessId: string,
+  query: string,
+  limit = 6,
+): Promise<KnowledgeSearchBundle> {
+  const results = await searchBusinessKnowledge(supabase, { businessId, query, limit })
+  const bundle: KnowledgeSearchBundle = { faqs: [], policies: [], knowledge: [] }
+  for (const result of results) {
+    if (result.sourceType === 'faq') bundle.faqs.push(toRetrievedKnowledgeItem(result))
+    else if (result.sourceType === 'policy') bundle.policies.push(toRetrievedKnowledgeItem(result))
+    else bundle.knowledge.push(toRetrievedKnowledgeItem(result))
+  }
+  return bundle
+}
+
+export async function getCustomerData(
+  supabase: Supabase,
+  businessId: string,
+  customerId: string | null,
+): Promise<RetrievedCustomer | null> {
+  if (!customerId) return null
+  const { data } = await supabase
+    .from('customers')
+    .select('id, name')
+    .eq('business_id', businessId)
+    .eq('id', customerId)
+    .maybeSingle()
+  if (!data) return null
+  return { id: data.id, name: data.name }
+}
+
+export async function getCustomerOrders(
+  supabase: Supabase,
+  businessId: string,
+  customerId: string | null,
+  orderNumber?: string | null,
+  limit = 5,
+): Promise<RetrievedOrder[]> {
+  if (!customerId) return []
+
+  let query = supabase
+    .from('orders')
+    .select('id, order_number, status, payment_status, total, currency, created_at')
+    .eq('business_id', businessId)
+    .eq('customer_id', customerId)
+
+  if (orderNumber) query = query.eq('order_number', orderNumber)
+
+  const { data } = await query.order('created_at', { ascending: false }).limit(limit)
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    orderNumber: row.order_number,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    total: Number(row.total ?? 0),
+    currency: row.currency,
+    createdAt: row.created_at,
+  }))
+}
+
+export async function getOrderByNumber(
+  supabase: Supabase,
+  businessId: string,
+  customerId: string | null,
+  orderNumber: string,
+): Promise<RetrievedOrder | null> {
+  if (!customerId) return null
+
+  const { data } = await supabase
+    .from('orders')
+    .select('id, order_number, status, payment_status, total, currency, created_at')
+    .eq('business_id', businessId)
+    .eq('customer_id', customerId)
+    .eq('order_number', orderNumber)
+    .maybeSingle()
+
+  if (!data) return null
+  return {
+    id: data.id,
+    orderNumber: data.order_number,
+    status: data.status,
+    paymentStatus: data.payment_status,
+    total: Number(data.total ?? 0),
+    currency: data.currency,
+    createdAt: data.created_at,
+  }
+}
+
+export type { Customer, Order }
