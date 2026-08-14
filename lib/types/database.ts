@@ -368,3 +368,50 @@ export interface BusinessOpenStatus {
   period?: { open_time: string; close_time: string; label?: string | null } | null
   error?: string
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4.1 — AI customer agent foundation
+// ---------------------------------------------------------------------------
+
+export interface AiAgentSettings {
+  id: string
+  business_id: string
+  enabled: boolean
+  agent_name: string
+  greeting: string
+  tone: string
+  instructions: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AiConversationChannel = 'web' | 'whatsapp' | 'telegram' | 'instagram' | 'other'
+export type AiConversationStatus = 'open' | 'closed' | 'waiting_for_customer' | 'waiting_for_business'
+
+export interface AiConversation {
+  id: string
+  business_id: string
+  customer_id: string | null
+  external_id: string | null
+  channel: AiConversationChannel
+  status: AiConversationStatus
+  title: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AiMessageRole = 'user' | 'assistant' | 'system' | 'tool'
+
+export interface AiMessage {
+  id: string
+  conversation_id: string
+  business_id: string
+  role: AiMessageRole
+  content: string
+  metadata: Record<string, unknown>
+  created_at: string
+}
+
+export interface AiConversationWithMessages extends AiConversation {
+  messages: AiMessage[]
+}

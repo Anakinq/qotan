@@ -279,4 +279,64 @@ describe('migration schema assertions', () => {
     expect(docTable).toContain('mime_type text not null')
     expect(docTable).not.toContain('content text')
   })
+
+  it('006 creates every Phase 4.1 AI foundation table', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain('create table if not exists public.ai_agent_settings')
+    expect(sql).toContain('create table if not exists public.ai_conversations')
+    expect(sql).toContain('create table if not exists public.ai_messages')
+  })
+
+  it('006 scopes every AI table to business members and never to anon', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain('alter table public.ai_agent_settings enable row level security')
+    expect(sql).toContain('alter table public.ai_conversations enable row level security')
+    expect(sql).toContain('alter table public.ai_messages enable row level security')
+
+    expect(sql).toContain('create policy "ai_agent_settings viewable to business members"')
+    expect(sql).toContain('create policy "ai_conversations viewable to business members"')
+    expect(sql).toContain('create policy "ai_messages viewable to business members"')
+
+    expect(sql).not.toMatch(/create policy[^;]*on public\.ai_(agent_settings|conversations|messages)[^;]*to anon/i)
+  })
+
+  it('006 keeps agent settings manager-only', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain('create policy "ai_agent_settings manageable by owners and admins"')
+    expect(sql).toContain('on public.ai_agent_settings for all using (public.is_business_manager(business_id))')
+  })
+
+  it('006 allows members to insert only user-role messages', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain('create policy "ai_messages can be inserted by business members"')
+    expect(sql).toContain("role = 'user'")
+    expect(sql).toContain("check (role in ('user', 'assistant', 'system', 'tool'))")
+  })
+
+  it('006 supports channels, statuses, and anonymous conversations', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain("channel in ('web', 'whatsapp', 'telegram', 'instagram', 'other')")
+    expect(sql).toContain("status in ('open', 'closed', 'waiting_for_customer', 'waiting_for_business')")
+    expect(sql).toContain('customer_id uuid references public.customers(id) on delete set null')
+  })
+
+  it('006 indexes conversations and messages for retrieval', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain('idx_ai_conversations_business_updated')
+    expect(sql).toContain('idx_ai_conversations_business_customer')
+    expect(sql).toContain('idx_ai_messages_conversation_created')
+    expect(sql).toContain('idx_ai_messages_business_created')
+  })
+
+  it('006 keeps message metadata safe and structured', () => {
+    const sql = readMigration('006_ai_customer_agent.sql')
+
+    expect(sql).toContain("metadata jsonb not null default '{}' check (jsonb_typeof(metadata) = 'object')")
+  })
 })

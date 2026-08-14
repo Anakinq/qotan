@@ -71,6 +71,22 @@ export async function requireBusinessAccess(businessId: string): Promise<Protect
 }
 
 /**
+ * Protect an API route by requiring authentication and manager membership
+ * (owner or admin). Used for settings that only managers may change.
+ */
+export async function requireBusinessManagerAccess(businessId: string): Promise<ProtectedRouteContext | NextResponse> {
+  const result = await requireBusinessAccess(businessId)
+  if (!isProtectedContext(result)) {
+    return result
+  }
+  if (result.role !== 'owner' && result.role !== 'admin') {
+    logger.warn('Manager-only access denied', { userId: result.userId, businessId, role: result.role })
+    return NextResponse.json({ error: 'Manager access required' }, { status: 403 })
+  }
+  return result
+}
+
+/**
  * Type guard to check if the result is a ProtectedRouteContext.
  */
 export function isProtectedContext(value: any): value is ProtectedRouteContext {

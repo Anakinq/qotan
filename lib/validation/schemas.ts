@@ -330,3 +330,42 @@ export const knowledgeSearchSchema = z.object({
   query: z.string().trim().min(1, 'Query is required').max(200),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 })
+
+// ---------------------------------------------------------------------------
+// Phase 4.1 — AI customer agent foundation
+// ---------------------------------------------------------------------------
+
+export const aiAgentSettingsUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    agentName: z.string().trim().min(1, 'Agent name is required').max(60).optional(),
+    greeting: z.string().trim().min(1, 'Greeting is required').max(300).optional(),
+    tone: z.string().trim().min(1, 'Tone is required').max(60).optional(),
+    instructions: z.string().trim().max(4000).nullable().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required' })
+
+export const aiConversationCreateSchema = z.object({
+  customerId: uuidString.nullable().optional(),
+  externalId: z.string().trim().max(200).nullable().optional(),
+  channel: z.enum(['web', 'whatsapp', 'telegram', 'instagram', 'other']).default('web'),
+  title: z.string().trim().max(200).nullable().optional(),
+})
+
+export const aiConversationUpdateSchema = z
+  .object({
+    status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
+    title: z.string().trim().max(200).nullable().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required' })
+
+export const aiConversationListQuerySchema = z.object({
+  status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
+  channel: z.enum(['web', 'whatsapp', 'telegram', 'instagram', 'other']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+})
+
+export const aiMessageSendSchema = z.object({
+  content: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message is too long'),
+})

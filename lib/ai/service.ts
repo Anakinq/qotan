@@ -1,0 +1,251 @@
+/**
+ * Qotan AI service — the internal orchestrator for a single agent turn.
+ *
+ * Flow (tenant-safe by construction):
+ *   1. caller is authenticated and a member of the business
+ *   2. conversation must belong to the business (RLS-scoped read)
+ *   3. agent settings must be enabled (missing settings => enabled by default)
+ *   4. a provider must be configured (never crashes the rest of Qotan)
+ *   5. lightweight rate limit
+ *   6. persist the user turn through the member client (RLS allows role='user')
+ *   7. load bounded history + business context
+ *   8. assemble modular system prompt, call provider (with retry)
+ *   9. normalize the response, persist the assistant turn through the service
+ *      role (members can never forge assistant turns)
+ *
+ * Phase 4.1 takes NO business actions: the model only generates language.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { createAdminSupabaseClient, createServerSupabaseClient, getCurrentUser } from '@/lib/auth/supabase-server'
+import { getUserBusinessMembership } from '@/lib/auth/tenant'
+import { normalizeAgentSettings, loadAgentContext } from '@/lib/ai/context'
+import { getAiModelConfig, getHistoryMessageLimit, type AiEnv, type AiModelConfig } from '@/lib/ai/config'
+import { buildHistoryMessages, loadRecentMessages } from '@/lib/ai/history'
+import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/normalize'
+import { buildSystemPrompt } from '@/lib/ai/prompts'
+import { createAiProvider } from '@/lib/ai/provider-factory'
+import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/lib/ai/rate-limit'
+import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
+import { AppError, ForbiddenError, NotFoundError, UnauthorizedError } from '@/lib/errors'
+import { logger } from '@/lib/logger'
+
+export class AiNotConfiguredError extends AppError {
+  constructor() {
+    super('The AI agent is not configured for this workspace.', { statusCode: 503, code: 'AI_NOT_CONFIGURED' })
+    this.name = 'AiNotConfiguredError'
+  }
+}
+
+export class AiDisabledError extends AppError {
+  constructor() {
+    super('The AI agent is disabled for this business.', { statusCode: 403, code: 'AI_DISABLED' })
+    this.name = 'AiDisabledError'
+  }
+}
+
+export class AiRateLimitedError extends AppError {
+  readonly retryAfterSeconds: number
+  constructor(retryAfterSeconds: number) {
+    super('Too many AI requests. Please wait a moment and try again.', {
+      statusCode: 429,
+      code: 'AI_RATE_LIMITED',
+    })
+    this.name = 'AiRateLimitedError'
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
+export interface AgentTurnInput {
+  businessId: string
+  conversationId: string
+  message: string
+}
+
+export interface AgentTurnResult {
+  conversationId: string
+  userMessageId: string
+  assistantMessageId: string
+  response: NormalizedAgentResponse
+}
+
+export interface AgentServiceDeps {
+  provider: AiProvider | null
+  modelConfig: AiModelConfig
+  historyLimit: number
+  rateLimiter: ConversationRateLimiter
+}
+
+export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
+  return {
+    provider: createAiProvider(),
+    modelConfig: getAiModelConfig(env),
+    historyLimit: getHistoryMessageLimit(env),
+    rateLimiter: defaultConversationRateLimiter,
+  }
+}
+
+export interface AgentTurnContext {
+  supabase: SupabaseClient
+  admin: SupabaseClient
+  userId: string
+  deps: AgentServiceDeps
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function callProviderWithRetry(provider: AiProvider, request: AiGenerateRequest, maxAttempts: number): Promise<AiProviderResult> {
+  let attempt = 0
+  for (;;) {
+    try {
+      return await provider.generateResponse(request)
+    } catch (error) {
+      const retryable = error instanceof AiProviderError && error.retryable
+      attempt += 1
+      if (!retryable || attempt >= maxAttempts) throw error
+      await sleep(250 * Math.pow(2, attempt - 1))
+    }
+  }
+}
+
+export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnInput): Promise<AgentTurnResult> {
+  const { supabase, admin, userId, deps } = context
+  const startedAt = Date.now()
+
+  const conversation = await supabase
+    .from('ai_conversations')
+    .select('id, business_id, status')
+    .eq('id', input.conversationId)
+    .eq('business_id', input.businessId)
+    .maybeSingle()
+
+  if (!conversation.data) {
+    throw new NotFoundError('Conversation not found')
+  }
+
+  const settingsRes = await supabase.from('ai_agent_settings').select('*').eq('business_id', input.businessId).maybeSingle()
+  const settings = normalizeAgentSettings(settingsRes.data)
+
+  if (!settings.enabled) {
+    throw new AiDisabledError()
+  }
+
+  if (!deps.provider) {
+    throw new AiNotConfiguredError()
+  }
+
+  const rateLimit = deps.rateLimiter.check(`${userId}:${input.businessId}`)
+  if (!rateLimit.allowed) {
+    throw new AiRateLimitedError(rateLimit.retryAfterSeconds)
+  }
+
+  const userInsert = await supabase
+    .from('ai_messages')
+    .insert({ conversation_id: input.conversationId, business_id: input.businessId, role: 'user', content: input.message, metadata: {} })
+    .select('id')
+    .single()
+
+  if (userInsert.error || !userInsert.data) {
+    logger.error('AI user message insert failed', { businessId: input.businessId, conversationId: input.conversationId, error: userInsert.error?.message })
+    throw new AppError('Unable to record the message', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
+  }
+
+  const history = await loadRecentMessages(supabase, input.conversationId, deps.historyLimit)
+  const facts = await loadAgentContext(supabase, input.businessId)
+
+  const systemPrompt = buildSystemPrompt({
+    businessName: facts.businessName,
+    agentName: settings.agentName,
+    tone: settings.tone,
+    instructions: settings.instructions,
+    facts,
+  })
+
+  const request: AiGenerateRequest = {
+    model: deps.modelConfig.model,
+    messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
+    temperature: deps.modelConfig.temperature,
+    maxTokens: deps.modelConfig.maxTokens,
+    timeoutMs: deps.modelConfig.timeoutMs,
+  }
+
+  const providerResult = await callProviderWithRetry(deps.provider, request, deps.modelConfig.retryCount + 1)
+  const response = normalizeProviderResult({
+    text: providerResult.text,
+    model: providerResult.model,
+    usage: providerResult.usage,
+    latencyMs: providerResult.latencyMs,
+    maxTokens: deps.modelConfig.maxTokens,
+  })
+
+  const assistantInsert = await admin
+    .from('ai_messages')
+    .insert({
+      conversation_id: input.conversationId,
+      business_id: input.businessId,
+      role: 'assistant',
+      content: response.text,
+      metadata: {
+        provider: deps.provider.name,
+        model: response.model,
+        latency_ms: response.latencyMs,
+        usage: response.usage ?? null,
+      },
+    })
+    .select('id')
+    .single()
+
+  if (assistantInsert.error || !assistantInsert.data) {
+    logger.error('AI assistant message insert failed', { businessId: input.businessId, conversationId: input.conversationId, error: assistantInsert.error?.message })
+    throw new AppError('Unable to record the AI response', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
+  }
+
+  logger.info('AI agent turn completed', {
+    businessId: input.businessId,
+    conversationId: input.conversationId,
+    userId,
+    provider: deps.provider.name,
+    model: response.model,
+    latencyMs: Date.now() - startedAt,
+    promptMessages: request.messages.length,
+  })
+
+  return {
+    conversationId: input.conversationId,
+    userMessageId: userInsert.data.id,
+    assistantMessageId: assistantInsert.data.id,
+    response,
+  }
+}
+
+/**
+ * HTTP-facing entry point: authenticates the caller, verifies business
+ * membership, then delegates to the testable `runAgentTurn`.
+ */
+export async function generateAgentResponse(input: AgentTurnInput): Promise<AgentTurnResult> {
+  const user = await getCurrentUser()
+  if (!user) {
+    throw new UnauthorizedError()
+  }
+
+  const membership = await getUserBusinessMembership(user.id, input.businessId)
+  if (!membership) {
+    throw new ForbiddenError()
+  }
+
+  const supabase = await createServerSupabaseClient()
+  const admin = createAdminSupabaseClient()
+
+  return runAgentTurn(
+    {
+      supabase,
+      admin,
+      userId: user.id,
+      deps: createAgentDeps(),
+    },
+    input,
+  )
+}
