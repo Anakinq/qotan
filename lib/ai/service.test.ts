@@ -66,6 +66,9 @@ function fakeSupabase(
     is() {
       return this
     }
+    in() {
+      return this
+    }
     insert(payload: Record<string, unknown>) {
       const chain = new Chain(this.table)
       chain.mode = 'insert'

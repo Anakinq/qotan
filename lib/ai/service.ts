@@ -32,6 +32,9 @@ import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/
 import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
 import { formatSourceList } from '@/lib/retrieval/format'
 import { retrieveBusinessContext } from '@/lib/retrieval/orchestrator'
+import { handlePendingTurn, parseAndPropose, pendingActionNote } from '@/lib/actions/service'
+import { findActiveProposal } from '@/lib/actions/store'
+import type { ActionContext, ActionTurnResult } from '@/lib/actions/types'
 import { AppError, ForbiddenError, NotFoundError, UnauthorizedError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 
@@ -74,6 +77,8 @@ export interface AgentTurnResult {
   response: NormalizedAgentResponse
   sources: string[]
   queryType: string
+  /** Present when the turn was handled by the action engine. */
+  action: ActionTurnResult | null
 }
 
 export interface AgentServiceDeps {
@@ -161,39 +166,85 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
 
   const history = await loadRecentMessages(supabase, input.conversationId, deps.historyLimit)
 
-  const retrievalStartedAt = Date.now()
-  const businessContext = await retrieveBusinessContext({
+  const customerId = (conversation.data as { customer_id: string | null } | null)?.customer_id ?? null
+
+  const actionContext: ActionContext = {
     supabase,
     businessId: input.businessId,
-    query: input.message,
-    customerId: (conversation.data as { customer_id: string | null } | null)?.customer_id ?? null,
-  })
-  const retrievalLatencyMs = Date.now() - retrievalStartedAt
-  const sources = formatSourceList(businessContext)
-
-  const systemPrompt = buildSystemPrompt({
-    agentName: settings.agentName,
-    tone: settings.tone,
-    instructions: settings.instructions,
-    context: businessContext,
-  })
-
-  const request: AiGenerateRequest = {
-    model: deps.modelConfig.model,
-    messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
-    temperature: deps.modelConfig.temperature,
-    maxTokens: deps.modelConfig.maxTokens,
-    timeoutMs: deps.modelConfig.timeoutMs,
+    conversationId: input.conversationId,
+    customerId,
+    userId,
   }
 
-  const providerResult = await callProviderWithRetry(deps.provider, request, deps.modelConfig.retryCount + 1)
-  const response = normalizeProviderResult({
-    text: providerResult.text,
-    model: providerResult.model,
-    usage: providerResult.usage,
-    latencyMs: providerResult.latencyMs,
-    maxTokens: deps.modelConfig.maxTokens,
-  })
+  const pendingTurn = await handlePendingTurn(actionContext, input.message)
+
+  let response: NormalizedAgentResponse
+  let queryType: string
+  let sources: string[] = []
+  let retrievalLatencyMs = 0
+  let actionTurn: ActionTurnResult | null = null
+  let request: AiGenerateRequest | null = null
+
+  if (pendingTurn) {
+    response = {
+      text: pendingTurn.message,
+      model: 'action-engine',
+      usage: null,
+      latencyMs: 0,
+    }
+    queryType = `action.${pendingTurn.status}`
+    actionTurn = pendingTurn
+  } else {
+    const retrievalStartedAt = Date.now()
+    const businessContext = await retrieveBusinessContext({
+      supabase,
+      businessId: input.businessId,
+      query: input.message,
+      customerId,
+    })
+    retrievalLatencyMs = Date.now() - retrievalStartedAt
+    sources = formatSourceList(businessContext)
+
+    let pendingNote: string | null = null
+    const pendingProposal = await findActiveProposal(actionContext.supabase, {
+      businessId: input.businessId,
+      conversationId: input.conversationId,
+    }).catch(() => null)
+    if (pendingProposal) {
+      pendingNote = `The following proposal is awaiting the customer's confirmation and must not be proposed again: ${pendingActionNote(pendingProposal)}.`
+    }
+
+    const systemPrompt = buildSystemPrompt({
+      agentName: settings.agentName,
+      tone: settings.tone,
+      instructions: settings.instructions,
+      context: businessContext,
+      pendingActionNote: pendingNote,
+    })
+
+    request = {
+      model: deps.modelConfig.model,
+      messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
+      temperature: deps.modelConfig.temperature,
+      maxTokens: deps.modelConfig.maxTokens,
+      timeoutMs: deps.modelConfig.timeoutMs,
+    }
+
+    const providerResult = await callProviderWithRetry(deps.provider, request, deps.modelConfig.retryCount + 1)
+    response = normalizeProviderResult({
+      text: providerResult.text,
+      model: providerResult.model,
+      usage: providerResult.usage,
+      latencyMs: providerResult.latencyMs,
+      maxTokens: deps.modelConfig.maxTokens,
+    })
+
+    actionTurn = await parseAndPropose(actionContext, response.text)
+    if (actionTurn) {
+      response = { ...response, text: actionTurn.message }
+    }
+    queryType = businessContext.intent
+  }
 
   const assistantInsert = await admin
     .from('ai_messages')
@@ -203,13 +254,14 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       role: 'assistant',
       content: response.text,
       metadata: {
-        provider: deps.provider.name,
+        provider: actionTurn ? 'action-engine' : deps.provider.name,
         model: response.model,
         latency_ms: response.latencyMs,
         usage: response.usage ?? null,
-        query_type: businessContext.intent,
+        query_type: queryType,
         sources,
         retrieval_latency_ms: retrievalLatencyMs,
+        ...(actionTurn ? { action: actionTurn } : {}),
       },
     })
     .select('id')
@@ -224,13 +276,14 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     businessId: input.businessId,
     conversationId: input.conversationId,
     userId,
-    provider: deps.provider.name,
+    provider: actionTurn ? 'action-engine' : deps.provider.name,
     model: response.model,
     latencyMs: Date.now() - startedAt,
-    promptMessages: request.messages.length,
-    queryType: businessContext.intent,
+    promptMessages: request?.messages.length ?? 0,
+    queryType,
     sources,
     retrievalLatencyMs,
+    action: actionTurn?.name ?? null,
   })
 
   return {
@@ -239,7 +292,8 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     assistantMessageId: assistantInsert.data.id,
     response,
     sources,
-    queryType: businessContext.intent,
+    queryType,
+    action: actionTurn,
   }
 }
 

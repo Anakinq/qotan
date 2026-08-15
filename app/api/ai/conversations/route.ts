@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { createServerSupabaseClient } from '@/lib/auth/supabase-server'
 import { requireBusinessAccess, isProtectedContext } from '@/lib/auth/route-protection'
+import { verifyConversationCustomer } from '@/lib/actions/identity'
 import { aiConversationCreateSchema, aiConversationListQuerySchema } from '@/lib/validation/schemas'
 import { logger } from '@/lib/logger'
 
@@ -86,11 +87,17 @@ export async function POST(request: Request) {
 
     const supabase = await createServerSupabaseClient()
 
+    const verified = await verifyConversationCustomer(supabase, businessId, parsed.data.customerId ?? null)
+
+    if (!verified.ok) {
+      return NextResponse.json({ error: 'Unknown customer for this business' }, { status: 400 })
+    }
+
     const { data: conversation, error } = await supabase
       .from('ai_conversations')
       .insert({
         business_id: businessId,
-        customer_id: parsed.data.customerId ?? null,
+        customer_id: verified.customerId,
         external_id: parsed.data.externalId ?? null,
         channel: parsed.data.channel,
         title: parsed.data.title ?? null,

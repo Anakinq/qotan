@@ -24,6 +24,31 @@ interface ConversationDetail {
   messages: AiMessage[]
 }
 
+interface ActionTurnMetadata {
+  name: string
+  status: string
+  message: string
+  summary?: string
+}
+
+const ACTION_STATUS_LABEL: Record<string, string> = {
+  proposed: 'Awaiting customer confirmation',
+  confirmed: 'Confirmed',
+  executed: 'Completed',
+  failed: 'Failed',
+  rejected: 'Declined',
+  expired: 'Expired',
+}
+
+const ACTION_STATUS_STYLE: Record<string, string> = {
+  proposed: 'bg-[#fff6e5] text-[#9a6b1f] border-[#f3dfb6]',
+  confirmed: 'bg-[#eef3ff] text-[#3a58b8] border-[#d6e0fa]',
+  executed: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
+  failed: 'bg-[#fff0ed] text-[#b4553f] border-[#f3d4cd]',
+  rejected: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
+  expired: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
+}
+
 async function jsonFetch(url: string, init?: Parameters<typeof fetch>[1]) {
   const response = await fetch(url, init)
   const data = await response.json().catch(() => ({}))
@@ -106,8 +131,8 @@ export function AiChatPanel({ businessId, role }: { businessId: string; role: Bu
     }
   }
 
-  async function sendMessage() {
-    const content = draft.trim()
+  async function sendMessage(contentOverride?: string) {
+    const content = (contentOverride ?? draft).trim()
     if (!content || sending || !active) return
     setSending(true)
     setSendError(null)
@@ -141,7 +166,10 @@ export function AiChatPanel({ businessId, role }: { businessId: string; role: Bu
         business_id: businessId,
         role: 'assistant',
         content: data.data.message,
-        metadata: { sources: data.data.sources ?? [] },
+        metadata: {
+          sources: data.data.sources ?? [],
+          ...(data.data.action ? { action: data.data.action } : {}),
+        },
         created_at: new Date().toISOString(),
       }
       setActive((current) => (current ? { ...current, messages: [...current.messages, assistant] } : current))
@@ -305,22 +333,44 @@ export function AiChatPanel({ businessId, role }: { businessId: string; role: Bu
                 </p>
               </div>
             )}
-            {active?.messages.map((message) => (
-              <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div
-                  className={`max-w-[75%] whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-xs leading-5 ${
-                    message.role === 'user' ? 'bg-[#5956d6] text-white' : 'bg-[#f1f1f5] text-[#202127]'
-                  }`}
-                >
-                  {message.content}
-                  {message.role === 'assistant' && Array.isArray(message.metadata?.sources) && message.metadata.sources.length > 0 && (
-                    <div className="mt-1.5 border-t border-[#e0e0e6] pt-1.5 text-[10px] text-[#9a9ba7]">
-                      Sources: {(message.metadata.sources as string[]).join(', ')}
-                    </div>
-                  )}
+            {active?.messages.map((message) => {
+              const action = message.role === 'assistant' ? (message.metadata?.action as ActionTurnMetadata | undefined) : undefined
+              return (
+                <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-[75%] whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-xs leading-5 ${
+                      message.role === 'user' ? 'bg-[#5956d6] text-white' : 'bg-[#f1f1f5] text-[#202127]'
+                    }`}
+                  >
+                    {message.content}
+                    {action && (
+                      <div className="mt-2 rounded-lg border border-[#e0e0e6] bg-white px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${ACTION_STATUS_STYLE[action.status] ?? ACTION_STATUS_STYLE.expired}`}>
+                            {ACTION_STATUS_LABEL[action.status] ?? action.status}
+                          </span>
+                          <span className="text-[10px] font-medium capitalize text-[#656671]">{action.name.replace(/_/g, ' ')}</span>
+                        </div>
+                        {action.status === 'proposed' && (
+                          <button
+                            onClick={() => sendMessage('yes')}
+                            disabled={sending}
+                            className="mt-2 rounded-lg bg-[#5956d6] px-3 py-1.5 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            Confirm
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {message.role === 'assistant' && Array.isArray(message.metadata?.sources) && message.metadata.sources.length > 0 && (
+                      <div className="mt-1.5 border-t border-[#e0e0e6] pt-1.5 text-[10px] text-[#9a9ba7]">
+                        Sources: {(message.metadata.sources as string[]).join(', ')}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
 
           {sendError && <div className="mx-5 mb-3 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{sendError}</div>}

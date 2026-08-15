@@ -21,6 +21,8 @@ export interface SystemPromptInput {
   tone: string
   instructions: string | null
   context: BusinessContext
+  /** Short note about an action proposal awaiting customer confirmation. */
+  pendingActionNote?: string | null
 }
 
 export function buildSystemPrompt(input: SystemPromptInput): string {
@@ -29,6 +31,9 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
   sections.push(`You are the AI customer assistant for ${input.context.businessName || 'this business'}.`)
   sections.push(QOTAN_SYSTEM_RULES)
   sections.push(buildBusinessInstructions({ agentName: input.agentName, tone: input.tone, instructions: input.instructions }))
+  if (input.pendingActionNote) {
+    sections.push(`## Pending action\n${input.pendingActionNote}\n\nDo not propose a new action until the customer confirms or declines this one.`)
+  }
   sections.push(formatBusinessContextForSystem(input.context))
 
   return sections.join('\n\n')

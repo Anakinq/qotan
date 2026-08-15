@@ -20,9 +20,12 @@ describe('QOTAN core rules', () => {
     expect(QOTAN_SYSTEM_RULES.toLowerCase()).toContain('ask for clarification when a request is ambiguous')
   })
 
-  it('bans business actions in this phase', () => {
-    expect(QOTAN_SYSTEM_RULES.toLowerCase()).toContain('never take a business action')
-    expect(QOTAN_SYSTEM_RULES.toLowerCase()).toContain('cannot place orders or take payments in this phase')
+  it('lets the model propose actions but never execute them', () => {
+    const rules = QOTAN_SYSTEM_RULES.toLowerCase()
+    expect(rules).toContain('never claim an action succeeded unless the application confirms it')
+    expect(rules).toContain('only by emitting an action block')
+    expect(rules).toContain('you never execute actions yourself')
+    expect(rules).toContain('after the customer confirms it')
   })
 })
 
