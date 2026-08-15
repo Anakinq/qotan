@@ -25,6 +25,7 @@ export const CHANNEL_AUDIT_EVENTS = {
   messageDuplicate: 'channel.message_duplicate',
   messageRejected: 'channel.message_rejected',
   messageUnsupported: 'channel.message_unsupported',
+  webhookRejected: 'channel.webhook_rejected',
 } as const
 
 export type ChannelAuditEvent = (typeof CHANNEL_AUDIT_EVENTS)[keyof typeof CHANNEL_AUDIT_EVENTS]
