@@ -69,6 +69,88 @@ export interface IntegrationConnection {
 }
 
 // ---------------------------------------------------------------------------
+// Phase 4.4A — Channel Architecture & Identity Foundation
+// ---------------------------------------------------------------------------
+
+export type ChannelType =
+  | 'web'
+  | 'telegram'
+  | 'whatsapp'
+  | 'instagram'
+  | 'facebook'
+  | 'x'
+  | 'tiktok'
+  | 'email'
+
+export type ChannelConnectionStatus = 'connected' | 'disconnected' | 'error'
+
+export interface ChannelConnection {
+  id: string
+  business_id: string
+  channel: ChannelType
+  display_name: string
+  external_account_id: string | null
+  status: ChannelConnectionStatus
+  enabled: boolean
+  config_metadata: Record<string, unknown>
+  webhook_secret_id: string | null
+  last_error: string | null
+  last_error_at: string | null
+  last_webhook_at: string | null
+  last_outbound_at: string | null
+  connected_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type ChannelMessageType =
+  | 'text'
+  | 'image'
+  | 'document'
+  | 'audio'
+  | 'video'
+  | 'sticker'
+  | 'location'
+  | 'contacts'
+  | 'unsupported'
+
+export type ChannelMessageStatus = 'received' | 'processed' | 'failed' | 'deduplicated' | 'rejected' | 'unsupported'
+
+export interface ChannelIdentity {
+  id: string
+  business_id: string
+  channel_connection_id: string
+  channel: ChannelType
+  external_user_id: string
+  external_username: string | null
+  display_name: string | null
+  customer_id: string | null
+  metadata: Record<string, unknown>
+  last_seen_at: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ChannelMessage {
+  id: string
+  business_id: string
+  channel: ChannelType
+  channel_connection_id: string
+  channel_identity_id: string | null
+  conversation_id: string | null
+  external_message_id: string
+  external_conversation_id: string | null
+  direction: 'inbound' | 'outbound'
+  message_type: ChannelMessageType
+  text: string | null
+  metadata: Record<string, unknown>
+  status: ChannelMessageStatus
+  error: string | null
+  processed_at: string | null
+  created_at: string
+}
+
+// ---------------------------------------------------------------------------
 // Phase 2 — Business core
 // ---------------------------------------------------------------------------
 
@@ -385,7 +467,7 @@ export interface AiAgentSettings {
   updated_at: string
 }
 
-export type AiConversationChannel = 'web' | 'whatsapp' | 'telegram' | 'instagram' | 'other'
+export type AiConversationChannel = 'web' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'tiktok' | 'email'
 export type AiConversationStatus = 'open' | 'closed' | 'waiting_for_customer' | 'waiting_for_business'
 
 export interface AiConversation {

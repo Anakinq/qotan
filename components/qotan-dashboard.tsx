@@ -236,7 +236,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
                   Connect the channels and payments that power Qotan. Credentials are stored encrypted in Supabase Vault.
                 </p>
               </div>
-              <IntegrationsPanel businessId={activeBusiness.id} />
+              <IntegrationsPanel businessId={activeBusiness.id} role={activeBusiness.role} />
             </>
           )}
         </div>

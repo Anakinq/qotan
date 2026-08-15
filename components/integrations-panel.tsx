@@ -1,38 +1,51 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, CircleAlert, KeyRound, MessageCircle, PlugZap, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, CircleAlert, PlugZap, Plus, ShieldCheck } from 'lucide-react'
 
-interface ConnectionRow {
-  provider: 'whatsapp' | 'paystack'
+import type { BusinessRole, ChannelType } from '@/lib/types/database'
+
+interface ChannelRow {
+  id: string
+  channel: ChannelType
+  display_name: string
+  external_account_id: string | null
   status: 'connected' | 'disconnected' | 'error'
-  external_id: string | null
-  phone_number: string | null
-  last_error: string | null
-  connected_at: string | null
+  enabled: boolean
 }
 
-export function IntegrationsPanel({ businessId }: { businessId: string }) {
-  const [whatsapp, setWhatsapp] = useState({ accountId: '', phoneId: '', token: '' })
-  const [paystack, setPaystack] = useState('')
-  const [statuses, setStatuses] = useState<Record<string, ConnectionRow | undefined>>({})
+const CHANNEL_LABELS: Record<ChannelType, string> = {
+  web: 'Web',
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  x: 'X (Twitter)',
+  tiktok: 'TikTok',
+  email: 'Email',
+}
+
+export function IntegrationsPanel({ businessId, role }: { businessId: string; role?: BusinessRole }) {
+  const canManage = role === 'owner' || role === 'admin'
+  const [channels, setChannels] = useState<ChannelRow[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [newChannel, setNewChannel] = useState<ChannelType>('whatsapp')
+  const [newDisplayName, setNewDisplayName] = useState('')
 
   const load = useCallback(async () => {
     setLoadError(null)
     try {
-      const response = await fetch(`/api/integrations?businessId=${encodeURIComponent(businessId)}`)
+      const response = await fetch(`/api/business/channels?businessId=${encodeURIComponent(businessId)}`)
       const data = await response.json()
       if (!response.ok) {
-        setLoadError(data.error ?? 'Unable to load integration status')
+        setLoadError(data.error ?? 'Unable to load channels')
         return
       }
-      const rows = (data.connections ?? []) as ConnectionRow[]
-      setStatuses(Object.fromEntries(rows.map((row) => [row.provider, row])))
+      setChannels((data.data ?? []) as ChannelRow[])
     } catch {
-      setLoadError('Unable to load integration status')
+      setLoadError('Unable to load channels')
     }
   }, [businessId])
 
@@ -40,27 +53,41 @@ export function IntegrationsPanel({ businessId }: { businessId: string }) {
     load()
   }, [load])
 
-  async function connect(provider: 'whatsapp' | 'paystack') {
+  async function createChannel() {
     setBusy(true)
-    setSaveError(null)
+    setActionError(null)
     try {
-      const body =
-        provider === 'whatsapp'
-          ? { provider, businessId, credentials: { token: whatsapp.token }, externalId: whatsapp.phoneId, phoneNumber: whatsapp.phoneId }
-          : { provider, businessId, credentials: { secretKey: paystack } }
-
-      const response = await fetch('/api/integrations', {
+      const response = await fetch(`/api/business/channels?businessId=${encodeURIComponent(businessId)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ channel: newChannel, displayName: newDisplayName.trim() || null }),
       })
       const data = await response.json()
-
       if (!response.ok) {
-        setSaveError(data.error ?? 'Unable to save integration')
+        setActionError(data.error ?? 'Unable to add channel')
         return
       }
+      setNewDisplayName('')
+      await load()
+    } finally {
+      setBusy(false)
+    }
+  }
 
+  async function toggleChannel(channel: ChannelRow) {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const response = await fetch(`/api/business/channels/${channel.id}?businessId=${encodeURIComponent(businessId)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: !channel.enabled }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to update channel')
+        return
+      }
       await load()
     } finally {
       setBusy(false)
@@ -73,11 +100,12 @@ export function IntegrationsPanel({ businessId }: { businessId: string }) {
         <div>
           <div className="flex items-center gap-2">
             <PlugZap className="size-4 text-[#5956d6]" />
-            <h3 className="text-sm font-semibold">Integrations</h3>
+            <h3 className="text-sm font-semibold">Channels</h3>
           </div>
           <p className="mt-1 max-w-xl text-xs leading-5 text-[#898a96]">
-            Connect WhatsApp Business and Paystack to let Qotan handle conversations, payment links, and confirmations.
-            Credentials are stored encrypted in Supabase Vault and never returned to the browser.
+            Connect the channels Qotan can talk to customers through. Each channel is generic — provider adapters, webhooks
+            and delivery arrive in a later phase. Secrets are stored encrypted in Supabase Vault and never returned to the
+            browser.
           </p>
         </div>
         <div className="hidden items-center gap-1.5 rounded-full bg-[#effaf6] px-2.5 py-1 text-[10px] font-semibold text-[#4b9b81] sm:flex">
@@ -87,81 +115,83 @@ export function IntegrationsPanel({ businessId }: { businessId: string }) {
       </div>
 
       {loadError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{loadError}</div>}
-      {saveError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{saveError}</div>}
+      {actionError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{actionError}</div>}
 
-      <div className="mt-6 grid gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-[#eeeef2] p-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MessageCircle className="size-4 text-[#37a987]" />
-              <p className="text-xs font-semibold">WhatsApp Business</p>
+      {channels.length === 0 ? (
+        <p className="mt-6 text-xs text-[#898a96]">No channels connected yet.</p>
+      ) : (
+        <div className="mt-6 flex flex-col gap-3">
+          {channels.map((channel) => (
+            <div key={channel.id} className="flex items-center justify-between gap-4 rounded-lg border border-[#eeeef2] px-4 py-3">
+              <div className="flex items-center gap-3">
+                <p className="text-xs font-semibold">{CHANNEL_LABELS[channel.channel] ?? channel.channel}</p>
+                {channel.display_name && channel.display_name !== channel.channel && (
+                  <p className="text-xs text-[#898a96]">{channel.display_name}</p>
+                )}
+                {channel.external_account_id && <p className="hidden text-[10px] text-[#b3b4bd] sm:block">{channel.external_account_id}</p>}
+              </div>
+              <div className="flex items-center gap-3">
+                <StatusBadge status={channel.status} />
+                {canManage && (
+                  <button
+                    onClick={() => toggleChannel(channel)}
+                    disabled={busy}
+                    className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      channel.enabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                    }`}
+                    aria-pressed={channel.enabled}
+                    aria-label={`${channel.enabled ? 'Disable' : 'Enable'} ${channel.channel} channel`}
+                  >
+                    <span
+                      className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                        channel.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                )}
+              </div>
             </div>
-            <ConnectionBadge row={statuses.whatsapp} />
-          </div>
-          <div className="mt-4 flex flex-col gap-3">
-            <input
-              value={whatsapp.accountId}
-              onChange={(e) => setWhatsapp({ ...whatsapp, accountId: e.target.value })}
-              placeholder="Business Account ID"
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
-            />
-            <input
-              value={whatsapp.phoneId}
-              onChange={(e) => setWhatsapp({ ...whatsapp, phoneId: e.target.value })}
-              placeholder="Phone Number ID"
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
-            />
-            <input
-              type="password"
-              value={whatsapp.token}
-              onChange={(e) => setWhatsapp({ ...whatsapp, token: e.target.value })}
-              placeholder="Permanent access token"
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
-            />
-            <button
-              onClick={() => connect('whatsapp')}
-              disabled={busy || !whatsapp.token}
-              className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <KeyRound className="size-3.5" />
-              {busy ? 'Saving…' : 'Save credentials'}
-            </button>
-          </div>
+          ))}
         </div>
+      )}
 
-        <div className="rounded-lg border border-[#eeeef2] p-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <KeyRound className="size-4 text-[#5956d6]" />
-              <p className="text-xs font-semibold">Paystack</p>
-            </div>
-            <ConnectionBadge row={statuses.paystack} />
-          </div>
-          <div className="mt-4 flex flex-col gap-3">
+      {canManage && (
+        <div className="mt-6 flex flex-col gap-3 rounded-lg border border-[#eeeef2] p-4 sm:flex-row sm:items-center">
+          <div className="flex flex-1 flex-col gap-3 sm:flex-row">
+            <select
+              value={newChannel}
+              onChange={(e) => setNewChannel(e.target.value as ChannelType)}
+              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+            >
+              {Object.entries(CHANNEL_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <input
-              type="password"
-              value={paystack}
-              onChange={(e) => setPaystack(e.target.value)}
-              placeholder="Secret key"
+              value={newDisplayName}
+              onChange={(e) => setNewDisplayName(e.target.value)}
+              placeholder="Display name (optional)"
               className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
             />
-            <button
-              onClick={() => connect('paystack')}
-              disabled={busy || !paystack}
-              className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <KeyRound className="size-3.5" />
-              {busy ? 'Saving…' : 'Save credentials'}
-            </button>
           </div>
+          <button
+            onClick={createChannel}
+            disabled={busy}
+            className="flex items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="size-3.5" />
+            {busy ? 'Adding…' : 'Add channel'}
+          </button>
         </div>
-      </div>
+      )}
     </section>
   )
 }
 
-function ConnectionBadge({ row }: { row: ConnectionRow | undefined }) {
-  if (row?.status === 'connected') {
+function StatusBadge({ status }: { status: ChannelRow['status'] }) {
+  if (status === 'connected') {
     return (
       <span className="flex items-center gap-1.5 rounded-md bg-[#ecf8f3] px-2 py-1 text-[10px] font-semibold text-[#4e9e83]">
         <CheckCircle2 className="size-3" />
@@ -170,7 +200,7 @@ function ConnectionBadge({ row }: { row: ConnectionRow | undefined }) {
     )
   }
 
-  if (row?.status === 'error') {
+  if (status === 'error') {
     return (
       <span className="flex items-center gap-1.5 rounded-md bg-[#fff3f0] px-2 py-1 text-[10px] font-semibold text-[#b4553f]">
         <CircleAlert className="size-3" />

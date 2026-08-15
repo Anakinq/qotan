@@ -339,4 +339,74 @@ describe('migration schema assertions', () => {
 
     expect(sql).toContain("metadata jsonb not null default '{}' check (jsonb_typeof(metadata) = 'object')")
   })
+
+  it('009 creates the Phase 4.4A channel tables', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain('create table if not exists public.channel_connections')
+    expect(sql).toContain('create table if not exists public.channel_identities')
+    expect(sql).toContain('create table if not exists public.channel_messages')
+
+    // Outbound persistence, provider adapters and integration table reshaping
+    // are deliberately NOT part of 4.4A.
+    expect(sql).not.toContain('channel_outbound_messages')
+  })
+
+  it('009 uses a generic 8-channel model with no provider-specific columns', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain("check (channel in ('web', 'telegram', 'whatsapp', 'instagram', 'facebook', 'x', 'tiktok', 'email'))")
+    expect(sql).not.toContain('telegram_token_secret_id')
+    expect(sql).not.toMatch(/alter table public\.integration_connections/)
+    expect(sql).not.toMatch(/add column if not exists enabled/)
+  })
+
+  it('009 scopes channel identities to connections and keeps customer nullable', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain('constraint channel_identities_connection_user_uidx')
+    expect(sql).toContain('unique (business_id, channel_connection_id, external_user_id)')
+    expect(sql).toContain('customer_id is nullable ON PURPOSE')
+  })
+
+  it('009 enforces inbound dedupe and deterministic conversation mapping', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain('channel_messages_dedupe_uidx')
+    expect(sql).toContain('(business_id, channel_connection_id, external_message_id)')
+    expect(sql).toContain("where (external_message_id <> '')")
+    expect(sql).toContain('ai_conversations_channel_external_uidx')
+    expect(sql).toContain('on public.ai_conversations (business_id, channel, external_id)')
+    expect(sql).toContain("where (external_id is not null and external_id <> '')")
+  })
+
+  it('009 widens the ai_conversations channel check to the 8 types', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain('add constraint ai_conversations_channel_check')
+    expect(sql).toContain("check (channel in ('web', 'telegram', 'whatsapp', 'instagram', 'facebook', 'x', 'tiktok', 'email'))")
+  })
+
+  it('009 scopes channel tables: members read, managers manage connections, writes service-role only', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain('alter table public.channel_connections enable row level security')
+    expect(sql).toContain('alter table public.channel_identities enable row level security')
+    expect(sql).toContain('alter table public.channel_messages enable row level security')
+
+    expect(sql).toContain('create policy "channel_connections viewable to business members"')
+    expect(sql).toContain('create policy "channel_connections manageable by owners and admins"')
+    expect(sql).toContain('create policy "channel_identities viewable to business members"')
+    expect(sql).toContain('create policy "channel_messages viewable to business members"')
+
+    expect(sql).not.toMatch(/create policy[^;]*on public\.channel_[a-z]+[^;]*to anon/i)
+  })
+
+  it('009 exposes channel secrets only through get_channel_secret (service role)', () => {
+    const sql = readMigration('009_channels.sql')
+
+    expect(sql).toContain('create or replace function public.get_channel_secret(p_connection_id uuid)')
+    expect(sql).toContain('revoke execute on function public.get_channel_secret(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.get_channel_secret(uuid) to service_role')
+  })
 })

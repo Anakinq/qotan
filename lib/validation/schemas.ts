@@ -345,10 +345,21 @@ export const aiAgentSettingsUpdateSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required' })
 
+export const channelTypeSchema = z.enum([
+  'web',
+  'telegram',
+  'whatsapp',
+  'instagram',
+  'facebook',
+  'x',
+  'tiktok',
+  'email',
+])
+
 export const aiConversationCreateSchema = z.object({
   customerId: uuidString.nullable().optional(),
   externalId: z.string().trim().max(200).nullable().optional(),
-  channel: z.enum(['web', 'whatsapp', 'telegram', 'instagram', 'other']).default('web'),
+  channel: channelTypeSchema.default('web'),
   title: z.string().trim().max(200).nullable().optional(),
 })
 
@@ -361,7 +372,7 @@ export const aiConversationUpdateSchema = z
 
 export const aiConversationListQuerySchema = z.object({
   status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
-  channel: z.enum(['web', 'whatsapp', 'telegram', 'instagram', 'other']).optional(),
+  channel: channelTypeSchema.optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 })
@@ -369,3 +380,29 @@ export const aiConversationListQuerySchema = z.object({
 export const aiMessageSendSchema = z.object({
   content: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message is too long'),
 })
+
+// ---------------------------------------------------------------------------
+// Phase 4.4A — generic channel connections
+// ---------------------------------------------------------------------------
+
+export const channelConnectionCreateSchema = z.object({
+  channel: channelTypeSchema,
+  displayName: z.string().trim().max(200).nullable().optional(),
+  externalAccountId: z.string().trim().max(300).nullable().optional(),
+})
+
+export const channelConnectionUpdateSchema = z
+  .object({
+    displayName: z.string().trim().max(200).nullable().optional(),
+    externalAccountId: z.string().trim().max(300).nullable().optional(),
+    status: z.enum(['connected', 'disconnected', 'error']).nullable().optional(),
+    enabled: z.boolean().nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      value.displayName !== undefined ||
+      value.externalAccountId !== undefined ||
+      value.status !== undefined ||
+      value.enabled !== undefined,
+    { message: 'At least one field is required' },
+  )
