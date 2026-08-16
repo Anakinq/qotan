@@ -436,3 +436,24 @@ export const channelVerifySchema = z.object({
 export const channelWebhookRegisterSchema = z.object({
   url: z.string().url().optional(),
 })
+
+// ---------------------------------------------------------------------------
+// Phase 4.4G — channel inbox: conversation list, thread, read state, operator send
+// ---------------------------------------------------------------------------
+
+/** Bounded page sizes keep list scans predictable. */
+export const channelConversationListQuerySchema = z.object({
+  channel: channelTypeSchema.optional(),
+  status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
+  unread: z.coerce.boolean().optional(),
+  search: z.string().trim().max(200).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+})
+
+/** Operator send payload. clientMessageId is an idempotency key that must be a
+ * UUID so the partial unique index can dedupe retried submits. */
+export const channelOperatorSendSchema = z.object({
+  text: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message is too long'),
+  clientMessageId: uuidString,
+})

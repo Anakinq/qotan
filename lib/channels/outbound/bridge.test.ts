@@ -410,3 +410,62 @@ describe('processChannelOutboundById', () => {
     expect(result.status).toBe('not_claimed')
   })
 })
+
+describe('operator outbound rows (Phase 4.4G inbox)', () => {
+  function operatorRow(overrides: Record<string, unknown> = {}): FakeRow {
+    return outboundRow({
+      source: 'operator',
+      ai_message_id: null,
+      channel_message_id: null,
+      ...overrides,
+    })
+  }
+
+  it('delivers an operator row without any assistant transcript link', async () => {
+    const db = seedDb()
+    db.ai_messages = []
+    db.channel_outbound_messages = [operatorRow()]
+    const fetchFn = mockTelegramResponse(200, { ok: true, result: { message_id: 5 } })
+
+    const results = await processPendingChannelOutbound(admin(db), 'b-1')
+
+    expect(results[0].status).toBe('sent')
+    expect(db.channel_outbound_messages[0].status).toBe('sent')
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    expect(
+      db.integration_audit_logs.some(
+        (entry) => entry.action === 'channel.outbound_sent' && entry.metadata?.source === 'operator',
+      ),
+    ).toBe(true)
+  })
+
+  it('still fails closed for operator rows: disabled connections are skipped', async () => {
+    const db = seedDb()
+    db.channel_connections[0] = { ...db.channel_connections[0], enabled: false }
+    db.channel_outbound_messages = [operatorRow()]
+    const fetchFn = mockTelegramResponse(200, { ok: true, result: { message_id: 1 } })
+
+    const results = await processPendingChannelOutbound(admin(db), 'b-1')
+
+    expect(results[0].status).toBe('skipped')
+    expect(results[0].error?.code).toBe('CHANNEL_DISABLED')
+    expect(db.channel_outbound_messages[0].status).toBe('failed')
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it('fails closed for operator rows missing the connection or identity', async () => {
+    const noConnection = seedDb()
+    noConnection.channel_connections = []
+    noConnection.channel_outbound_messages = [operatorRow()]
+    const missingConn = await processPendingChannelOutbound(admin(noConnection), 'b-1')
+    expect(missingConn[0].status).toBe('skipped')
+    expect(missingConn[0].error?.code).toBe('CHANNEL_CONNECTION_NOT_FOUND')
+
+    const noIdentity = seedDb()
+    noIdentity.channel_identities = []
+    noIdentity.channel_outbound_messages = [operatorRow()]
+    const missingId = await processPendingChannelOutbound(admin(noIdentity), 'b-1')
+    expect(missingId[0].status).toBe('skipped')
+    expect(missingId[0].error?.code).toBe('IDENTITY_MISSING')
+  })
+})

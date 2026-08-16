@@ -58,3 +58,11 @@ export class ChannelProvisioningError extends AppError {
     this.name = 'ChannelProvisioningError'
   }
 }
+
+/** Raised when a channel conversation is missing or does not belong to the business (4.4G). */
+export class ChannelConversationError extends AppError {
+  constructor(message = 'Channel conversation not found.', code = 'CHANNEL_CONVERSATION_NOT_FOUND', statusCode = 404) {
+    super(message, { statusCode, code })
+    this.name = 'ChannelConversationError'
+  }
+}

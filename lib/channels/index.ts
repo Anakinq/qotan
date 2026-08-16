@@ -41,6 +41,7 @@ export type { CreateConnectionInput, UpdateConnectionInput } from './connection'
 export { resolveConversation } from './conversation'
 export {
   ChannelConnectionError,
+  ChannelConversationError,
   ChannelDisabledError,
   ChannelIdentityError,
   ChannelInputError,
@@ -57,6 +58,25 @@ export {
   unlinkChannelIdentityCustomer,
 } from './identity'
 export type { ResolveIdentityOptions } from './identity'
+export {
+  getChannelConversation,
+  listChannelConversations,
+  markConversationRead,
+  markConversationUnread,
+  sendOperatorChannelMessage,
+} from './inbox'
+export type {
+  InboxChannelState,
+  InboxContact,
+  InboxConversationDetail,
+  InboxConversationListItem,
+  InboxDeliveryStatus,
+  InboxLatestMessage,
+  InboxListInput,
+  InboxMessage,
+  InboxOperatorSendInput,
+  InboxOperatorSendResult,
+} from './inbox'
 export { ingestInboundMessage } from './ingest'
 export type { IngestInboundMessageInput } from './ingest'
 export {
@@ -78,6 +98,7 @@ export {
   claimChannelOutboundBatch,
   claimChannelOutboundById,
   enqueueChannelOutbound,
+  enqueueOperatorChannelOutbound,
   markChannelOutboundFailed,
   markChannelOutboundSent,
 } from './outbound/queue'
@@ -85,7 +106,9 @@ export type {
   ChannelOutboundEnqueueInput,
   ChannelOutboundEnqueueResult,
   ChannelOutboundMessageRow,
+  ChannelOutboundOperatorEnqueueInput,
   ChannelOutboundQueueOptions,
+  ChannelOutboundSource,
   ChannelOutboundStatus,
 } from './outbound/queue'
 export { clearChannelRegistry, getChannel, isRegisteredChannel, listRegisteredChannels, registerChannel } from './registry'

@@ -4,9 +4,11 @@ import {
   claimChannelOutboundBatch,
   claimChannelOutboundById,
   enqueueChannelOutbound,
+  enqueueOperatorChannelOutbound,
   markChannelOutboundFailed,
   markChannelOutboundSent,
   type ChannelOutboundEnqueueInput,
+  type ChannelOutboundOperatorEnqueueInput,
 } from '@/lib/channels/outbound/queue'
 import {
   createFakeSupabase,
@@ -120,6 +122,94 @@ describe('enqueueChannelOutbound', () => {
     expect(result.status).toBe('duplicate')
     expect(db.channel_outbound_messages).toHaveLength(1)
     expect(db.integration_audit_logs.some((entry) => entry.action === 'channel.outbound_duplicate')).toBe(true)
+  })
+})
+
+describe('enqueueOperatorChannelOutbound', () => {
+  function operatorInput(overrides: Partial<ChannelOutboundOperatorEnqueueInput> = {}): ChannelOutboundOperatorEnqueueInput {
+    return {
+      businessId: 'b-1',
+      channelConnectionId: 'conn-1',
+      channel: 'telegram',
+      channelIdentityId: 'id-1',
+      conversationId: 'conv-1',
+      clientMessageId: '00000000-0000-4000-8000-000000000001',
+      messageType: 'text',
+      text: 'We got your message',
+      ...overrides,
+    }
+  }
+
+  it('queues an operator row with the recipient derived server-side, no transcript links', async () => {
+    const db = dbWithOutbound([], [{ id: 'id-1', business_id: 'b-1', external_user_id: '101' }])
+    const result = await enqueueOperatorChannelOutbound(admin(db), operatorInput())
+
+    expect(result.status).toBe('queued')
+    const row = db.channel_outbound_messages[0]
+    expect(row.source).toBe('operator')
+    expect(row.external_recipient_id).toBe('101')
+    expect(row.client_message_id).toBe(operatorInput().clientMessageId)
+    expect(row.ai_message_id).toBeNull()
+    expect(row.channel_message_id).toBeNull()
+    expect(row.conversation_id).toBe('conv-1')
+    expect(
+      db.integration_audit_logs.some(
+        (entry) => entry.action === 'channel.outbound_queued' && entry.metadata?.source === 'operator',
+      ),
+    ).toBe(true)
+  })
+
+  it('reports a duplicate keyed on business+conversation+clientMessageId instead of double-inserting', async () => {
+    const db = dbWithOutbound(
+      [
+        outboundRow({
+          id: 'o-existing',
+          source: 'operator',
+          ai_message_id: null,
+          channel_message_id: null,
+          client_message_id: operatorInput().clientMessageId,
+        }),
+      ],
+      [{ id: 'id-1', business_id: 'b-1', external_user_id: '101' }],
+    )
+    let shouldFail = true
+    const supabase = createFakeSupabase(
+      db,
+      undefined,
+      undefined,
+      () => {
+        if (!shouldFail) return null
+        shouldFail = false
+        return { error: { code: '23505', message: 'duplicate key value violates unique constraint' } }
+      },
+    )
+
+    const result = await enqueueOperatorChannelOutbound(supabase, operatorInput())
+
+    expect(result.status).toBe('duplicate')
+    expect(result.outboundMessageId).toBe('o-existing')
+    expect(db.channel_outbound_messages).toHaveLength(1)
+    expect(
+      db.integration_audit_logs.some(
+        (entry) => entry.action === 'channel.outbound_duplicate' && entry.metadata?.source === 'operator',
+      ),
+    ).toBe(true)
+  })
+
+  it('skips when the recipient identity is missing or has no external id', async () => {
+    const missing = dbWithOutbound([], [])
+    expect(await enqueueOperatorChannelOutbound(admin(missing), operatorInput())).toEqual({
+      status: 'skipped',
+      outboundMessageId: null,
+    })
+    expect(missing.channel_outbound_messages).toHaveLength(0)
+
+    const noExternalId = dbWithOutbound([], [{ id: 'id-1', business_id: 'b-1', external_user_id: '' }])
+    expect(await enqueueOperatorChannelOutbound(admin(noExternalId), operatorInput())).toEqual({
+      status: 'skipped',
+      outboundMessageId: null,
+    })
+    expect(noExternalId.channel_outbound_messages).toHaveLength(0)
   })
 })
 

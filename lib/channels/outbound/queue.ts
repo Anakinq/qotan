@@ -70,6 +70,9 @@ export type ChannelOutboundEnqueueResult =
   | { status: 'duplicate'; outboundMessageId: string }
   | { status: 'skipped'; outboundMessageId: null }
 
+/** Who authored an outbound message: the AI assistant or a business operator (4.4G inbox). */
+export type ChannelOutboundSource = 'assistant' | 'operator'
+
 function resolveConfig(opts: ChannelOutboundQueueOptions): ChannelOutboundQueueConfig {
   return {
     claimTtlMs: opts.claimTtlMs ?? DEFAULT_CHANNEL_OUTBOUND_CLAIM_TTL_MS,
@@ -201,6 +204,51 @@ async function claimRow(
 }
 
 /**
+ * Server-side recipient resolution used by BOTH enqueue paths (assistant
+ * replies and 4.4G operator sends). The recipient is ALWAYS read from
+ * channel_identities.external_user_id — never supplied by the caller — and the
+ * identity must belong to the business. Returns null when there is nothing to
+ * deliver to.
+ */
+async function resolveExternalRecipient(
+  admin: ChannelDb,
+  businessId: string,
+  channelIdentityId: string,
+): Promise<string | null> {
+  const identity = await admin
+    .from('channel_identities')
+    .select('external_user_id')
+    .eq('business_id', businessId)
+    .eq('id', channelIdentityId)
+    .maybeSingle()
+
+  if (identity.error) {
+    logger.error('Channel outbound identity lookup failed', {
+      businessId,
+      channelIdentityId,
+      error: identity.error.message,
+    })
+    throw identity.error
+  }
+  if (!identity.data) {
+    logger.warn('Channel outbound enqueue skipped: recipient identity not found', {
+      businessId,
+      channelIdentityId,
+    })
+    return null
+  }
+  const externalRecipientId = (identity.data as { external_user_id: string }).external_user_id
+  if (!externalRecipientId) {
+    logger.warn('Channel outbound enqueue skipped: recipient identity has no external id', {
+      businessId,
+      channelIdentityId,
+    })
+    return null
+  }
+  return externalRecipientId
+}
+
+/**
  * Enqueue one outbound message. Exactly-once: a concurrent enqueue for the
  * same (business, channel_message_id, ai_message_id) reports 'duplicate' and
  * is audited instead of double-delivering. The recipient is ALWAYS read
@@ -212,39 +260,8 @@ export async function enqueueChannelOutbound(
   admin: ChannelDb,
   input: ChannelOutboundEnqueueInput,
 ): Promise<ChannelOutboundEnqueueResult> {
-  const identity = await admin
-    .from('channel_identities')
-    .select('external_user_id')
-    .eq('business_id', input.businessId)
-    .eq('id', input.channelIdentityId)
-    .maybeSingle()
-
-  if (identity.error) {
-    logger.error('Channel outbound identity lookup failed', {
-      businessId: input.businessId,
-      channel: input.channel,
-      channelIdentityId: input.channelIdentityId,
-      error: identity.error.message,
-    })
-    throw identity.error
-  }
-  if (!identity.data) {
-    logger.warn('Channel outbound enqueue skipped: recipient identity not found', {
-      businessId: input.businessId,
-      channel: input.channel,
-      channelIdentityId: input.channelIdentityId,
-    })
-    return { status: 'skipped', outboundMessageId: null }
-  }
-  const externalRecipientId = (identity.data as { external_user_id: string }).external_user_id
-  if (!externalRecipientId) {
-    logger.warn('Channel outbound enqueue skipped: recipient identity has no external id', {
-      businessId: input.businessId,
-      channel: input.channel,
-      channelIdentityId: input.channelIdentityId,
-    })
-    return { status: 'skipped', outboundMessageId: null }
-  }
+  const externalRecipientId = await resolveExternalRecipient(admin, input.businessId, input.channelIdentityId)
+  if (externalRecipientId === null) return { status: 'skipped', outboundMessageId: null }
 
   const inserted = await admin
     .from('channel_outbound_messages')
@@ -306,6 +323,109 @@ export async function enqueueChannelOutbound(
     channel: input.channel,
     action: CHANNEL_AUDIT_EVENTS.outboundQueued,
     metadata: { outboundMessageId, conversationId: input.conversationId },
+  })
+  return { status: 'queued', outboundMessageId }
+}
+
+/**
+ * Operator-sourced enqueue (Phase 4.4G unified inbox). Shares the SAME
+ * channel_outbound_messages queue, claim protocol and bridge delivery as
+ * assistant replies — there is deliberately no second outbound implementation.
+ *
+ * Differences from enqueueChannelOutbound:
+ *   * source = 'operator' and ai_message_id / channel_message_id are NULL
+ *     (an operator message is not an assistant turn; the bridge skips only the
+ *     assistant-transcript check for operator rows, keeping every other
+ *     fail-closed guarantee).
+ *   * exactly-once is keyed by the caller-supplied client_message_id via the
+ *     partial UNIQUE index (business_id, conversation_id, client_message_id)
+ *     WHERE source = 'operator', so a retried send reports 'duplicate' instead
+ *     of double-delivering.
+ */
+export interface ChannelOutboundOperatorEnqueueInput {
+  businessId: string
+  channelConnectionId: string
+  channel: ChannelType
+  /** Qotan channel_identity id of the recipient (server-derived). */
+  channelIdentityId: string
+  /** Qotan ai_conversation id this reply belongs to. */
+  conversationId: string
+  /** Client-generated idempotency key (uuid), unique per send intent. */
+  clientMessageId: string
+  messageType: 'text'
+  text: string
+}
+
+export async function enqueueOperatorChannelOutbound(
+  admin: ChannelDb,
+  input: ChannelOutboundOperatorEnqueueInput,
+): Promise<ChannelOutboundEnqueueResult> {
+  const externalRecipientId = await resolveExternalRecipient(admin, input.businessId, input.channelIdentityId)
+  if (externalRecipientId === null) return { status: 'skipped', outboundMessageId: null }
+
+  const inserted = await admin
+    .from('channel_outbound_messages')
+    .insert({
+      business_id: input.businessId,
+      channel_connection_id: input.channelConnectionId,
+      channel: input.channel,
+      channel_identity_id: input.channelIdentityId,
+      conversation_id: input.conversationId,
+      channel_message_id: null,
+      ai_message_id: null,
+      external_recipient_id: externalRecipientId,
+      source: 'operator',
+      client_message_id: input.clientMessageId,
+      message_type: input.messageType,
+      text: input.text,
+      status: 'queued',
+      attempt_count: 0,
+    })
+    .select('id')
+    .maybeSingle()
+
+  if ((inserted.error as { code?: string } | null)?.code === '23505') {
+    const existing = await admin
+      .from('channel_outbound_messages')
+      .select('id')
+      .eq('business_id', input.businessId)
+      .eq('conversation_id', input.conversationId)
+      .eq('client_message_id', input.clientMessageId)
+      .eq('source', 'operator')
+      .maybeSingle()
+    if (existing.error || !existing.data) {
+      logger.error('Channel outbound operator duplicate lookup failed', {
+        businessId: input.businessId,
+        channel: input.channel,
+        error: existing.error?.message,
+      })
+      throw existing.error ?? new Error('Unable to locate existing outbound message.')
+    }
+    const outboundMessageId = existing.data.id as string
+    await logChannelEvent(admin, {
+      businessId: input.businessId,
+      channel: input.channel,
+      action: CHANNEL_AUDIT_EVENTS.outboundDuplicate,
+      metadata: { outboundMessageId, conversationId: input.conversationId, source: 'operator' },
+    })
+    return { status: 'duplicate', outboundMessageId }
+  }
+
+  if (inserted.error || !inserted.data) {
+    logger.error('Channel outbound operator insert failed', {
+      businessId: input.businessId,
+      channel: input.channel,
+      error: inserted.error?.message,
+    })
+    throw inserted.error ?? new Error('Unable to persist outbound message.')
+  }
+
+  const outboundMessageId = inserted.data.id as string
+  await logChannelEvent(admin, {
+    businessId: input.businessId,
+    channel: input.channel,
+    action: CHANNEL_AUDIT_EVENTS.outboundQueued,
+    metadata: { outboundMessageId, conversationId: input.conversationId, source: 'operator' },
   })
   return { status: 'queued', outboundMessageId }
 }

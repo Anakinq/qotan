@@ -44,6 +44,8 @@ export const CHANNEL_AUDIT_EVENTS = {
   outboundSent: 'channel.outbound_sent',
   outboundFailed: 'channel.outbound_failed',
   outboundSkipped: 'channel.outbound_skipped',
+  conversationRead: 'channel.conversation_read',
+  conversationUnread: 'channel.conversation_unread',
 } as const
 
 export type ChannelAuditEvent = (typeof CHANNEL_AUDIT_EVENTS)[keyof typeof CHANNEL_AUDIT_EVENTS]

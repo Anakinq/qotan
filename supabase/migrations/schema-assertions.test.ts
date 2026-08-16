@@ -560,4 +560,41 @@ describe('migration schema assertions', () => {
     expect(sql).not.toContain('vault')
     expect(sql).not.toContain('integration_')
   })
+
+  it('014 adds the conversation-level read marker for the inbox', () => {
+    const sql = readMigration('014_channels_inbox.sql')
+
+    expect(sql).toContain('add column if not exists read_at timestamptz')
+    expect(sql).toMatch(/alter table public\.ai_conversations/)
+  })
+
+  it('014 distinguishes outbound sources and adds operator idempotency', () => {
+    const sql = readMigration('014_channels_inbox.sql')
+
+    expect(sql).toContain("add column if not exists source text not null default 'assistant'")
+    expect(sql).toContain("check (source in ('assistant', 'operator'))")
+    expect(sql).toContain('add column if not exists client_message_id uuid')
+    expect(sql).toContain('channel_outbound_operator_dedupe_uidx')
+    expect(sql).toContain('on public.channel_outbound_messages (business_id, conversation_id, client_message_id)')
+    expect(sql).toContain('where (source = \'operator\')')
+  })
+
+  it('014 adds the inbox retrieval indexes scoped by business', () => {
+    const sql = readMigration('014_channels_inbox.sql')
+
+    expect(sql).toContain('create index if not exists channel_messages_inbox_idx')
+    expect(sql).toContain('on public.channel_messages (business_id, conversation_id, created_at desc)')
+    expect(sql).toContain('create index if not exists channel_outbound_inbox_idx')
+    expect(sql).toContain('on public.channel_outbound_messages (business_id, conversation_id, created_at desc)')
+  })
+
+  it('014 introduces no new tables and no RLS or secret changes', () => {
+    const sql = readMigration('014_channels_inbox.sql')
+
+    expect(sql).not.toMatch(/(^|\n)create table/i)
+    expect(sql).not.toMatch(/create policy/i)
+    expect(sql).not.toContain('enable row level security')
+    expect(sql).not.toContain('vault')
+    expect(sql).not.toContain('integration_')
+  })
 })

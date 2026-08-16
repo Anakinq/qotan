@@ -18,7 +18,7 @@ import {
 
 import { IntegrationsPanel } from '@/components/integrations-panel'
 import { KnowledgePanel } from '@/components/knowledge-panel'
-import { AiChatPanel } from '@/components/ai-chat-panel'
+import { InboxPanel } from '@/components/inbox-panel'
 import { ProductsPanel } from '@/components/products-panel'
 import { OrdersPanel } from '@/components/orders-panel'
 import { CustomersPanel } from '@/components/customers-panel'
@@ -165,7 +165,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
               <span className="size-1.5 rounded-full bg-[#e2e2e8]" />
               Qotan AI
             </div>
-            <p className="text-[11px] leading-5 text-[#858694]">Test the AI customer agent from the Conversations tab.</p>
+            <p className="text-[11px] leading-5 text-[#858694]">Manage customer conversations and test the AI agent from the Conversations tab.</p>
           </div>
         </div>
         <div className="flex items-center gap-3 border-t border-[#eeeef2] px-5 py-4">
@@ -220,7 +220,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
 
           {active === 'Customers' && activeBusiness && <CustomersPanel businessId={activeBusiness.id} />}
 
-          {active === 'Conversations' && activeBusiness && <AiChatPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
+          {active === 'Conversations' && activeBusiness && <InboxPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
 
           {UPCOMING.filter((item) => item.label === active).map((item) => (
             <ComingSoon key={item.label} title={item.title} description={item.description} />

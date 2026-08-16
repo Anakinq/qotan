@@ -80,13 +80,14 @@ async function failClaimed(
   action: 'failed' | 'skipped',
 ): Promise<ChannelOutboundProcessResult> {
   const outboundMessageId = String(row.id)
+  const source = row.source === 'operator' ? 'operator' : 'assistant'
   try {
     await markChannelOutboundFailed(admin, businessId, outboundMessageId, { ...failure, attempt })
     await logChannelEvent(admin, {
       businessId,
       channel,
       action: action === 'skipped' ? CHANNEL_AUDIT_EVENTS.outboundSkipped : CHANNEL_AUDIT_EVENTS.outboundFailed,
-      metadata: { outboundMessageId, conversationId: row.conversation_id ?? null, code: failure.code, attempt },
+      metadata: { outboundMessageId, conversationId: row.conversation_id ?? null, code: failure.code, attempt, source },
     })
   } catch (bookkeepingError) {
     logger.error('Channel outbound failure bookkeeping failed', {
@@ -108,13 +109,14 @@ async function recordDeliveryFailure(
   failure: ChannelOutboundFailure,
 ): Promise<ChannelOutboundProcessResult> {
   const outboundMessageId = String(row.id)
+  const source = row.source === 'operator' ? 'operator' : 'assistant'
   try {
     await markChannelOutboundFailed(admin, businessId, outboundMessageId, { ...failure, attempt })
     await logChannelEvent(admin, {
       businessId,
       channel,
       action: CHANNEL_AUDIT_EVENTS.outboundFailed,
-      metadata: { outboundMessageId, conversationId: row.conversation_id ?? null, code: failure.code, retryable: failure.retryable, attempt },
+      metadata: { outboundMessageId, conversationId: row.conversation_id ?? null, code: failure.code, retryable: failure.retryable, attempt, source },
     })
   } catch (bookkeepingError) {
     logger.error('Channel outbound failure bookkeeping failed', {
@@ -155,6 +157,10 @@ async function processClaimedOutbound(
   const aiMessageId = (row.ai_message_id as string | null) ?? null
   const conversationId = (row.conversation_id as string | null) ?? null
   const connectionId = (row.channel_connection_id as string | null) ?? null
+  // Phase 4.4G: 'operator' rows are business-composed messages (no assistant
+  // transcript link); 'assistant' rows must keep every 4.4C/4.4D integrity
+  // guarantee. Defaults to 'assistant' for rows written before 014.
+  const source = row.source === 'operator' ? 'operator' : 'assistant'
 
   if (!connectionId) {
     return failClaimed(admin, businessId, row, channel, attempt, {
@@ -164,7 +170,15 @@ async function processClaimedOutbound(
     }, 'skipped')
   }
 
-  if (!aiMessageId || !conversationId) {
+  if (!conversationId) {
+    return failClaimed(admin, businessId, row, channel, attempt, {
+      code: 'ASSISTANT_MESSAGE_MISSING',
+      message: 'Outbound message is missing its conversation link.',
+      retryable: false,
+    }, 'skipped')
+  }
+
+  if (source === 'assistant' && !aiMessageId) {
     return failClaimed(admin, businessId, row, channel, attempt, {
       code: 'ASSISTANT_MESSAGE_MISSING',
       message: 'Outbound message is missing its assistant message link.',
@@ -243,27 +257,30 @@ async function processClaimedOutbound(
     }, 'skipped')
   }
 
-  // 3. The assistant message must still exist, in this business AND this
-  //    conversation — only a genuine assistant output is delivered.
-  const aiMessage = await admin
-    .from('ai_messages')
-    .select('id')
-    .eq('business_id', businessId)
-    .eq('id', aiMessageId)
-    .eq('conversation_id', conversationId)
-    .eq('role', 'assistant')
-    .maybeSingle()
+  // 3. Assistant replies must still reference a genuine assistant ai_message in
+  //    this business AND this conversation. Operator messages (4.4G) carry no
+  //    transcript link, so this check is assistant-only by design.
+  if (source === 'assistant') {
+    const aiMessage = await admin
+      .from('ai_messages')
+      .select('id')
+      .eq('business_id', businessId)
+      .eq('id', aiMessageId)
+      .eq('conversation_id', conversationId)
+      .eq('role', 'assistant')
+      .maybeSingle()
 
-  if (aiMessage.error) {
-    logger.error('Channel outbound ai message lookup failed', { businessId, outboundMessageId, error: aiMessage.error.message })
-    throw aiMessage.error
-  }
-  if (!aiMessage.data) {
-    return failClaimed(admin, businessId, row, channel, attempt, {
-      code: 'ASSISTANT_MESSAGE_MISSING',
-      message: 'Assistant message not found for this conversation.',
-      retryable: false,
-    }, 'skipped')
+    if (aiMessage.error) {
+      logger.error('Channel outbound ai message lookup failed', { businessId, outboundMessageId, error: aiMessage.error.message })
+      throw aiMessage.error
+    }
+    if (!aiMessage.data) {
+      return failClaimed(admin, businessId, row, channel, attempt, {
+        code: 'ASSISTANT_MESSAGE_MISSING',
+        message: 'Assistant message not found for this conversation.',
+        retryable: false,
+      }, 'skipped')
+    }
   }
 
   // 4. Resolve the adapter. Email/X/TikTok/Web have no registered adapter and
@@ -303,7 +320,7 @@ async function processClaimedOutbound(
       businessId,
       channel,
       action: CHANNEL_AUDIT_EVENTS.outboundSent,
-      metadata: { outboundMessageId, conversationId, attempt, providerMessageId: sendResult.providerMessageId ?? null },
+      metadata: { outboundMessageId, conversationId, attempt, providerMessageId: sendResult.providerMessageId ?? null, source },
     })
 
     const touch = await admin.from('channel_connections').update({ last_outbound_at: new Date().toISOString() }).eq('id', connectionId)
