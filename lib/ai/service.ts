@@ -68,6 +68,12 @@ export interface AgentTurnInput {
   businessId: string
   conversationId: string
   message: string
+  /**
+   * Optional safe, pre-rendered channel context section (Phase 4.4C). Never
+   * identifiers, secrets or raw payloads — only display-safe prose describing
+   * the channel and verification state. Appended below the core rules when set.
+   */
+  channelContext?: string
 }
 
 export interface AgentTurnResult {
@@ -100,8 +106,18 @@ export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
 export interface AgentTurnContext {
   supabase: SupabaseClient
   admin: SupabaseClient
-  userId: string
+  /**
+   * Business member driving the turn. Null for channel principals (Phase 4.4C):
+   * a channel sender is never a real member UUID and must not be treated as one.
+   */
+  userId: string | null
   deps: AgentServiceDeps
+  /**
+   * Optional rate-limit key override. Channel turns must not collide with
+   * member-driven keys, so the channel bridge passes
+   * `channel:${businessId}:${conversationId}`.
+   */
+  rateLimitKey?: string
 }
 
 function sleep(ms: number): Promise<void> {
@@ -148,7 +164,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     throw new AiNotConfiguredError()
   }
 
-  const rateLimit = deps.rateLimiter.check(`${userId}:${input.businessId}`)
+  const rateLimit = deps.rateLimiter.check(context.rateLimitKey ?? `${userId}:${input.businessId}`)
   if (!rateLimit.allowed) {
     throw new AiRateLimitedError(rateLimit.retryAfterSeconds)
   }
@@ -220,6 +236,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       instructions: settings.instructions,
       context: businessContext,
       pendingActionNote: pendingNote,
+      channelContext: input.channelContext,
     })
 
     request = {

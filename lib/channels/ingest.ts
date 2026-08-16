@@ -137,6 +137,7 @@ export async function ingestInboundMessage(
       text: message.text,
       metadata: message.metadata,
       status,
+      ai_status: null,
       processed_at: new Date().toISOString(),
     })
     .select('id')

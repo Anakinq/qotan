@@ -23,6 +23,8 @@ export interface SystemPromptInput {
   context: BusinessContext
   /** Short note about an action proposal awaiting customer confirmation. */
   pendingActionNote?: string | null
+  /** Optional channel context section (Phase 4.4C), appended below the core rules. */
+  channelContext?: string | null
 }
 
 export function buildSystemPrompt(input: SystemPromptInput): string {
@@ -35,6 +37,9 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
     sections.push(`## Pending action\n${input.pendingActionNote}\n\nDo not propose a new action until the customer confirms or declines this one.`)
   }
   sections.push(formatBusinessContextForSystem(input.context))
+  if (input.channelContext) {
+    sections.push(`## Channel\n${input.channelContext}`)
+  }
 
   return sections.join('\n\n')
 }

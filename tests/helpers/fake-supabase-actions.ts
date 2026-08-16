@@ -22,7 +22,7 @@ export type RpcHandler = (name: string, args: Record<string, unknown>) => { data
 
 type InsertObserver = (table: string, payload: Record<string, unknown>) => void
 
-type Filter = { key: string; value: unknown; op: 'eq' | 'in' }
+type Filter = { key: string; value: unknown; op: 'eq' | 'in' | 'is' | 'lt' | 'gt' }
 
 function matches(row: FakeRow, filters: Filter[]): boolean {
   return filters.every((filter) => {
@@ -30,11 +30,17 @@ function matches(row: FakeRow, filters: Filter[]): boolean {
       const values = filter.value as unknown[]
       return values.includes(row[filter.key])
     }
+    if (filter.op === 'lt') return (row[filter.key] as string | number) < (filter.value as string | number)
+    if (filter.op === 'gt') return (row[filter.key] as string | number) > (filter.value as string | number)
     return row[filter.key] === filter.value
   })
 }
 
-export function createFakeSupabase(db: FakeDatabase, rpcHandler?: RpcHandler, onInsert?: InsertObserver): SupabaseClient {
+export function createFakeSupabase(
+  db: FakeDatabase,
+  rpcHandler?: RpcHandler,
+  onInsert?: InsertObserver,
+): SupabaseClient {
   let idCounter = 1
 
   class Chain {
@@ -54,6 +60,21 @@ export function createFakeSupabase(db: FakeDatabase, rpcHandler?: RpcHandler, on
 
     eq(key: string, value: unknown) {
       this.filters.push({ key, value, op: 'eq' })
+      return this
+    }
+
+    is(key: string, value: unknown) {
+      this.filters.push({ key, value, op: 'is' })
+      return this
+    }
+
+    lt(key: string, value: unknown) {
+      this.filters.push({ key, value, op: 'lt' })
+      return this
+    }
+
+    gt(key: string, value: unknown) {
+      this.filters.push({ key, value, op: 'gt' })
       return this
     }
 
@@ -145,14 +166,20 @@ export function createFakeSupabase(db: FakeDatabase, rpcHandler?: RpcHandler, on
     }
 
     then(
-      onFulfilled?: ((value: { data: FakeRow[]; error: null }) => unknown) | null,
+      onFulfilled?: ((value: { data: FakeRow[] | FakeRow | null; error: { message: string } | null }) => unknown) | null,
       onRejected?: ((reason: unknown) => unknown) | null,
     ): Promise<unknown> {
       if (this.mode === 'query') {
         const rows = this.resolveQuery()
         return Promise.resolve({ data: rows, error: null }).then(onFulfilled, onRejected)
       }
-      return Promise.reject(new Error('chained .then() on a mutation is not supported by this fake'))
+      if (this.mode === 'update') {
+        return Promise.resolve(this.applyUpdate()).then(onFulfilled, onRejected)
+      }
+      if (this.mode === 'insert') {
+        return Promise.resolve(this.applyInsert()).then(onFulfilled, onRejected)
+      }
+      return Promise.resolve({ data: null, error: null }).then(onFulfilled, onRejected)
     }
   }
 

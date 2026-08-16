@@ -24,6 +24,7 @@
 
 import { logger } from '@/lib/logger'
 
+import { processPendingChannelMessages } from '@/lib/channels/ai/bridge'
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
 import { CHANNEL_TYPES } from '@/lib/channels/constants'
 import { getChannelConnectionByChannel } from '@/lib/channels/connection'
@@ -133,9 +134,28 @@ export async function handleWebhookPost(
     }
   }
 
+  if (accepted > 0) {
+    scheduleChannelAiProcessing(admin, businessId, connection.channel)
+  }
+
   logger.info('Provider webhook delivered', { channel, businessId, connectionId: connection.id, handled: messages.length })
 
   return { status: 200, body: { ok: true, handled: messages.length, accepted } }
+}
+
+/**
+ * Fire-and-forget AI sweep after a successful delivery. The provider ack never
+ * waits for AI, and the row-level CAS claim makes a concurrent sweep harmless:
+ * whichever worker wins, exactly one AI turn happens per message.
+ */
+function scheduleChannelAiProcessing(admin: ChannelDb, businessId: string, channel: ChannelType): void {
+  void processPendingChannelMessages(admin, businessId, { limit: 5 }).catch((error: unknown) => {
+    logger.error('Channel AI processing failed', {
+      businessId,
+      channel,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    })
+  })
 }
 
 /** Handle a GET webhook verification challenge (Meta hub.* handshake only). */
