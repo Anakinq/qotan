@@ -102,6 +102,10 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Invalid product payload', details: parsed.error.flatten() }, { status: 400 })
     }
 
+    if (parsed.data.costPrice !== undefined && auth.role !== 'owner' && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Manager access required' }, { status: 403 })
+    }
+
     const admin = createAdminSupabaseClient()
     const supabase = await createServerSupabaseClient()
 
@@ -139,6 +143,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (parsed.data.images !== undefined) updates.images = parsed.data.images
     if (parsed.data.status !== undefined) updates.status = parsed.data.status
     if (parsed.data.availability !== undefined) updates.availability = parsed.data.availability
+    if (parsed.data.costPrice !== undefined) updates.cost_price = parsed.data.costPrice
 
     const { data: product, error } = await supabase
       .from('products')
@@ -164,7 +169,13 @@ export async function PATCH(request: Request, context: RouteContext) {
         tableName: 'products',
         recordId: id,
         oldData: { name: before.name, sku: before.sku, price: before.price, status: before.status },
-        newData: { name: product.name, sku: product.sku, price: product.price, status: product.status },
+        newData: {
+          name: product.name,
+          sku: product.sku,
+          price: product.price,
+          status: product.status,
+          cost_price: parsed.data.costPrice ?? undefined,
+        },
       },
       auditContextFromRequest(request),
     )

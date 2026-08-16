@@ -44,6 +44,8 @@ const baseContext: BusinessContext = {
   products: [],
   orders: [],
   customer: null,
+  recommendations: [],
+  customerIntelligence: null,
   provenance: [],
 }
 

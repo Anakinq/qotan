@@ -10,20 +10,29 @@
  * reached through the connector registry like any future provider adapter.
  *
  * CSV format (header row required; fields are case-insensitive):
- *   products:   entity, external_ref, name, sku, price, currency, category, description, images
+ *   products:   entity, external_ref, name, sku, price, currency, category, description, images,
+ *               cost (Phase 6), attributes (Phase 6), variants (Phase 6), media (Phase 6)
  *   customers:  entity, external_ref, name, phone, email, address, notes
  *   inventory:  entity, external_ref, product_ref, quantity, low_stock_threshold
  *   orders:     entity, external_ref, customer_ref, items, discount, currency, notes
  *
  * Multi-value fields (images, order items) are ';'-separated.
  * Order items use "productRef:quantity;productRef:quantity".
+ * Phase 6 fields: `attributes` accepts JSON or "key=value;key=value"; `variants`
+ * and `media` accept JSON arrays (e.g. [{"sku":"XL","name":"Large","price":2000}]).
  *
  * JSON format: an array of objects with the same field names (camelCase or
  * snake_case accepted).
  */
 
 import { ConnectorInputError } from '../errors'
-import type { ConnectorAdapter, ConnectorSourceInput, NormalizedRecord } from '../types'
+import type {
+  ConnectorAdapter,
+  ConnectorSourceInput,
+  NormalizedProductMediaRecord,
+  NormalizedProductVariantRecord,
+  NormalizedRecord,
+} from '../types'
 
 const HEADER_ALIASES: Record<string, string[]> = {
   entity: ['entity', 'entity_type', 'type'],
@@ -35,6 +44,10 @@ const HEADER_ALIASES: Record<string, string[]> = {
   category: ['category'],
   description: ['description'],
   images: ['images', 'image_urls'],
+  cost: ['cost', 'cost_price', 'costprice'],
+  attributes: ['attributes', 'attrs', 'metadata'],
+  variants: ['variants'],
+  media: ['media'],
   phone: ['phone', 'phone_number'],
   email: ['email'],
   address: ['address'],
@@ -141,6 +154,10 @@ function splitList(value: unknown): string[] | undefined {
 
 function normalizeProduct(row: Record<string, unknown>): NormalizedRecord {
   const images = splitList(pick(row, 'images'))
+  const cost = optionalNumber(row, 'cost')
+  const attributes = parseAttributes(pick(row, 'attributes'))
+  const variants = optionalJsonArray(pick(row, 'variants'))
+  const media = optionalJsonArray(pick(row, 'media'))
   return {
     entityType: 'product',
     externalRef: String(pick(row, 'externalRef') ?? ''),
@@ -151,6 +168,52 @@ function normalizeProduct(row: Record<string, unknown>): NormalizedRecord {
     ...(optionalString(row, 'currency') !== null ? { currency: optionalString(row, 'currency') as string } : {}),
     ...(optionalString(row, 'category') !== null ? { category: optionalString(row, 'category') as string } : {}),
     ...(images ? { images } : {}),
+    ...(cost !== undefined && !Number.isNaN(cost) ? { cost } : {}),
+    ...(attributes !== undefined ? { attributes } : {}),
+    ...(variants !== undefined ? { variants: variants as NormalizedProductVariantRecord[] } : {}),
+    ...(media !== undefined ? { media: media as NormalizedProductMediaRecord[] } : {}),
+  }
+}
+
+/** Parse Phase 6 attributes: JSON object or "key=value;key=value" pairs. */
+function parseAttributes(value: unknown): Record<string, string> | undefined {
+  if (value === undefined || value === null) return undefined
+  const raw = String(value)
+  if (raw.trim() === '') return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, string>
+    }
+  } catch {
+    // fall through to ';'-separated key=value pairs below
+  }
+  const result: Record<string, string> = {}
+  for (const part of raw.split(';')) {
+    const trimmed = part.trim()
+    if (trimmed.length === 0) continue
+    const eq = trimmed.indexOf('=')
+    if (eq > 0) {
+      result[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim()
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
+/**
+ * Parse a Phase 6 JSON-array field (variants/media). On success returns the
+ * array; otherwise returns the raw string so the review gate rejects it with
+ * a precise message rather than silently dropping data.
+ */
+function optionalJsonArray(value: unknown): unknown {
+  if (value === undefined || value === null) return undefined
+  const raw = String(value)
+  if (raw.trim() === '') return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : raw
+  } catch {
+    return raw
   }
 }
 

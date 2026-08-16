@@ -223,7 +223,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
             />
           )}
 
-          {active === 'Products' && activeBusiness && <ProductsPanel businessId={activeBusiness.id} />}
+          {active === 'Products' && activeBusiness && <ProductsPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
 
           {active === 'Knowledge' && activeBusiness && <KnowledgePanel businessId={activeBusiness.id} />}
 

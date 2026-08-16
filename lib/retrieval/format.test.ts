@@ -26,6 +26,8 @@ function makeContext(overrides: Partial<BusinessContext> = {}): BusinessContext 
     products: [],
     orders: [],
     customer: null,
+    recommendations: [],
+    customerIntelligence: null,
     provenance: [],
     ...overrides,
   }

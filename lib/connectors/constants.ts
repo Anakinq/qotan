@@ -20,5 +20,10 @@ export const MAX_CONNECTOR_PAYLOAD_SIZE = 256 * 1024
 /** Canonical product images are capped server-side; the UI mirrors this for preview. */
 export const MAX_CONNECTOR_PRODUCT_IMAGES = 12
 
+/** Phase 6: variant, attribute and media caps mirror the canonical RPC bounds. */
+export const MAX_CONNECTOR_PRODUCT_VARIANTS = 50
+export const MAX_CONNECTOR_PRODUCT_ATTRIBUTES = 100
+export const MAX_CONNECTOR_PRODUCT_MEDIA = 24
+
 /** 500 max per job guards canonical-total recomputation and order-item loops. */
 export const MAX_CONNECTOR_ORDER_ITEMS = 50

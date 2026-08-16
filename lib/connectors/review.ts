@@ -13,7 +13,13 @@
  *   - Everything else -> ACCEPTED.
  */
 
-import { MAX_CONNECTOR_ORDER_ITEMS, MAX_CONNECTOR_PRODUCT_IMAGES } from './constants'
+import {
+  MAX_CONNECTOR_ORDER_ITEMS,
+  MAX_CONNECTOR_PRODUCT_ATTRIBUTES,
+  MAX_CONNECTOR_PRODUCT_IMAGES,
+  MAX_CONNECTOR_PRODUCT_MEDIA,
+  MAX_CONNECTOR_PRODUCT_VARIANTS,
+} from './constants'
 import type { NormalizedRecord, ValidationIssue } from './types'
 
 export type Classification =
@@ -153,6 +159,112 @@ function validateProduct(record: NormalizedRecord): { issues: ValidationIssue[];
           push(softIssues, 'images', 'Image URL is not a valid http(s) address.')
         }
       }
+    }
+  }
+
+  if (p.cost !== undefined && p.cost !== null) {
+    if (!isFiniteNumber(p.cost)) {
+      push(issues, 'cost', 'cost must be a number when provided.')
+    } else if (p.cost < 0) {
+      push(issues, 'cost', 'cost cannot be negative.')
+    } else if (p.cost === 0) {
+      // A zero cost is suspicious but not impossible — confirm on review.
+      push(softIssues, 'cost', 'Product cost is 0 — confirm this is intended.')
+    }
+  }
+
+  if (p.attributes !== undefined && p.attributes !== null) {
+    if (typeof p.attributes !== 'object' || Array.isArray(p.attributes)) {
+      push(issues, 'attributes', 'attributes must be a key/value object.')
+    } else {
+      const entries = Object.entries(p.attributes as Record<string, unknown>)
+      if (entries.length > MAX_CONNECTOR_PRODUCT_ATTRIBUTES) {
+        push(issues, 'attributes', `attributes cannot contain more than ${MAX_CONNECTOR_PRODUCT_ATTRIBUTES} entries.`)
+      } else {
+        for (const [key, value] of entries) {
+          if (key.length === 0 || key.length > MAX_REF_LENGTH) {
+            push(issues, 'attributes', `attribute name "${key}" must be 1-${MAX_REF_LENGTH} characters.`)
+          }
+          if (typeof value !== 'string' || value.length === 0) {
+            push(issues, 'attributes', `attribute "${key}" must have a non-empty string value.`)
+          } else if (value.length > MAX_TEXT_LENGTH) {
+            push(issues, 'attributes', `attribute "${key}" value is too long.`)
+          }
+        }
+      }
+    }
+  }
+
+  if (p.variants !== undefined && p.variants !== null) {
+    if (!Array.isArray(p.variants)) {
+      push(issues, 'variants', 'variants must be an array.')
+    } else if (p.variants.length > MAX_CONNECTOR_PRODUCT_VARIANTS) {
+      push(issues, 'variants', `variants cannot contain more than ${MAX_CONNECTOR_PRODUCT_VARIANTS} entries.`)
+    } else {
+      p.variants.forEach((variant, index) => {
+        const prefix = `variants[${index}]`
+        if (typeof variant !== 'object' || variant === null) {
+          push(issues, prefix, `${prefix} must be an object.`)
+          return
+        }
+        const v = variant as {
+          sku?: unknown
+          name?: unknown
+          price?: unknown
+          cost?: unknown
+          options?: unknown
+        }
+        if (v.sku !== undefined && v.sku !== null && (!isNonEmptyString(v.sku) || v.sku.length > MAX_REF_LENGTH)) {
+          push(issues, `${prefix}.sku`, `${prefix} sku must be a non-empty string of at most ${MAX_REF_LENGTH} characters.`)
+        }
+        if (v.name !== undefined && v.name !== null && (!isNonEmptyString(v.name) || v.name.length > MAX_NAME_LENGTH)) {
+          push(issues, `${prefix}.name`, `${prefix} name is invalid.`)
+        }
+        if (v.price !== undefined && v.price !== null) {
+          if (!isFiniteNumber(v.price)) {
+            push(issues, `${prefix}.price`, `${prefix} price must be a number.`)
+          } else if (v.price < 0) {
+            push(issues, `${prefix}.price`, `${prefix} price cannot be negative.`)
+          }
+        }
+        if (v.cost !== undefined && v.cost !== null) {
+          if (!isFiniteNumber(v.cost)) {
+            push(issues, `${prefix}.cost`, `${prefix} cost must be a number.`)
+          } else if (v.cost < 0) {
+            push(issues, `${prefix}.cost`, `${prefix} cost cannot be negative.`)
+          }
+        }
+        if (v.options !== undefined && v.options !== null) {
+          if (typeof v.options !== 'object' || Array.isArray(v.options)) {
+            push(issues, `${prefix}.options`, `${prefix} options must be a key/value object.`)
+          }
+        }
+        if (v.sku === undefined || v.sku === null) {
+          push(softIssues, `${prefix}.sku`, `Variant at index ${index} has no SKU; it will be matched on product + options only.`)
+        }
+      })
+    }
+  }
+
+  if (p.media !== undefined && p.media !== null) {
+    if (!Array.isArray(p.media)) {
+      push(issues, 'media', 'media must be an array.')
+    } else if (p.media.length > MAX_CONNECTOR_PRODUCT_MEDIA) {
+      push(issues, 'media', `media cannot contain more than ${MAX_CONNECTOR_PRODUCT_MEDIA} entries.`)
+    } else {
+      p.media.forEach((media, index) => {
+        const prefix = `media[${index}]`
+        if (typeof media !== 'object' || media === null || typeof (media as { url?: unknown }).url !== 'string') {
+          push(issues, `${prefix}.url`, `${prefix} url must be a string.`)
+          return
+        }
+        const url = (media as { url: string }).url
+        if (url.length === 0 || url.length > MAX_IMAGE_URL_LENGTH) {
+          push(issues, `${prefix}.url`, `${prefix} url is invalid.`)
+        } else if (!isHttpUrl(url)) {
+          push(softIssues, `${prefix}.url`, 'Media URL is not a valid http(s) address.')
+        }
+      })
     }
   }
 

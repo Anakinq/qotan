@@ -174,6 +174,10 @@ function sanitizedPayload(record: NormalizedRecord): Record<string, unknown> {
         ...(p.currency ? { currency: p.currency } : {}),
         ...(p.category ? { category: p.category } : {}),
         ...(p.images?.length ? { images: p.images } : {}),
+        ...(p.cost !== undefined && p.cost !== null ? { cost: p.cost } : {}),
+        ...(p.attributes !== undefined ? { attributes: p.attributes } : {}),
+        ...(p.variants?.length ? { variants: p.variants } : {}),
+        ...(p.media?.length ? { media: p.media } : {}),
       }
     }
     case 'customer': {
@@ -218,6 +222,30 @@ function productPayload(record: NormalizedProductRecord): Record<string, unknown
     currency: record.currency ?? 'NGN',
     ...(record.category ? { category: record.category } : {}),
     ...(record.images?.length ? { images: record.images } : {}),
+    ...(record.cost !== undefined && record.cost !== null ? { cost: record.cost } : {}),
+    ...(record.attributes !== undefined ? { attributes: record.attributes } : {}),
+    ...(record.variants?.length
+      ? {
+          variants: record.variants.map((variant) => ({
+            ...(variant.sku ? { sku: variant.sku } : {}),
+            ...(variant.name ? { name: variant.name } : {}),
+            ...(variant.price !== undefined && variant.price !== null ? { price: variant.price } : {}),
+            ...(variant.cost !== undefined && variant.cost !== null ? { cost: variant.cost } : {}),
+            ...(variant.options !== undefined ? { options: variant.options } : {}),
+          })),
+        }
+      : {}),
+    ...(record.media?.length
+      ? {
+          media: record.media.map((media) => ({
+            url: media.url,
+            ...(media.mediaType ? { media_type: media.mediaType } : {}),
+            ...(media.altText ? { alt_text: media.altText } : {}),
+            ...(media.position !== undefined && media.position !== null ? { position: media.position } : {}),
+            ...(media.isPrimary !== undefined ? { is_primary: media.isPrimary } : {}),
+          })),
+        }
+      : {}),
   }
 }
 
@@ -602,7 +630,7 @@ async function applyProduct(
   record: Extract<NormalizedRecord, { entityType: 'product' }>,
   resolver: TargetResolver,
 ): Promise<ConnectorSyncRecord> {
-  const { data, error } = await admin.rpc('connector_upsert_product', {
+  const { data, error } = await admin.rpc('connector_upsert_product_v2', {
     p_business_id: businessId,
     p_connection_id: connectionId,
     p_external_ref: record.externalRef,

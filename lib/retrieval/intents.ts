@@ -2,6 +2,8 @@ export const QUERY_INTENTS = [
   'PRODUCT_AVAILABILITY',
   'PRODUCT_PRICE',
   'PRODUCT_INFORMATION',
+  'PRODUCT_RECOMMENDATION',
+  'PRODUCT_ALTERNATIVE',
   'BUSINESS_HOURS',
   'DELIVERY',
   'PAYMENT',
@@ -27,6 +29,8 @@ export const RETRIEVAL_SOURCES = [
   'knowledge',
   'customer',
   'orders',
+  'recommendations',
+  'customer_intelligence',
 ] as const
 
 export type RetrievalSourceName = (typeof RETRIEVAL_SOURCES)[number]
@@ -35,6 +39,8 @@ export const INTENT_SOURCES: Record<QueryIntent, readonly RetrievalSourceName[]>
   PRODUCT_AVAILABILITY: ['products', 'inventory'],
   PRODUCT_PRICE: ['products', 'inventory'],
   PRODUCT_INFORMATION: ['products'],
+  PRODUCT_RECOMMENDATION: ['products', 'inventory', 'recommendations'],
+  PRODUCT_ALTERNATIVE: ['products', 'inventory', 'recommendations'],
   BUSINESS_HOURS: ['hours'],
   DELIVERY: ['delivery'],
   PAYMENT: ['payment'],
@@ -80,6 +86,18 @@ const RETURN_PATTERNS: RegExp[] = [
   /\b(can i return|return policy|money back|change it)\b/i,
 ]
 
+const RECOMMENDATION_PATTERNS: RegExp[] = [
+  /\b(recommend|recommendation|recommendations|suggest|suggestion|suggestions|what.*good|best seller|top seller|most popular|favorite|any idea)\b/i,
+  /\b(any other|what else|also buy|also bought|customers who bought|goes well with|go well with|pair with|goes with|go with)\b/i,
+  /\b(what should i (get|try|buy|order|have)|what do you suggest|do you have any recommendations|give me (an )?idea)\b/i,
+]
+
+const ALTERNATIVE_PATTERNS: RegExp[] = [
+  /\b(cheaper|cheapest|affordable|budget( friendly)?|less expensive|cheap(er)? option)\b/i,
+  /\b(alternative|alternatives|similar|substitute|other option|another option|instead)\b/i,
+  /\b(anything cheaper|any cheaper|something like|something similar|same thing.*cheaper)\b/i,
+]
+
 const FAQ_PATTERNS: RegExp[] = [
   /\b(how|what|where|when|why|which|can i|do you|is it|are you)\b/i,
   /\b(faq|question|tell me about)\b/i,
@@ -117,6 +135,9 @@ export function classifyQuery(rawQuery: string): QueryIntent {
   if (matchPatterns(normalized, PAYMENT_PATTERNS)) return 'PAYMENT'
   if (matchPatterns(normalized, RETURN_PATTERNS)) return 'RETURN_POLICY'
   if (matchPatterns(normalized, GENERAL_PATTERNS)) return 'GENERAL_BUSINESS_INFORMATION'
+
+  if (matchPatterns(normalized, RECOMMENDATION_PATTERNS)) return 'PRODUCT_RECOMMENDATION'
+  if (matchPatterns(normalized, ALTERNATIVE_PATTERNS)) return 'PRODUCT_ALTERNATIVE'
   if (/\bfaqs?\b/i.test(normalized)) return 'FAQ'
 
   if (matchPatterns(normalized, PRODUCT_PATTERNS)) {

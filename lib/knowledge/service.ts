@@ -196,6 +196,7 @@ export async function getProducts(businessId: string, query?: string): Promise<P
       price: row.price,
       currency: row.currency,
       images: row.images,
+      cost_price: row.cost_price ?? null,
       status: row.status,
       availability: row.availability,
       created_at: row.created_at,

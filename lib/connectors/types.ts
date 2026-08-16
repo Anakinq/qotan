@@ -86,6 +86,24 @@ export interface ConnectorAdapter {
 // adapters may produce. Every field is canonical and sanitized.
 // -----------------------------------------------------------------------------
 
+export interface NormalizedProductVariantRecord {
+  /** Optional provider-private identifier for stable repeat-import matching. */
+  externalRef?: string
+  sku?: string | null
+  name?: string | null
+  price?: number | null
+  cost?: number | null
+  options?: Record<string, string>
+}
+
+export interface NormalizedProductMediaRecord {
+  url: string
+  mediaType?: 'image' | 'video' | 'other'
+  altText?: string | null
+  position?: number
+  isPrimary?: boolean
+}
+
 export interface NormalizedProductRecord {
   entityType: 'product'
   externalRef: string
@@ -96,6 +114,12 @@ export interface NormalizedProductRecord {
   currency?: string
   category?: string | null
   images?: string[]
+  /** Selling-side cost input; NULL/absent = unknown. Never fabricated. */
+  cost?: number | null
+  /** Arbitrary key/value attributes, e.g. material, origin, warranty. */
+  attributes?: Record<string, string>
+  variants?: NormalizedProductVariantRecord[]
+  media?: NormalizedProductMediaRecord[]
 }
 
 export interface NormalizedCustomerRecord {

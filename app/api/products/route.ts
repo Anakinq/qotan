@@ -139,6 +139,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid product payload', details: parsed.error.flatten() }, { status: 400 })
     }
 
+    if (parsed.data.costPrice !== undefined && auth.role !== 'owner' && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Manager access required' }, { status: 403 })
+    }
+
     const supabase = await createServerSupabaseClient()
 
     if (parsed.data.categoryId) {
@@ -167,6 +171,7 @@ export async function POST(request: Request) {
         images: parsed.data.images ?? [],
         availability: parsed.data.availability ?? 'available',
         status: 'active',
+        cost_price: parsed.data.costPrice ?? null,
       })
       .select('id, name, sku, price, currency, status, availability, category_id')
       .single()
@@ -186,7 +191,7 @@ export async function POST(request: Request) {
         action: 'products.created',
         tableName: 'products',
         recordId: product.id,
-        newData: { name: product.name, sku: product.sku, price: product.price },
+        newData: { name: product.name, sku: product.sku, price: product.price, cost_price: parsed.data.costPrice ?? null },
       },
       auditContextFromRequest(request),
     )

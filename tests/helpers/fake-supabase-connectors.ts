@@ -18,6 +18,9 @@ export interface FakeConnectorStore {
   connectorSyncRecords: FakeRow[]
   categories: FakeRow[]
   products: FakeRow[]
+  productVariants: FakeRow[]
+  productAttributes: FakeRow[]
+  productMedia: FakeRow[]
   customers: FakeRow[]
   inventory: FakeRow[]
   orders: FakeRow[]
@@ -65,6 +68,7 @@ interface UniqueIndex {
 const UNIQUE_INDEXES: UniqueIndex[] = [
   { table: 'categories', columns: ['business_id', 'name'] },
   { table: 'products', columns: ['business_id', 'sku'], predicate: (row) => typeof row.sku === 'string' && row.sku !== '' },
+  { table: 'product_variants', columns: ['business_id', 'sku'], predicate: (row) => typeof row.sku === 'string' && row.sku !== '' },
   { table: 'customers', columns: ['business_id', 'phone'], predicate: (row) => row.phone !== null && row.phone !== undefined && row.phone !== '' },
   { table: 'customers', columns: ['business_id', 'email'], predicate: (row) => row.email !== null && row.email !== undefined && row.email !== '' },
   { table: 'inventory', columns: ['product_id'] },
@@ -88,9 +92,12 @@ export function createFakeConnectorClient(
     connectorConnections: [],
     connectorSyncJobs: [],
     connectorSyncRecords: [],
-    categories: [],
-    products: [],
-    customers: [],
+  categories: [],
+  products: [],
+  productVariants: [],
+  productAttributes: [],
+  productMedia: [],
+  customers: [],
     inventory: [],
     orders: [],
     orderItems: [],
@@ -115,6 +122,12 @@ export function createFakeConnectorClient(
         return store.categories
       case 'products':
         return store.products
+      case 'product_variants':
+        return store.productVariants
+      case 'product_attributes':
+        return store.productAttributes
+      case 'product_media':
+        return store.productMedia
       case 'customers':
         return store.customers
       case 'inventory':
@@ -151,6 +164,82 @@ export function createFakeConnectorClient(
       }
     }
     return null
+  }
+
+  function upsertProductRow(businessId: string, connectionId: string, payload: Record<string, unknown>, costPrice: number | null) {
+    if (!connectionAvailable(businessId, connectionId)) {
+      return { ok: false as const, error: 'connection_not_available', code: 'CONNECTOR_CONNECTION_UNAVAILABLE' }
+    }
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      return { ok: false as const, error: 'invalid_payload', code: 'CONNECTOR_INVALID_PAYLOAD' }
+    }
+    const name = String(payload.name ?? '').trim()
+    if (name === '' || name.length > 200) {
+      return { ok: false as const, error: 'invalid_name', code: 'CONNECTOR_INVALID_NAME' }
+    }
+    const price = Number(payload.price)
+    if (!Number.isFinite(price) || price < 0) {
+      return { ok: false as const, error: 'invalid_price', code: 'CONNECTOR_INVALID_PRICE' }
+    }
+    if (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0)) {
+      return { ok: false as const, error: 'invalid_cost', code: 'CONNECTOR_INVALID_COST' }
+    }
+    const sku = payload.sku === null || payload.sku === undefined ? null : String(payload.sku).trim() || null
+    if (sku && sku.length > 100) {
+      return { ok: false as const, error: 'invalid_sku', code: 'CONNECTOR_INVALID_SKU' }
+    }
+
+    if (sku && store.productVariants.some((row) => row.business_id === businessId && row.sku === sku)) {
+      return { ok: false as const, error: 'sku_conflict', code: 'CONNECTOR_SKU_CONFLICT' }
+    }
+
+    let categoryId: string | null = null
+    const category = payload.category === null || payload.category === undefined ? null : String(payload.category).trim() || null
+    if (category) {
+      let existing = store.categories.find((row) => row.business_id === businessId && row.name === category)
+      if (!existing) {
+        const row: FakeRow = { id: uuid(), business_id: businessId, name: category }
+        store.categories.push(row)
+        existing = row
+      }
+      categoryId = existing.id
+    }
+
+    const existing = sku ? store.products.find((row) => row.business_id === businessId && row.sku === sku) : undefined
+    if (existing) {
+      existing.name = name
+      existing.price = price
+      if (costPrice !== null) existing.cost_price = costPrice
+      existing.category_id = categoryId
+      existing.images = payload.images ?? []
+      existing.status = 'active'
+      existing.availability = 'available'
+      existing.updated_at = store.now()
+      return { ok: true as const, id: existing.id as string, created: false, updated: true }
+    }
+
+    const row: FakeRow = {
+      id: uuid(),
+      business_id: businessId,
+      category_id: categoryId,
+      name,
+      description: payload.description ?? null,
+      sku: sku ?? null,
+      price,
+      currency: String(payload.currency ?? 'NGN'),
+      images: Array.isArray(payload.images) ? payload.images : [],
+      status: 'active',
+      availability: 'available',
+      created_at: store.now(),
+      updated_at: store.now(),
+    }
+    if (costPrice !== null) row.cost_price = costPrice
+    const conflict = findConflict('products', row, null)
+    if (conflict) {
+      return { ok: false as const, error: 'duplicate', code: 'CONNECTOR_DUPLICATE_PRODUCT' }
+    }
+    store.products.push(row)
+    return { ok: true as const, id: row.id as string, created: true, updated: false }
   }
 
   function project(row: FakeRow, columns: string): FakeRow {
@@ -372,71 +461,104 @@ export function createFakeConnectorClient(
       }
 
       if (name === 'connector_upsert_product') {
-        if (!connectionAvailable(businessId, connectionId)) {
-          return { data: { ok: false, error: 'connection_not_available', code: 'CONNECTOR_CONNECTION_UNAVAILABLE' }, error: null }
-        }
+        return { data: upsertProductRow(businessId, connectionId, args.p_payload as Record<string, unknown>, null), error: null }
+      }
+
+      if (name === 'connector_upsert_product_v2') {
         const payload = args.p_payload as Record<string, unknown>
-        if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
-          return { data: { ok: false, error: 'invalid_payload', code: 'CONNECTOR_INVALID_PAYLOAD' }, error: null }
-        }
-        const name = String(payload.name ?? '').trim()
-        if (name === '' || name.length > 200) {
-          return { data: { ok: false, error: 'invalid_name', code: 'CONNECTOR_INVALID_NAME' }, error: null }
-        }
-        const price = Number(payload.price)
-        if (!Number.isFinite(price) || price < 0) {
-          return { data: { ok: false, error: 'invalid_price', code: 'CONNECTOR_INVALID_PRICE' }, error: null }
-        }
-        const sku = payload.sku === null || payload.sku === undefined ? null : String(payload.sku).trim() || null
-        if (sku && sku.length > 100) {
-          return { data: { ok: false, error: 'invalid_sku', code: 'CONNECTOR_INVALID_SKU' }, error: null }
-        }
+        const cost =
+          payload.cost === null || payload.cost === undefined ? null : Number(payload.cost)
+        const result = upsertProductRow(businessId, connectionId, payload, cost)
+        if (!result.ok) return { data: result, error: null }
 
-        let categoryId: string | null = null
-        const category = payload.category === null || payload.category === undefined ? null : String(payload.category).trim() || null
-        if (category) {
-          let existing = store.categories.find((row) => row.business_id === businessId && row.name === category)
-          if (!existing) {
-            const row: FakeRow = { id: uuid(), business_id: businessId, name: category }
-            store.categories.push(row)
-            existing = row
+        const product = store.products.find((row) => row.id === result.id) as FakeRow
+        const variantSkus = new Set<string>()
+        const variants = Array.isArray(payload.variants) ? payload.variants : []
+        for (const raw of variants) {
+          const variant = raw as Record<string, unknown>
+          const variantSku = variant.sku === null || variant.sku === undefined ? null : String(variant.sku).trim() || null
+          if (variantSku && (variantSku.length > 100 || store.products.some((row) => row.business_id === businessId && row.sku === variantSku))) {
+            return { data: { ok: false, error: 'variant_sku_conflict', code: 'CONNECTOR_VARIANT_SKU_CONFLICT' }, error: null }
           }
-          categoryId = existing.id
+          if (variantSku) {
+            if (variantSkus.has(variantSku)) {
+              return { data: { ok: false, error: 'variant_sku_conflict', code: 'CONNECTOR_VARIANT_SKU_CONFLICT' }, error: null }
+            }
+            variantSkus.add(variantSku)
+          }
+          const variantName = String(variant.name ?? '').trim()
+          const variantPrice = Number(variant.price ?? payload.price)
+          const variantCost = variant.cost === null || variant.cost === undefined ? null : Number(variant.cost)
+          if (variantName === '' || variantName.length > 200 || !Number.isFinite(variantPrice) || variantPrice < 0) {
+            return { data: { ok: false, error: 'invalid_variant', code: 'CONNECTOR_INVALID_VARIANT' }, error: null }
+          }
+          const variantRow: FakeRow = {
+            id: uuid(),
+            business_id: businessId,
+            product_id: product.id,
+            name: variantName,
+            sku: variantSku ?? null,
+            price: variantPrice,
+            currency: String(variant.currency ?? product.currency ?? 'NGN'),
+            options: variant.options ?? {},
+            status: 'active',
+            created_at: store.now(),
+            updated_at: store.now(),
+          }
+          if (variantCost !== null) variantRow.cost_price = variantCost
+          const variantConflict = findConflict('product_variants', variantRow, null)
+          if (variantConflict) {
+            return { data: { ok: false, error: 'variant_sku_conflict', code: 'CONNECTOR_VARIANT_SKU_CONFLICT' }, error: null }
+          }
+          store.productVariants.push(variantRow)
+          store.inventory.push({
+            id: uuid(),
+            business_id: businessId,
+            product_id: product.id,
+            variant_id: variantRow.id,
+            quantity: 0,
+            low_stock_threshold: 5,
+            created_at: store.now(),
+            updated_at: store.now(),
+          })
         }
 
-        const existing = sku ? store.products.find((row) => row.business_id === businessId && row.sku === sku) : undefined
-        if (existing) {
-          existing.name = name
-          existing.price = price
-          existing.category_id = categoryId
-          existing.images = payload.images ?? []
-          existing.status = 'active'
-          existing.availability = 'available'
-          existing.updated_at = store.now()
-          return { data: { ok: true, id: existing.id, created: false, updated: true }, error: null }
+        if (typeof payload.attributes === 'object' && payload.attributes !== null && !Array.isArray(payload.attributes)) {
+          for (const [attrName, attrValue] of Object.entries(payload.attributes as Record<string, unknown>)) {
+            if (typeof attrName === 'string' && attrName.trim() !== '') {
+              store.productAttributes.push({
+                id: uuid(),
+                business_id: businessId,
+                product_id: product.id,
+                name: String(attrName).slice(0, 100),
+                value: attrValue === null || attrValue === undefined ? '' : String(attrValue).slice(0, 500),
+                created_at: store.now(),
+                updated_at: store.now(),
+              })
+            }
+          }
         }
 
-        const row: FakeRow = {
-          id: uuid(),
-          business_id: businessId,
-          category_id: categoryId,
-          name,
-          description: payload.description ?? null,
-          sku: sku ?? null,
-          price,
-          currency: String(payload.currency ?? 'NGN'),
-          images: Array.isArray(payload.images) ? payload.images : [],
-          status: 'active',
-          availability: 'available',
-          created_at: store.now(),
-          updated_at: store.now(),
+        if (Array.isArray(payload.media)) {
+          for (const raw of payload.media) {
+            const media = raw as Record<string, unknown>
+            const mediaUrl = String(media.url ?? '').trim()
+            if (mediaUrl !== '') {
+              store.productMedia.push({
+                id: uuid(),
+                business_id: businessId,
+                product_id: product.id,
+                media_type: String(media.media_type ?? media.kind ?? 'image'),
+                url: mediaUrl,
+                is_primary: media.is_primary === true,
+                created_at: store.now(),
+                updated_at: store.now(),
+              })
+            }
+          }
         }
-        const conflict = findConflict('products', row, null)
-        if (conflict) {
-          return { data: { ok: false, error: 'duplicate', code: 'CONNECTOR_DUPLICATE_PRODUCT' }, error: null }
-        }
-        store.products.push(row)
-        return { data: { ok: true, id: row.id, created: true, updated: false }, error: null }
+
+        return { data: { ok: true, id: product.id, created: result.created, updated: result.updated }, error: null }
       }
 
       if (name === 'connector_upsert_customer') {

@@ -19,6 +19,7 @@ import { NotFoundError } from '@/lib/errors'
 
 import { extractOrderNumbers } from './extract'
 import { classifyQuery, INTENT_SOURCES, type QueryIntent } from './intents'
+import { getRecommendationSourceData, type RecommendationSourceData } from './recommendations'
 import {
   getCustomerData,
   getCustomerOrders,
@@ -95,7 +96,9 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     sources.includes('faqs') || sources.includes('policies') || sources.includes('knowledge')
       ? searchKnowledgeBundle(supabase, businessId, query)
       : null,
-    sources.includes('customer') ? getCustomerData(supabase, businessId, customerId) : null,
+    sources.includes('customer') || (sources.includes('recommendations') && Boolean(customerId))
+      ? getCustomerData(supabase, businessId, customerId)
+      : null,
   ])
 
   let orders: Awaited<ReturnType<typeof getCustomerOrders>> = []
@@ -108,6 +111,18 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     } else {
       orders = await getCustomerOrders(supabase, businessId, customerId)
     }
+  }
+
+  // Phase 6: deterministic recommendations + (verified) customer intelligence.
+  let recommendationData: RecommendationSourceData | null = null
+  if (sources.includes('recommendations') && productSearch) {
+    recommendationData = await getRecommendationSourceData({
+      supabase,
+      businessId,
+      productSearch,
+      customerId: intent === 'PRODUCT_RECOMMENDATION' ? customerId : null,
+      customerName: customer?.name ?? null,
+    })
   }
 
   // --- Provenance ---------------------------------------------------------
@@ -173,6 +188,21 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
   if (customer) provenance.push(provenanceEntry('customer', 'verified', customer.id, customer.name))
   else if (sources.includes('customer') && customerId) provenance.push(provenanceEntry('customer', 'unavailable', businessId))
 
+  if (recommendationData) {
+    if (recommendationData.recommendations.length > 0) {
+      provenance.push(provenanceEntry('recommendations', 'verified', businessId))
+    } else {
+      provenance.push(provenanceEntry('recommendations', 'unavailable', businessId))
+    }
+    if (intent === 'PRODUCT_RECOMMENDATION' && customerId) {
+      if (recommendationData.customerIntelligence) {
+        provenance.push(provenanceEntry('customer_intelligence', 'verified', businessId))
+      } else {
+        provenance.push(provenanceEntry('customer_intelligence', 'unavailable', businessId))
+      }
+    }
+  }
+
   if (sources.includes('orders')) {
     if (orders.length > 0) {
       for (const order of orders) provenance.push(provenanceEntry('orders', 'verified', order.id, order.orderNumber))
@@ -205,6 +235,8 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     products: productSearch?.products ?? [],
     orders,
     customer,
+    recommendations: recommendationData?.recommendations ?? [],
+    customerIntelligence: recommendationData?.customerIntelligence ?? null,
 
     provenance,
   }

@@ -8,7 +8,14 @@
  *  - Missing data is marked as unavailable so the model must not invent facts.
  */
 
-import type { BusinessContext, RetrievedProduct, RetrievedKnowledgeItem, RetrievedOrder } from './types'
+import type {
+  BusinessContext,
+  RetrievedCustomerIntelligence,
+  RetrievedProduct,
+  RetrievedKnowledgeItem,
+  RetrievedOrder,
+  RetrievedRecommendation,
+} from './types'
 
 const SOURCE_LABELS: Record<string, string> = {
   products: 'Product',
@@ -22,6 +29,8 @@ const SOURCE_LABELS: Record<string, string> = {
   knowledge: 'Knowledge document',
   customer: 'Customer',
   orders: 'Order',
+  recommendations: 'Recommendations',
+  customer_intelligence: 'Customer intelligence',
 }
 
 export function sourceTypeLabel(sourceType: string): string {
@@ -69,6 +78,29 @@ function formatKnowledgeItem(item: RetrievedKnowledgeItem): string {
 
 function formatOrder(order: RetrievedOrder): string {
   return `- Order ${order.orderNumber}: status ${order.status}, payment ${order.paymentStatus}, total ${formatMoney(order.total, order.currency)}, placed ${order.createdAt}`
+}
+
+function formatRecommendation(rec: RetrievedRecommendation): string {
+  const price = rec.price === null ? 'price on request' : formatMoney(rec.price, rec.currency)
+  return `- ${rec.productName} (${rec.kind.replaceAll('_', ' ')}) — ${rec.reason} Price: ${price}.`
+}
+
+function formatCustomerIntelligence(intelligence: RetrievedCustomerIntelligence): string {
+  const lines = [
+    `- Orders: ${intelligence.orderCount}`,
+    `- Total spend: ${formatMoney(intelligence.totalSpend, 'NGN')}`,
+    `- Average order value: ${intelligence.averageOrderValue === null ? 'unavailable' : formatMoney(intelligence.averageOrderValue, 'NGN')}`,
+    `- Last purchase: ${intelligence.lastPurchaseAt ?? 'never'}`,
+    `- Segments: ${intelligence.segments.join(', ')}`,
+  ]
+  if (intelligence.preferredProducts.length > 0) {
+    lines.push(
+      `- Frequently bought: ${intelligence.preferredProducts
+        .map((product) => `${product.productName} (${product.quantity} times)`)
+        .join(', ')}`,
+    )
+  }
+  return lines.join('\n')
 }
 
 function section(title: string, body: string, emptyNote = 'No information available.'): string {
@@ -183,6 +215,22 @@ export function formatBusinessContext(context: BusinessContext): string {
 
   if (context.orders.length > 0) {
     lines.push(section('Orders (for the verified customer)', context.orders.map(formatOrder).join('\n')))
+    lines.push('')
+  }
+
+  if (context.recommendations.length > 0) {
+    lines.push(
+      section(
+        'Recommendations',
+        context.recommendations.map(formatRecommendation).join('\n'),
+        'No recommendations are available.',
+      ),
+    )
+    lines.push('')
+  }
+
+  if (context.customerIntelligence) {
+    lines.push(section('Customer intelligence', formatCustomerIntelligence(context.customerIntelligence)))
     lines.push('')
   }
 

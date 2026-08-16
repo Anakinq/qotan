@@ -180,6 +180,7 @@ export interface Product {
   price: number
   currency: string
   images: string[]
+  cost_price: number | null
   status: ProductStatus
   availability: ProductAvailability
   created_at: string
@@ -190,6 +191,7 @@ export interface Inventory {
   id: string
   business_id: string
   product_id: string
+  variant_id: string | null
   quantity: number
   low_stock_threshold: number
   updated_at: string
@@ -201,6 +203,7 @@ export interface InventoryMovement {
   id: string
   business_id: string
   product_id: string
+  variant_id: string | null
   previous_quantity: number
   new_quantity: number
   change: number
@@ -496,4 +499,59 @@ export interface AiMessage {
 
 export interface AiConversationWithMessages extends AiConversation {
   messages: AiMessage[]
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6 — Product, Customer & Sales Intelligence
+// ---------------------------------------------------------------------------
+
+export type ProductVariantStatus = 'active' | 'inactive' | 'archived'
+
+export interface ProductVariant {
+  id: string
+  business_id: string
+  product_id: string
+  sku: string | null
+  name: string | null
+  price: number | null
+  cost_price: number | null
+  options: Record<string, string>
+  status: ProductVariantStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface ProductVariantWithInventory extends ProductVariant {
+  inventory: {
+    quantity: number
+    low_stock_threshold: number
+    status: InventoryStatus
+  } | null
+}
+
+export interface ProductAttribute {
+  id: string
+  business_id: string
+  product_id: string | null
+  variant_id: string | null
+  name: string
+  value: string
+  created_at: string
+  updated_at: string
+}
+
+export type ProductMediaType = 'image' | 'video' | 'other'
+
+export interface ProductMedia {
+  id: string
+  business_id: string
+  product_id: string | null
+  variant_id: string | null
+  url: string
+  media_type: ProductMediaType
+  alt_text: string | null
+  position: number
+  is_primary: boolean
+  created_at: string
+  updated_at: string
 }

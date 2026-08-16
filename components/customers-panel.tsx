@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Mail, MapPin, Pencil, Phone, Plus, Search, ShoppingBag, Users } from 'lucide-react'
+import { Mail, MapPin, Pencil, Phone, Plus, Search, ShoppingBag, Sparkles, Users } from 'lucide-react'
 
 interface Customer {
   id: string
@@ -23,6 +23,38 @@ interface OrderSummary {
   total: number
   currency: string
   created_at: string
+}
+
+interface CustomerIntelligence {
+  metrics: {
+    orderCount: number
+    totalSpend: number
+    averageOrderValue: number | null
+    firstPurchaseAt: string | null
+    lastPurchaseAt: string | null
+    daysSinceLastPurchase: number | null
+    preferredProducts: { productName: string; quantity: number }[]
+  }
+  segments: string[]
+  primary: string | null
+}
+
+interface CustomerRecommendation {
+  productId: string
+  productName: string
+  price: number | null
+  currency: string
+  kind: 'cross_sell' | 'upsell' | 'alternative' | 'frequently_bought'
+  reason: string
+}
+
+const SEGMENT_LABEL: Record<string, string> = {
+  high_value: 'High value',
+  at_risk: 'At risk',
+  frequent: 'Frequent buyer',
+  new: 'New customer',
+  active: 'Active',
+  inactive: 'Inactive',
 }
 
 export function CustomersPanel({ businessId }: { businessId: string }) {
@@ -293,13 +325,29 @@ function CustomerDetail({
 }) {
   const [orders, setOrders] = useState<OrderSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const [intelligence, setIntelligence] = useState<CustomerIntelligence | null>(null)
+  const [recommendations, setRecommendations] = useState<CustomerRecommendation[]>([])
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/customers/${customer.id}?businessId=${encodeURIComponent(businessId)}`)
+    const encodedBusiness = encodeURIComponent(businessId)
+    const base = `/api/customers/${customer.id}?businessId=${encodedBusiness}`
+    fetch(base)
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled && data.ok) setOrders(data.data.orders ?? [])
+      })
+      .catch(() => {})
+    fetch(`/api/customers/${customer.id}/intelligence?businessId=${encodedBusiness}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.ok) setIntelligence(data.data)
+      })
+      .catch(() => {})
+    fetch(`/api/customers/${customer.id}/recommendations?businessId=${encodedBusiness}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.ok) setRecommendations(data.data ?? [])
       })
       .catch(() => {})
       .finally(() => {
@@ -346,6 +394,86 @@ function CustomerDetail({
             <p className="flex items-center gap-2 sm:col-span-2">
               <MapPin className="size-3.5 text-[#9b9ca6]" /> {customer.address}
             </p>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-xs font-semibold">Intelligence</p>
+            <Sparkles className="size-3.5 text-[#9b9ca6]" />
+          </div>
+          {loading || intelligence === null ? (
+            <p className="text-xs text-[#999aa5]">Loading intelligence…</p>
+          ) : (
+            <div className="grid gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(intelligence.segments.length > 0
+                  ? [...intelligence.segments].sort((a, b) => (a === intelligence.primary ? -1 : b === intelligence.primary ? 1 : 0))
+                  : []
+                ).map((segment) => (
+                  <span
+                    key={segment}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                      segment === intelligence.primary
+                        ? 'bg-[#eeefff] text-[#4f4bc9]'
+                        : 'bg-[#f1f1f5] text-[#656671]'
+                    }`}
+                  >
+                    {SEGMENT_LABEL[segment] ?? segment}
+                    {segment === intelligence.primary ? ' · priority' : ''}
+                  </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-lg bg-[#fafaff] px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-[.12em] text-[#9a9ba7]">Orders</p>
+                  <p className="mt-0.5 text-sm font-semibold">{intelligence.metrics.orderCount}</p>
+                </div>
+                <div className="rounded-lg bg-[#fafaff] px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-[.12em] text-[#9a9ba7]">Spend</p>
+                  <p className="mt-0.5 text-sm font-semibold">{Number(intelligence.metrics.totalSpend).toLocaleString()}</p>
+                </div>
+                <div className="rounded-lg bg-[#fafaff] px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-[.12em] text-[#9a9ba7]">Avg order</p>
+                  <p className="mt-0.5 text-sm font-semibold">
+                    {intelligence.metrics.averageOrderValue != null
+                      ? Number(intelligence.metrics.averageOrderValue).toLocaleString()
+                      : '—'}
+                  </p>
+                </div>
+              </div>
+              {intelligence.metrics.preferredProducts.length > 0 && (
+                <p className="text-[11px] text-[#656671]">
+                  Loves {intelligence.metrics.preferredProducts.slice(0, 3).map((p) => `${p.productName} (${p.quantity}×)`).join(', ')}.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-xs font-semibold">Recommendations</p>
+            <ShoppingBag className="size-3.5 text-[#9b9ca6]" />
+          </div>
+          {loading ? (
+            <p className="text-xs text-[#999aa5]">Loading recommendations…</p>
+          ) : recommendations.length === 0 ? (
+            <p className="text-xs text-[#999aa5]">Nothing to recommend yet — suggestions are based on real order history.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {recommendations.map((recommendation) => (
+                <div key={recommendation.productId} className="rounded-lg border border-[#f1f1f5] px-3 py-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold">{recommendation.productName}</span>
+                    <span className="rounded-full bg-[#eeefff] px-2 py-0.5 text-[10px] font-semibold text-[#4f4bc9]">
+                      {recommendation.kind === 'frequently_bought' ? 'Bought again' : recommendation.kind === 'cross_sell' ? 'Cross-sell' : recommendation.kind === 'upsell' ? 'Upsell' : 'Alternative'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-4 text-[#9b9ca6]">{recommendation.reason}</p>
+                </div>
+              ))}
+            </div>
           )}
         </div>
 

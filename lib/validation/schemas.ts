@@ -69,6 +69,8 @@ export const productCreateSchema = z.object({
   categoryId: uuidString.optional().nullable(),
   images: z.array(z.string().url('Image URLs must be valid').or(z.string().trim().min(1))).max(12).optional(),
   availability: z.enum(['available', 'unavailable']).optional(),
+  /** Business-sensitive cost input (Phase 6). Manager-only at the API layer. */
+  costPrice: moneyField.nullable().optional(),
 })
 
 export const productUpdateSchema = z
@@ -82,6 +84,8 @@ export const productUpdateSchema = z
     images: z.array(z.string()).max(12).optional(),
     status: z.enum(['active', 'inactive', 'archived']).optional(),
     availability: z.enum(['available', 'unavailable']).optional(),
+    /** Business-sensitive cost input (Phase 6). Manager-only at the API layer. */
+    costPrice: moneyField.nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required' })
 
@@ -93,6 +97,37 @@ export const productListQuerySchema = z.object({
   sort: z.enum(['newest', 'oldest', 'name', 'price_asc', 'price_desc']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
+})
+
+// ---------------------------------------------------------------------------
+// Phase 6 — product intelligence mutations (manager-gated at the API layer)
+// ---------------------------------------------------------------------------
+
+export const productVariantCreateSchema = z.object({
+  name: z.string().trim().max(200).nullable().optional(),
+  sku: z.string().trim().max(100).nullable().optional(),
+  price: moneyField.nullable().optional(),
+  costPrice: moneyField.nullable().optional(),
+  options: z.record(z.string().trim().max(200)).optional(),
+  status: z.enum(['active', 'inactive', 'archived']).optional(),
+})
+
+export const productAttributeCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Attribute name is required').max(100),
+  value: z.string().trim().min(1, 'Attribute value is required').max(500),
+})
+
+export const productMediaCreateSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .min(1, 'Media URL is required')
+    .max(2048)
+    .refine((value) => /^https?:\/\//i.test(value), 'Media URL must start with http(s)'),
+  mediaType: z.enum(['image', 'video', 'other']).default('image'),
+  altText: z.string().trim().max(300).nullable().optional(),
+  position: z.number().int().min(0).max(9999).optional(),
+  isPrimary: z.boolean().optional(),
 })
 
 // INVENTORY

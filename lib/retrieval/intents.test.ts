@@ -17,8 +17,20 @@ describe('classifyQuery', () => {
 
   it('classifies general product information', () => {
     expect(classifyQuery('Can you tell me about your samosas?')).toBe('PRODUCT_INFORMATION')
-    expect(classifyQuery('What is your most popular dish?')).toBe('PRODUCT_INFORMATION')
     expect(classifyQuery('Do you carry vegan options?')).toBe('PRODUCT_INFORMATION')
+  })
+
+  it('classifies recommendation questions (Phase 6)', () => {
+    expect(classifyQuery('What is your most popular dish?')).toBe('PRODUCT_RECOMMENDATION')
+    expect(classifyQuery('What do you recommend?')).toBe('PRODUCT_RECOMMENDATION')
+    expect(classifyQuery('What goes well with your jollof rice?')).toBe('PRODUCT_RECOMMENDATION')
+    expect(classifyQuery('Customers who bought your shawarma also bought what?')).toBe('PRODUCT_RECOMMENDATION')
+  })
+
+  it('classifies alternative questions (Phase 6)', () => {
+    expect(classifyQuery('Is there anything cheaper?')).toBe('PRODUCT_ALTERNATIVE')
+    expect(classifyQuery('Do you have a more affordable option?')).toBe('PRODUCT_ALTERNATIVE')
+    expect(classifyQuery('Can I get something similar instead?')).toBe('PRODUCT_ALTERNATIVE')
   })
 
   it('classifies business hours questions', () => {
@@ -104,6 +116,8 @@ describe('INTENT_SOURCES routing table', () => {
       'knowledge',
       'customer',
       'orders',
+      'recommendations',
+      'customer_intelligence',
     ])
     for (const intent of QUERY_INTENTS) {
       for (const source of INTENT_SOURCES[intent]) {

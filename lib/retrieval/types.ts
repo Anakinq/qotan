@@ -67,6 +67,31 @@ export interface RetrievedCustomer {
   name: string
 }
 
+/**
+ * A deterministic, evidence-based recommendation. Deliberately minimal:
+ * internal ids are omitted and cost/margin NEVER appear — this is the shape
+ * that is safe to render to a customer.
+ */
+export interface RetrievedRecommendation {
+  productName: string
+  price: number | null
+  currency: string
+  kind: 'cross_sell' | 'upsell' | 'alternative' | 'frequently_bought'
+  reason: string
+}
+
+/** Customer intelligence for the AI context — spend/times only, no cost. */
+export interface RetrievedCustomerIntelligence {
+  orderCount: number
+  totalSpend: number
+  averageOrderValue: number | null
+  firstPurchaseAt: string | null
+  lastPurchaseAt: string | null
+  daysSinceLastPurchase: number | null
+  preferredProducts: { productName: string; quantity: number }[]
+  segments: string[]
+}
+
 export interface RetrievedHoursDay {
   dayOfWeek: number
   openTime: string | null
@@ -97,6 +122,8 @@ export interface BusinessContext {
   products: RetrievedProduct[]
   orders: RetrievedOrder[]
   customer: RetrievedCustomer | null
+  recommendations: RetrievedRecommendation[]
+  customerIntelligence: RetrievedCustomerIntelligence | null
 
   provenance: ProvenanceEntry[]
 }
@@ -113,6 +140,8 @@ export interface RetrievalSourceResult {
   knowledge: RetrievedKnowledgeItem[]
   customer: RetrievedCustomer | null
   orders: RetrievedOrder[]
+  recommendations: RetrievedRecommendation[]
+  customerIntelligence: RetrievedCustomerIntelligence | null
 }
 
 export type RetrievedBusiness = Pick<Business, 'id' | 'name' | 'slug' | 'description'>

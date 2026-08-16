@@ -352,7 +352,7 @@ describe('runConnectorSync — import', () => {
     const admin: ConnectorDb = {
       ...client,
       async rpc(name, args) {
-        if (name === 'connector_upsert_product') return { data: null, error: { code: 'PGRST999', message: 'boom' } }
+        if (name === 'connector_upsert_product_v2') return { data: null, error: { code: 'PGRST999', message: 'boom' } }
         return client.rpc(name, args)
       },
     }

@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Box, FolderPlus, Package, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Box, Eye, FolderPlus, Package, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+
+import type { BusinessRole } from '@/lib/types/database'
 
 interface ProductRow {
   id: string
@@ -47,7 +49,7 @@ const STATUS_BADGE: Record<string, { label: string; className: string }> = {
   archived: { label: 'Archived', className: 'bg-[#f6ebf3] text-[#b4558a]' },
 }
 
-export function ProductsPanel({ businessId }: { businessId: string }) {
+export function ProductsPanel({ businessId, role }: { businessId: string; role: BusinessRole }) {
   const [products, setProducts] = useState<ProductRow[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
@@ -57,7 +59,10 @@ export function ProductsPanel({ businessId }: { businessId: string }) {
   const [statusFilter, setStatusFilter] = useState('')
   const [editing, setEditing] = useState<ProductRow | 'new' | null>(null)
   const [stockTarget, setStockTarget] = useState<ProductRow | null>(null)
+  const [viewing, setViewing] = useState<ProductRow | null>(null)
   const [showCategories, setShowCategories] = useState(false)
+
+  const isManager = role === 'owner' || role === 'admin'
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -227,6 +232,13 @@ export function ProductsPanel({ businessId }: { businessId: string }) {
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-1">
                       <button
+                        onClick={() => setViewing(product)}
+                        title="Product intelligence"
+                        className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]"
+                      >
+                        <Eye className="size-3.5" />
+                      </button>
+                      <button
                         onClick={() => setStockTarget(product)}
                         title="Manage stock"
                         className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]"
@@ -260,6 +272,9 @@ export function ProductsPanel({ businessId }: { businessId: string }) {
 
       {editing && <ProductForm businessId={businessId} product={editing === 'new' ? null : editing} categories={categories} onClose={() => setEditing(null)} onSaved={load} />}
       {stockTarget && <StockModal businessId={businessId} product={stockTarget} onClose={() => setStockTarget(null)} onSaved={load} />}
+      {viewing && (
+        <ProductDetail businessId={businessId} product={viewing} isManager={isManager} onClose={() => setViewing(null)} />
+      )}
     </section>
   )
 }
@@ -637,10 +652,413 @@ function StockModal({
   )
 }
 
-function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+interface VariantDetail {
+  id: string
+  sku: string | null
+  name: string
+  price: number | null
+  effectivePrice: number
+  options: Record<string, unknown> | null
+  status: string
+  margin: { grossMarginAmount: number | null; grossMarginPct: number | null }
+  inventory: { quantity: number; status: string } | null
+}
+
+interface AttributeRow {
+  id: string
+  name: string
+  value: string
+}
+
+interface MediaRow {
+  id: string
+  url: string
+  media_type: string
+  is_primary: boolean
+}
+
+interface RelationshipRow {
+  productId: string
+  productName: string
+  cooccurrences: number
+}
+
+interface RecommendationRow {
+  productId: string
+  productName: string
+  price: number | null
+  currency: string
+  kind: 'cross_sell' | 'upsell' | 'alternative' | 'frequently_bought'
+  reason: string
+}
+
+const RECOMMENDATION_BADGE: Record<RecommendationRow['kind'], { label: string; className: string }> = {
+  cross_sell: { label: 'Cross-sell', className: 'bg-[#eeefff] text-[#4f4bc9]' },
+  upsell: { label: 'Upsell', className: 'bg-[#ecf8f3] text-[#4e9e83]' },
+  alternative: { label: 'Alternative', className: 'bg-[#fdf3e1] text-[#b9892e]' },
+  frequently_bought: { label: 'Bought again', className: 'bg-[#e8f0fb] text-[#3f6ea5]' },
+}
+
+function ProductDetail({
+  businessId,
+  product,
+  isManager,
+  onClose,
+}: {
+  businessId: string
+  product: ProductRow
+  isManager: boolean
+  onClose: () => void
+}) {
+  const [variants, setVariants] = useState<VariantDetail[]>([])
+  const [attributes, setAttributes] = useState<AttributeRow[]>([])
+  const [media, setMedia] = useState<MediaRow[]>([])
+  const [relationships, setRelationships] = useState<RelationshipRow[]>([])
+  const [recommendations, setRecommendations] = useState<RecommendationRow[]>([])
+  const [loading, setLoading] = useState(true)
+
+  const load = useCallback(async () => {
+    const encodedBusiness = encodeURIComponent(businessId)
+    const [v, a, m, r, rec] = await Promise.all([
+      fetch(`/api/products/${product.id}/variants?businessId=${encodedBusiness}`),
+      fetch(`/api/products/${product.id}/attributes?businessId=${encodedBusiness}`),
+      fetch(`/api/products/${product.id}/media?businessId=${encodedBusiness}`),
+      fetch(`/api/products/${product.id}/relationships?businessId=${encodedBusiness}`),
+      fetch(`/api/products/${product.id}/recommendations?businessId=${encodedBusiness}`),
+    ])
+    const [vd, ad, md, rd, recd] = await Promise.all([v.json(), a.json(), m.json(), r.json(), rec.json()])
+    setVariants(vd.ok ? vd.data ?? [] : [])
+    setAttributes(ad.ok ? ad.data ?? [] : [])
+    setMedia(md.ok ? md.data ?? [] : [])
+    setRelationships(rd.ok ? rd.data ?? [] : [])
+    setRecommendations(recd.ok ? recd.data ?? [] : [])
+    setLoading(false)
+  }, [businessId, product.id])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  return (
+    <Modal title="Product intelligence" size="lg" onClose={onClose}>
+      <div className="grid gap-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-[15px] font-semibold">{product.name}</p>
+            <p className="mt-0.5 text-[11px] text-[#9b9ca6]">
+              {product.sku ?? '—'} · {product.category_name ?? 'Uncategorized'}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-[15px] font-semibold">
+              {product.currency} {Number(product.price).toLocaleString()}
+            </p>
+            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[product.status]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+              {STATUS_BADGE[product.status]?.label ?? product.status}
+            </span>
+          </div>
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-[#999aa5]">Loading intelligence…</p>
+        ) : (
+          <>
+            <DetailSection title="Variants" count={variants.length}>
+              {variants.length === 0 ? (
+                <EmptyHint text="No variants for this product." />
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#eeeef2] text-[10px] uppercase tracking-[.12em] text-[#9a9ba7]">
+                      <th className="py-2 pr-3 font-semibold">Variant</th>
+                      <th className="py-2 pr-3 font-semibold">SKU</th>
+                      <th className="py-2 pr-3 font-semibold">Price</th>
+                      <th className="py-2 pr-3 font-semibold">Margin</th>
+                      <th className="py-2 font-semibold">Stock</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f4f4f8]">
+                    {variants.map((variant) => (
+                      <tr key={variant.id}>
+                        <td className="py-2 pr-3 font-medium">{variant.name}</td>
+                        <td className="py-2 pr-3 text-[#656671]">{variant.sku ?? '—'}</td>
+                        <td className="py-2 pr-3">
+                          {variant.effectivePrice != null ? Number(variant.effectivePrice).toLocaleString() : '—'}
+                        </td>
+                        <td className="py-2 pr-3">
+                          {variant.margin?.grossMarginPct != null ? (
+                            <span className={variant.margin.grossMarginPct < 0 ? 'text-[#b4553f]' : 'text-[#4e9e83]'}>
+                              {variant.margin.grossMarginPct.toFixed(1)}%
+                            </span>
+                          ) : (
+                            <span className="text-[#9b9ca6]">—</span>
+                          )}
+                        </td>
+                        <td className="py-2">
+                          {variant.inventory ? (
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STOCK_BADGE[variant.inventory.status as keyof typeof STOCK_BADGE]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+                              {variant.inventory.quantity}
+                            </span>
+                          ) : (
+                            <span className="text-[#9b9ca6]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {isManager && <VariantForm businessId={businessId} productId={product.id} onSaved={load} />}
+            </DetailSection>
+
+            <DetailSection title="Attributes" count={attributes.length}>
+              {attributes.length === 0 ? (
+                <EmptyHint text="No attributes for this product." />
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {attributes.map((attribute) => (
+                    <span key={attribute.id} className="rounded-full bg-[#f1f1f5] px-2.5 py-1 text-[11px] font-medium text-[#656671]">
+                      {attribute.name}: {attribute.value}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {isManager && <AttributeForm businessId={businessId} productId={product.id} onSaved={load} />}
+            </DetailSection>
+
+            <DetailSection title="Media" count={media.length}>
+              {media.length === 0 ? (
+                <EmptyHint text="No media attached yet." />
+              ) : (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {media.map((item) => (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border ${item.is_primary ? 'border-[#5956d6]' : 'border-[#e8e8ee]'}`}
+                    >
+                      <img src={item.url} alt="" className="h-full w-full object-cover" />
+                      {item.is_primary && (
+                        <span className="absolute left-1 top-1 rounded bg-[#5956d6] px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-white">
+                          Primary
+                        </span>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              )}
+              {isManager && <MediaForm businessId={businessId} productId={product.id} onSaved={load} />}
+            </DetailSection>
+
+            <DetailSection title="Frequently bought together" count={relationships.length}>
+              {relationships.length === 0 ? (
+                <EmptyHint text="No co-occurrence evidence yet — it appears as orders are fulfilled." />
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {relationships.map((relationship) => (
+                    <div key={relationship.productId} className="flex items-center justify-between rounded-lg border border-[#f1f1f5] px-3 py-2">
+                      <span className="text-xs font-medium">{relationship.productName}</span>
+                      <span className="text-[10px] text-[#9b9ca6]">
+                        {relationship.cooccurrences} {relationship.cooccurrences === 1 ? 'order' : 'orders'} together
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </DetailSection>
+
+            <DetailSection title="Recommendations" count={recommendations.length}>
+              {recommendations.length === 0 ? (
+                <EmptyHint text="No recommendations yet — evidence is required before anything is suggested." />
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {recommendations.map((recommendation, index) => (
+                    <div key={`${recommendation.productId}-${index}`} className="rounded-lg border border-[#f1f1f5] px-3 py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-semibold">{recommendation.productName}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${RECOMMENDATION_BADGE[recommendation.kind]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+                          {RECOMMENDATION_BADGE[recommendation.kind]?.label ?? recommendation.kind}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-4 text-[#9b9ca6]">{recommendation.reason}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </DetailSection>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function DetailSection({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between">
+        <h4 className="text-xs font-semibold text-[#202127]">{title}</h4>
+        {count !== undefined && <span className="text-[10px] text-[#9b9ca6]">{count}</span>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function EmptyHint({ text }: { text: string }) {
+  return <p className="text-xs text-[#999aa5]">{text}</p>
+}
+
+function useAddForm(onSaved: () => void) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(path: string, body: Record<string, unknown>) {
+    setError(null)
+    setBusy(true)
+    try {
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error ?? 'Unable to save')
+        return false
+      }
+      onSaved()
+      return true
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return { error, busy, submit }
+}
+
+function VariantForm({ businessId, productId, onSaved }: { businessId: string; productId: string; onSaved: () => void }) {
+  const [name, setName] = useState('')
+  const [sku, setSku] = useState('')
+  const [price, setPrice] = useState('')
+  const [costPrice, setCostPrice] = useState('')
+  const form = useAddForm(onSaved)
+
+  async function handleAdd() {
+    if (!name.trim()) return
+    const ok = await form.submit(`/api/products/${productId}/variants?businessId=${encodeURIComponent(businessId)}`, {
+      name: name.trim(),
+      sku: sku.trim() || undefined,
+      price: price ? Number(price) : undefined,
+      costPrice: costPrice ? Number(costPrice) : undefined,
+    })
+    if (ok) {
+      setName('')
+      setSku('')
+      setPrice('')
+      setCostPrice('')
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border border-dashed border-[#e5e5eb] p-3">
+      <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.12em] text-[#9a9ba7]">Add variant</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+        <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+        <input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0" placeholder="Price" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+        <input value={costPrice} onChange={(e) => setCostPrice(e.target.value)} type="number" min="0" placeholder="Cost" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+      </div>
+      {form.error && <p className="mt-2 text-[11px] text-[#b4553f]">{form.error}</p>}
+      <button
+        onClick={handleAdd}
+        disabled={form.busy || !name.trim()}
+        className="mt-2 rounded-lg bg-[#5956d6] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-60"
+      >
+        {form.busy ? 'Adding…' : 'Add variant'}
+      </button>
+    </div>
+  )
+}
+
+function AttributeForm({ businessId, productId, onSaved }: { businessId: string; productId: string; onSaved: () => void }) {
+  const [name, setName] = useState('')
+  const [value, setValue] = useState('')
+  const form = useAddForm(onSaved)
+
+  async function handleAdd() {
+    if (!name.trim() || !value.trim()) return
+    const ok = await form.submit(`/api/products/${productId}/attributes?businessId=${encodeURIComponent(businessId)}`, {
+      name: name.trim(),
+      value: value.trim(),
+    })
+    if (ok) {
+      setName('')
+      setValue('')
+    }
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#e5e5eb] p-3">
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="w-32 rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value *" className="w-32 rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+      <button
+        onClick={handleAdd}
+        disabled={form.busy || !name.trim() || !value.trim()}
+        className="rounded-lg bg-[#5956d6] px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-60"
+      >
+        {form.busy ? 'Adding…' : 'Add attribute'}
+      </button>
+      {form.error && <span className="text-[11px] text-[#b4553f]">{form.error}</span>}
+    </div>
+  )
+}
+
+function MediaForm({ businessId, productId, onSaved }: { businessId: string; productId: string; onSaved: () => void }) {
+  const [url, setUrl] = useState('')
+  const [isPrimary, setIsPrimary] = useState(false)
+  const form = useAddForm(onSaved)
+
+  async function handleAdd() {
+    if (!url.trim()) return
+    const ok = await form.submit(`/api/products/${productId}/media?businessId=${encodeURIComponent(businessId)}`, {
+      url: url.trim(),
+      isPrimary,
+    })
+    if (ok) {
+      setUrl('')
+      setIsPrimary(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#e5e5eb] p-3">
+      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… image URL" className="w-64 rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+      <label className="flex items-center gap-1.5 text-[11px] font-medium text-[#656671]">
+        <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} className="accent-[#5956d6]" />
+        Primary
+      </label>
+      <button
+        onClick={handleAdd}
+        disabled={form.busy || !url.trim()}
+        className="rounded-lg bg-[#5956d6] px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-60"
+      >
+        {form.busy ? 'Adding…' : 'Add media'}
+      </button>
+      {form.error && <span className="text-[11px] text-[#b4553f]">{form.error}</span>}
+    </div>
+  )
+}
+
+function Modal({ title, children, onClose, size = 'md' }: { title: string; children: ReactNode; onClose: () => void; size?: 'md' | 'lg' }) {
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ${size === 'lg' ? 'w-full max-w-3xl' : 'w-full max-w-lg'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-5 flex items-center justify-between">
           <h3 className="text-sm font-semibold">{title}</h3>
           <button onClick={onClose} className="text-[#9b9ca6] hover:text-[#202127]">✕</button>

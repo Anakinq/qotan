@@ -742,4 +742,132 @@ describe('migration schema assertions', () => {
     expect(sql).toContain("('website', 'Website'")
     expect(sql).toContain("('excel', 'Excel spreadsheet'")
   })
+
+  it('016 creates the Phase 6 intelligence tables and cost price', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('create table if not exists public.product_variants')
+    expect(sql).toContain('create table if not exists public.product_attributes')
+    expect(sql).toContain('create table if not exists public.product_media')
+    expect(sql).toContain('add column if not exists cost_price numeric(12, 2)')
+    expect(sql).toContain('add column if not exists variant_id uuid')
+  })
+
+  it('016 keeps unknown cost unknown and never stores margins', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('cost_price is null or cost_price >= 0')
+    expect(sql).toContain('Margin is derived, never stored')
+    expect(sql).not.toContain('gross_margin numeric')
+  })
+
+  it('016 keeps SKU uniqueness across products AND variants per business', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('idx_product_variants_business_sku')
+    expect(sql).toContain('on public.product_variants(business_id, sku)')
+    expect(sql).toContain('where (sku is not null and sku <> \'\')')
+    expect(sql).toContain('assert_product_sku_variant_free')
+    expect(sql).toContain('assert_variant_sku_product_free')
+    expect(sql).toContain('before insert or update of sku on public.products')
+    expect(sql).toContain('before insert or update of sku on public.product_variants')
+  })
+
+  it('016 replaces inventory uniqueness with conditional product/variant indexes', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('drop constraint if exists inventory_product_id_key')
+    expect(sql).toContain('idx_inventory_product_unique')
+    expect(sql).toContain('on public.inventory(business_id, product_id)')
+    expect(sql).toContain('where (variant_id is null)')
+    expect(sql).toContain('idx_inventory_variant_unique')
+    expect(sql).toContain('on public.inventory(business_id, variant_id)')
+    expect(sql).toContain('where (variant_id is not null)')
+  })
+
+  it('016 preserves Phase 2 inventory conflict targets against the new indexes', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('on conflict (business_id, product_id) where (variant_id is null) do nothing')
+    expect(sql).toContain('on conflict (business_id, product_id) where (variant_id is null) do update')
+    expect(sql).toContain('and variant_id is null')
+  })
+
+  it('016 gives every variant its own inventory row and movement trace', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('create_variant_inventory')
+    expect(sql).toContain('after insert on public.product_variants')
+    expect(sql).toContain('add column if not exists variant_id uuid')
+    expect(sql).toContain('adjust_variant_inventory')
+  })
+
+  it('016 scopes attributes and media to a single product OR variant target', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('product_attributes_single_target')
+    expect(sql).toContain('product_media_single_target')
+    expect(sql).toContain('(product_id is not null)::int + (variant_id is not null)::int = 1')
+    expect(sql).toContain('idx_product_attributes_product_name')
+    expect(sql).toContain('idx_product_attributes_variant_name')
+  })
+
+  it('016 stores only safe http(s) media references, never credentials', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain("check (media_type in ('image', 'video', 'other'))")
+    expect(sql).toContain('url text not null')
+    expect(sql).toContain('never credentials, never raw files')
+    expect(sql).not.toContain('media_key')
+    expect(sql).not.toContain('media_secret')
+  })
+
+  it('016 defines connector_upsert_product_v2 as a strict service-role superset', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('create or replace function public.connector_upsert_product_v2')
+    expect(sql).toContain('language plpgsql')
+    expect(sql).toContain('security definer')
+    expect(sql).toContain('revoke execute on function public.connector_upsert_product_v2(uuid, uuid, text, jsonb) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.connector_upsert_product_v2(uuid, uuid, text, jsonb) to service_role')
+    // v1 stays untouched for Phase 5 compatibility.
+    expect(sql).not.toContain('create or replace function public.connector_upsert_product(uuid')
+  })
+
+  it('016 surfaces variant SKU conflicts as review instead of silent overwrites', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('CONNECTOR_VARIANT_SKU_CONFLICT')
+    expect(sql).toContain('CONNECTOR_SKU_CONFLICT')
+    expect(sql).toContain('sku_conflict')
+  })
+
+  it('016 exposes deterministic co-occurrence through a member-guarded RPC', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('create or replace function public.get_product_relationships')
+    expect(sql).toContain('security definer')
+    expect(sql).toContain('is_business_member')
+    expect(sql).toContain("o.status in ('confirmed', 'processing', 'ready', 'completed')")
+    expect(sql).toContain('count(distinct oi2.order_id) as cooccurrences')
+    expect(sql).toContain('revoke execute on function public.get_product_relationships(uuid, uuid, integer) from public, anon')
+    expect(sql).toContain('grant execute on function public.get_product_relationships(uuid, uuid, integer) to authenticated')
+  })
+
+  it('016 scopes intelligence tables: members read, managers mutate', () => {
+    const sql = readMigration('016_phase6_intelligence.sql')
+
+    expect(sql).toContain('alter table public.product_variants enable row level security')
+    expect(sql).toContain('alter table public.product_attributes enable row level security')
+    expect(sql).toContain('alter table public.product_media enable row level security')
+
+    expect(sql).toContain('create policy "product_variants viewable to business members"')
+    expect(sql).toContain('create policy "product_variants manageable by owners and admins"')
+    expect(sql).toContain('create policy "product_attributes viewable to business members"')
+    expect(sql).toContain('create policy "product_attributes manageable by owners and admins"')
+    expect(sql).toContain('create policy "product_media viewable to business members"')
+    expect(sql).toContain('create policy "product_media manageable by owners and admins"')
+
+    expect(sql).not.toMatch(/create policy[^;]*on public\.product_(variants|attributes|media)[^;]*to anon/i)
+  })
 })
