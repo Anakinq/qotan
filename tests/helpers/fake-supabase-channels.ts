@@ -328,6 +328,17 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
         return { data: store.secrets.get(secretId) ?? null, error: null }
       }
 
+      if (name === 'get_channel_outbound_secret') {
+        const connectionId = String(args.p_connection_id)
+        const connection = store.channelConnections.find((row) => row.id === connectionId)
+        if (!connection) {
+          return { data: null, error: null }
+        }
+        const secretId = connection.outbound_secret_id as string | null | undefined
+        if (!secretId) return { data: null, error: null }
+        return { data: store.secrets.get(secretId) ?? null, error: null }
+      }
+
       return { data: null, error: { code: 'PGRST202', message: `Unknown rpc "${name}".` } }
     },
   }
@@ -353,6 +364,11 @@ export function seedConnection(
     enabled: input.enabled ?? true,
     config_metadata: input.config_metadata ?? {},
     webhook_secret_id: input.webhook_secret_id ?? null,
+    outbound_secret_id: input.outbound_secret_id ?? null,
+    inbound_enabled: input.inbound_enabled ?? true,
+    outbound_enabled: input.outbound_enabled ?? true,
+    health_status: input.health_status ?? 'unknown',
+    last_health_check_at: input.last_health_check_at ?? null,
     last_error: input.last_error ?? null,
     last_error_at: input.last_error_at ?? null,
     last_webhook_at: input.last_webhook_at ?? null,

@@ -28,7 +28,16 @@ export type ChannelMessageType =
   | 'contacts'
   | 'unsupported'
 
-export type ChannelConnectionStatus = 'connected' | 'disconnected' | 'error'
+/**
+ * Lifecycle status of a channel connection (Phase 4.4F). Transitions are
+ * enforced in lib/channels/lifecycle and never exposed as free-form manager
+ * edits: DISCONNECTED -> CONFIGURING -> CONNECTED -> DISCONNECTING -> DISCONNECTED,
+ * with 'error' the fail-closed outcome of a failed verify/health probe.
+ */
+export type ChannelConnectionStatus = 'connected' | 'disconnected' | 'error' | 'configuring' | 'disconnecting'
+
+/** Health of a (usually connected) connection, a SEPARATE axis from lifecycle. */
+export type ChannelHealthStatus = 'healthy' | 'degraded' | 'error' | 'unknown'
 
 export type ChannelMessageStatus = 'received' | 'processed' | 'failed' | 'deduplicated' | 'rejected' | 'unsupported'
 
@@ -147,6 +156,12 @@ export interface ChannelConnectionLike {
   webhookSecretId: string | null
   /** Vault secret reference for the OUTBOUND credential (Phase 4.4D). */
   outboundSecretId?: string | null
+  /** Per-direction control (Phase 4.4F). Defaults to true. */
+  inboundEnabled?: boolean
+  outboundEnabled?: boolean
+  /** Health axis (Phase 4.4F); 'unknown' until a health check verifies. */
+  healthStatus?: ChannelHealthStatus
+  lastHealthCheckAt?: string | null
   /** Last provider-visible failure text, when any (safe, never a secret). */
   lastError?: string | null
   lastErrorAt?: string | null

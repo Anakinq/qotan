@@ -14,9 +14,10 @@
 import { logger } from '@/lib/logger'
 
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from './audit'
-import { getChannelConnection, setConnectionStatus } from './connection'
+import { getChannelConnection, setConnectionHealth, setConnectionStatus } from './connection'
 import { ChannelConnectionError } from './errors'
 import { ChannelProvisioningError } from './errors'
+import { assertLifecycleTransition } from './lifecycle'
 import {
   bindChannelOutboundSecret,
   bindChannelSecret,
@@ -138,6 +139,14 @@ export async function verifyConnection(
     )
   }
 
+  // Enter the visible lifecycle state before the probe runs. A connection that
+  // is already live stays 'connected' (verify is a re-proof, not a reconnect).
+  const enteringVerify = connection.status !== 'connected'
+  if (enteringVerify) {
+    assertLifecycleTransition(connection.status, 'configuring')
+    await setConnectionStatus(client, admin, businessId, connectionId, { status: 'configuring' }, actor)
+  }
+
   let verification: ConnectionVerification
   try {
     verification = await verifyConnectionCredentials(connection.channel, credential, externalAccountId)
@@ -145,6 +154,7 @@ export async function verifyConnection(
     const reason = safeErrorText(error)
     try {
       await setConnectionStatus(client, admin, businessId, connectionId, { status: 'error', lastError: reason }, actor)
+      await setConnectionHealth(client, businessId, connectionId, 'error')
       await logChannelEvent(admin, {
         businessId,
         channel: connection.channel,
@@ -176,6 +186,7 @@ export async function verifyConnection(
   }
 
   const updated = await setConnectionStatus(client, admin, businessId, connectionId, { status: 'connected' }, actor)
+  await setConnectionHealth(client, businessId, connectionId, 'healthy')
 
   await logChannelEvent(admin, {
     businessId,

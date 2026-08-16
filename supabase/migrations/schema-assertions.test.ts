@@ -524,4 +524,40 @@ describe('migration schema assertions', () => {
     expect(sql).not.toContain('integration_')
     expect(sql).not.toMatch(/(^|\n)create table if not exists public\.ai_conversations/)
   })
+
+  it('013 widens the lifecycle status to the full 4.4F cycle', () => {
+    const sql = readMigration('013_channels_management.sql')
+
+    expect(sql).toContain('add constraint channel_connections_status_check')
+    expect(sql).toContain("check (status in ('connected', 'disconnected', 'error', 'configuring', 'disconnecting'))")
+    expect(sql).toMatch(/pg_constraint/)
+    expect(sql).toMatch(/attname = 'status'/)
+  })
+
+  it('013 adds the health axis with an explicit unknown default', () => {
+    const sql = readMigration('013_channels_management.sql')
+
+    expect(sql).toContain('add column if not exists health_status text not null default \'unknown\'')
+    expect(sql).toContain("check (health_status in ('healthy', 'degraded', 'error', 'unknown'))")
+    expect(sql).toContain('add column if not exists last_health_check_at timestamptz')
+    expect(sql).toContain('channel_connections_health_idx')
+    expect(sql).toContain('on public.channel_connections (business_id, health_status)')
+  })
+
+  it('013 adds per-direction settings defaulting to enabled', () => {
+    const sql = readMigration('013_channels_management.sql')
+
+    expect(sql).toContain('add column if not exists inbound_enabled boolean not null default true')
+    expect(sql).toContain('add column if not exists outbound_enabled boolean not null default true')
+  })
+
+  it('013 introduces no new tables and no RLS or secret changes', () => {
+    const sql = readMigration('013_channels_management.sql')
+
+    expect(sql).not.toMatch(/(^|\n)create table/i)
+    expect(sql).not.toMatch(/create policy/i)
+    expect(sql).not.toContain('enable row level security')
+    expect(sql).not.toContain('vault')
+    expect(sql).not.toContain('integration_')
+  })
 })

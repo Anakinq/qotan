@@ -395,15 +395,18 @@ export const channelConnectionUpdateSchema = z
   .object({
     displayName: z.string().trim().max(200).nullable().optional(),
     externalAccountId: z.string().trim().max(300).nullable().optional(),
-    status: z.enum(['connected', 'disconnected', 'error']).nullable().optional(),
     enabled: z.boolean().nullable().optional(),
+    /** Per-direction control (Phase 4.4F). Lifecycle status is NOT settable. */
+    inboundEnabled: z.boolean().nullable().optional(),
+    outboundEnabled: z.boolean().nullable().optional(),
   })
   .refine(
     (value) =>
       value.displayName !== undefined ||
       value.externalAccountId !== undefined ||
-      value.status !== undefined ||
-      value.enabled !== undefined,
+      value.enabled !== undefined ||
+      value.inboundEnabled !== undefined ||
+      value.outboundEnabled !== undefined,
     { message: 'At least one field is required' },
   )
 

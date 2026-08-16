@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
+  Activity,
   CheckCircle2,
   CircleAlert,
   KeyRound,
@@ -20,8 +21,12 @@ interface ChannelRow {
   channel: ChannelType
   displayName: string
   externalAccountId: string | null
-  status: 'connected' | 'disconnected' | 'error'
+  status: 'connected' | 'disconnected' | 'error' | 'configuring' | 'disconnecting'
   enabled: boolean
+  inboundEnabled: boolean
+  outboundEnabled: boolean
+  healthStatus: 'healthy' | 'degraded' | 'error' | 'unknown'
+  lastHealthCheckAt: string | null
   webhookSecretId: string | null
   outboundSecretId: string | null
   lastError: string | null
@@ -194,13 +199,46 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
     })
   }
 
-  async function disconnectChannel(channelId: string) {
-    await runAction(`disconnect:${channelId}`, async () => {
-      const response = await fetch(`/api/business/channels/${channelId}?businessId=${encodeURIComponent(businessId)}`, {
+  async function toggleDirection(channel: ChannelRow, direction: 'inbound' | 'outbound') {
+    const next = direction === 'inbound' ? !channel.inboundEnabled : !channel.outboundEnabled
+    await runAction(`direction:${direction}:${channel.id}`, async () => {
+      const response = await fetch(`/api/business/channels/${channel.id}?businessId=${encodeURIComponent(businessId)}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: 'disconnected' }),
+        body: JSON.stringify(
+          direction === 'inbound' ? { inboundEnabled: next } : { outboundEnabled: next },
+        ),
       })
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to update channel settings')
+        return false
+      }
+      return true
+    })
+  }
+
+  async function runHealthCheck(channelId: string) {
+    await runAction(`health:${channelId}`, async () => {
+      const response = await fetch(
+        `/api/business/channels/${channelId}/health-check?businessId=${encodeURIComponent(businessId)}`,
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) },
+      )
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to run health check')
+        return false
+      }
+      return true
+    })
+  }
+
+  async function disconnectChannel(channelId: string) {
+    await runAction(`disconnect:${channelId}`, async () => {
+      const response = await fetch(
+        `/api/business/channels/${channelId}/disconnect?businessId=${encodeURIComponent(businessId)}`,
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) },
+      )
       const data = await response.json()
       if (!response.ok) {
         setActionError(data.error ?? 'Unable to disconnect channel')
@@ -222,7 +260,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
           </div>
           <p className="mt-1 max-w-xl text-xs leading-5 text-[#898a96]">
             Connect the channels Qotan can talk to customers through. Secrets are stored encrypted in Supabase Vault and
-            never returned to the browser. Connect → verify → register the webhook to go live.
+            never returned to the browser. Connect → verify → run a health check → register the webhook to go live.
           </p>
         </div>
         <div className="hidden items-center gap-1.5 rounded-full bg-[#effaf6] px-2.5 py-1 text-[10px] font-semibold text-[#4b9b81] sm:flex">
@@ -257,6 +295,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <StatusBadge status={channel.status} />
+                  <HealthBadge status={channel.healthStatus} />
                   {canManage && (
                     <button
                       onClick={() => {
@@ -305,6 +344,60 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                     {channel.connectedAt && <span>Connected {formatWhen(channel.connectedAt)}</span>}
                     {channel.lastWebhookAt && <span>Last webhook {formatWhen(channel.lastWebhookAt)}</span>}
                     {channel.lastOutboundAt && <span>Last outbound {formatWhen(channel.lastOutboundAt)}</span>}
+                    {channel.lastHealthCheckAt && <span>Last health check {formatWhen(channel.lastHealthCheckAt)}</span>}
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold">
+                      <Activity className="size-3.5 text-[#5956d6]" />
+                      Delivery
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[10px] text-[#898a96]">
+                      <label className="flex items-center gap-2">
+                        Inbound
+                        <button
+                          onClick={() => toggleDirection(channel, 'inbound')}
+                          disabled={isBusy(`direction:inbound:${channel.id}`)}
+                          className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            channel.inboundEnabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                          }`}
+                          aria-pressed={channel.inboundEnabled}
+                          aria-label={`${channel.inboundEnabled ? 'Disable' : 'Enable'} inbound delivery for ${channel.channel}`}
+                        >
+                          <span
+                            className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                              channel.inboundEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </label>
+                      <label className="flex items-center gap-2">
+                        Outbound
+                        <button
+                          onClick={() => toggleDirection(channel, 'outbound')}
+                          disabled={isBusy(`direction:outbound:${channel.id}`)}
+                          className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            channel.outboundEnabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                          }`}
+                          aria-pressed={channel.outboundEnabled}
+                          aria-label={`${channel.outboundEnabled ? 'Disable' : 'Enable'} outbound delivery for ${channel.channel}`}
+                        >
+                          <span
+                            className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                              channel.outboundEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </label>
+                      <button
+                        onClick={() => runHealthCheck(channel.id)}
+                        disabled={isBusy(`health:${channel.id}`)}
+                        className="flex items-center gap-1.5 rounded-md border border-[#e6e6ec] px-3 py-2 text-xs font-semibold text-[#5956d6] hover:border-[#5956d6] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Activity className="size-3.5" />
+                        {isBusy(`health:${channel.id}`) ? 'Checking…' : 'Run health check'}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-col gap-2">
@@ -457,5 +550,50 @@ function StatusBadge({ status }: { status: ChannelRow['status'] }) {
     )
   }
 
+  if (status === 'configuring' || status === 'disconnecting') {
+    return (
+      <span className="flex items-center gap-1.5 rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">
+        <RefreshCw className={`size-3 ${status === 'configuring' ? 'animate-spin' : ''}`} />
+        {status === 'configuring' ? 'Configuring' : 'Disconnecting'}
+      </span>
+    )
+  }
+
   return <span className="rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">Not connected</span>
+}
+
+function HealthBadge({ status }: { status: ChannelRow['healthStatus'] }) {
+  if (status === 'healthy') {
+    return (
+      <span className="flex items-center gap-1.5 rounded-md bg-[#effaf6] px-2 py-1 text-[10px] font-semibold text-[#4b9b81]">
+        <CheckCircle2 className="size-3" />
+        Healthy
+      </span>
+    )
+  }
+
+  if (status === 'degraded') {
+    return (
+      <span className="flex items-center gap-1.5 rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">
+        <Activity className="size-3" />
+        Degraded
+      </span>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <span className="flex items-center gap-1.5 rounded-md bg-[#fff3f0] px-2 py-1 text-[10px] font-semibold text-[#b4553f]">
+        <CircleAlert className="size-3" />
+        Unhealthy
+      </span>
+    )
+  }
+
+  return (
+    <span className="flex items-center gap-1.5 rounded-md bg-[#f2f2f6] px-2 py-1 text-[10px] font-semibold text-[#898a96]">
+      <Activity className="size-3" />
+      Not verified
+    </span>
+  )
 }

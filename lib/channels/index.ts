@@ -8,6 +8,8 @@ export {
 } from './audit'
 export type { ChannelAuditEvent, ChannelAuditInput } from './audit'
 export {
+  CHANNEL_HEALTH_STALE_MS,
+  CHANNEL_HEALTH_STATUSES,
   CHANNEL_MESSAGE_DIRECTIONS,
   CHANNEL_MESSAGE_STATUSES,
   CHANNEL_STATUSES,
@@ -32,6 +34,7 @@ export {
   getChannelConnectionByChannel,
   listChannelConnections,
   mapChannelConnectionRow,
+  setConnectionHealth,
   updateChannelConnection,
 } from './connection'
 export type { CreateConnectionInput, UpdateConnectionInput } from './connection'
@@ -44,6 +47,9 @@ export {
   ChannelSecretError,
   ChannelVerificationError,
 } from './errors'
+export { assertLifecycleTransition, CHANNEL_LIFECYCLE_TRANSITIONS, disconnectChannelConnection } from './lifecycle'
+export { hasVerificationProbe, runConnectionHealthCheck } from './health'
+export type { HealthCheckResult } from './health'
 export {
   linkChannelIdentityToCustomer,
   matchExistingCustomer,
@@ -105,6 +111,7 @@ export type {
   ChannelAdapter,
   ChannelConnectionLike,
   ChannelConnectionStatus,
+  ChannelHealthStatus,
   ChannelIdentityResult,
   ChannelMessageDirection,
   ChannelMessageStatus,

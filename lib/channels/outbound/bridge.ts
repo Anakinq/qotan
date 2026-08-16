@@ -176,7 +176,7 @@ async function processClaimedOutbound(
   //    channel. A disabled connection never sends, never gets re-enabled here.
   const connection = await admin
     .from('channel_connections')
-    .select('id, channel, enabled, status, external_account_id')
+    .select('id, channel, enabled, status, outbound_enabled, external_account_id')
     .eq('business_id', businessId)
     .eq('id', connectionId)
     .maybeSingle()
@@ -196,12 +196,20 @@ async function processClaimedOutbound(
     channel: ChannelType
     enabled: boolean
     status: string
+    outbound_enabled: boolean
     external_account_id: string | null
   }
   if (!connectionRow.enabled || connectionRow.channel !== channel) {
     return failClaimed(admin, businessId, row, channel, attempt, {
       code: 'CHANNEL_DISABLED',
       message: 'Channel connection is disabled.',
+      retryable: false,
+    }, 'skipped')
+  }
+  if (connectionRow.outbound_enabled === false) {
+    return failClaimed(admin, businessId, row, channel, attempt, {
+      code: 'CHANNEL_OUTBOUND_DISABLED',
+      message: 'Outbound delivery is disabled for this channel.',
       retryable: false,
     }, 'skipped')
   }

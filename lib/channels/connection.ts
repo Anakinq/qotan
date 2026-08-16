@@ -12,9 +12,9 @@ import { logger } from '@/lib/logger'
 
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from './audit'
 import type { ChannelAuditEvent } from './audit'
-import { CHANNEL_STATUSES, CHANNEL_TYPES, MAX_DISPLAY_NAME_LENGTH, MAX_EXTERNAL_ACCOUNT_ID_LENGTH } from './constants'
+import { CHANNEL_TYPES, MAX_DISPLAY_NAME_LENGTH, MAX_EXTERNAL_ACCOUNT_ID_LENGTH } from './constants'
 import { ChannelConnectionError, ChannelDisabledError, ChannelInputError } from './errors'
-import type { ChannelConnectionLike, ChannelConnectionStatus, ChannelDb, ChannelType } from './types'
+import type { ChannelConnectionLike, ChannelConnectionStatus, ChannelDb, ChannelHealthStatus, ChannelType } from './types'
 
 export interface CreateConnectionInput {
   channel: ChannelType
@@ -25,8 +25,10 @@ export interface CreateConnectionInput {
 export interface UpdateConnectionInput {
   displayName?: string | null
   externalAccountId?: string | null
-  status?: ChannelConnectionStatus | null
   enabled?: boolean | null
+  /** Per-direction control (Phase 4.4F). */
+  inboundEnabled?: boolean | null
+  outboundEnabled?: boolean | null
 }
 
 type ConnectionRow = Record<string, unknown>
@@ -43,6 +45,10 @@ export function mapChannelConnectionRow(row: ConnectionRow): ChannelConnectionLi
     configMetadata: (row.config_metadata as Record<string, unknown> | null) ?? {},
     webhookSecretId: (row.webhook_secret_id as string | null) ?? null,
     outboundSecretId: (row.outbound_secret_id as string | null) ?? null,
+    inboundEnabled: (row.inbound_enabled as boolean | null) ?? true,
+    outboundEnabled: (row.outbound_enabled as boolean | null) ?? true,
+    healthStatus: (row.health_status as ChannelConnectionLike['healthStatus']) ?? 'unknown',
+    lastHealthCheckAt: (row.last_health_check_at as string | null) ?? null,
     lastError: (row.last_error as string | null) ?? null,
     lastErrorAt: (row.last_error_at as string | null) ?? null,
     lastWebhookAt: (row.last_webhook_at as string | null) ?? null,
@@ -114,9 +120,10 @@ export async function getChannelConnectionByChannel(
 }
 
 /**
- * Ingestion guard: the connection must exist, belong to the business, and be
- * enabled. A missing or disabled connection fails CLOSED with a 403 so the
- * caller can respond without leaking anything.
+ * Ingestion guard: the connection must exist, belong to the business, be
+ * enabled, and have INBOUND enabled (Phase 4.4F per-direction control). A
+ * missing or disabled connection fails CLOSED with a 403 so the caller can
+ * respond without leaking anything.
  */
 export async function assertChannelConnectionEnabled(
   client: ChannelDb,
@@ -133,6 +140,11 @@ export async function assertChannelConnectionEnabled(
   if (!connection.enabled) {
     logger.warn('Inbound message rejected: channel disabled', { businessId, channel })
     throw new ChannelDisabledError(`Channel "${channel}" is disabled for this business.`)
+  }
+
+  if (connection.inboundEnabled === false) {
+    logger.warn('Inbound message rejected: inbound disabled', { businessId, channel })
+    throw new ChannelDisabledError(`Inbound delivery is disabled for the "${channel}" channel.`)
   }
 
   return connection
@@ -227,18 +239,16 @@ export async function updateChannelConnection(
     patch.external_account_id = externalAccountId
   }
 
-  if (input.status !== undefined && input.status !== null) {
-    if (!(CHANNEL_STATUSES as readonly string[]).includes(input.status)) {
-      throw new ChannelInputError(`Invalid connection status "${input.status}".`)
-    }
-    patch.status = input.status
-    if (input.status === 'connected') {
-      patch.connected_at = new Date().toISOString()
-    }
-  }
-
   if (input.enabled !== undefined && input.enabled !== null) {
     patch.enabled = input.enabled
+  }
+
+  if (input.inboundEnabled !== undefined && input.inboundEnabled !== null) {
+    patch.inbound_enabled = input.inboundEnabled
+  }
+
+  if (input.outboundEnabled !== undefined && input.outboundEnabled !== null) {
+    patch.outbound_enabled = input.outboundEnabled
   }
 
   if (Object.keys(patch).length === 0) {
@@ -264,11 +274,6 @@ export async function updateChannelConnection(
   if (updated.enabled !== existing.enabled) {
     auditEvents.push(updated.enabled ? CHANNEL_AUDIT_EVENTS.connectionEnabled : CHANNEL_AUDIT_EVENTS.connectionDisabled)
   }
-  if (updated.status !== existing.status) {
-    auditEvents.push(
-      updated.status === 'connected' ? CHANNEL_AUDIT_EVENTS.connectionConnected : CHANNEL_AUDIT_EVENTS.connectionDisconnected,
-    )
-  }
 
   for (const action of auditEvents) {
     await logChannelEvent(admin, {
@@ -288,6 +293,28 @@ export interface SetConnectionStatusInput {
   /** Safe display text for the 'error' state — never a secret. */
   lastError?: string | null
   lastErrorAt?: string | null
+}
+
+/**
+ * Record a connection's health outcome (Phase 4.4F). Stamps
+ * last_health_check_at. Auditing is the caller's responsibility.
+ */
+export async function setConnectionHealth(
+  client: ChannelDb,
+  businessId: string,
+  connectionId: string,
+  healthStatus: ChannelHealthStatus,
+): Promise<void> {
+  const { error } = await client
+    .from('channel_connections')
+    .update({ health_status: healthStatus, last_health_check_at: new Date().toISOString() })
+    .eq('business_id', businessId)
+    .eq('id', connectionId)
+
+  if (error) {
+    logger.error('Channel connection health update failed', { businessId, connectionId, error: error.message })
+    throw error
+  }
 }
 
 /**
@@ -322,6 +349,7 @@ export async function setConnectionStatus(
   } else {
     patch.last_error = null
     patch.last_error_at = null
+    patch.connected_at = null
   }
 
   const { data, error } = await client
@@ -347,6 +375,10 @@ export async function setConnectionStatus(
     auditEvents.push(CHANNEL_AUDIT_EVENTS.connectionConnected)
   } else if (updated.status === 'disconnected') {
     auditEvents.push(CHANNEL_AUDIT_EVENTS.connectionDisconnected)
+  } else if (updated.status === 'configuring') {
+    auditEvents.push(CHANNEL_AUDIT_EVENTS.connectionConfiguring)
+  } else if (updated.status === 'disconnecting') {
+    auditEvents.push(CHANNEL_AUDIT_EVENTS.connectionDisconnecting)
   }
 
   for (const action of auditEvents) {

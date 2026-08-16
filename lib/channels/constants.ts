@@ -4,6 +4,7 @@
 
 import type {
   ChannelConnectionStatus,
+  ChannelHealthStatus,
   ChannelMessageDirection,
   ChannelMessageStatus,
   ChannelMessageType,
@@ -35,7 +36,22 @@ export const MESSAGE_TYPES: readonly ChannelMessageType[] = [
 
 export const TEXT_MESSAGE_TYPES: readonly ChannelMessageType[] = ['text']
 
-export const CHANNEL_STATUSES: readonly ChannelConnectionStatus[] = ['connected', 'disconnected', 'error']
+export const CHANNEL_STATUSES: readonly ChannelConnectionStatus[] = [
+  'connected',
+  'disconnected',
+  'error',
+  'configuring',
+  'disconnecting',
+]
+
+export const CHANNEL_HEALTH_STATUSES: readonly ChannelHealthStatus[] = ['healthy', 'degraded', 'error', 'unknown']
+
+/**
+ * A connected connection with no inbound or outbound traffic inside this window
+ * is reported 'degraded' by a health check — it is wired and verified, but not
+ * yet proven in production traffic.
+ */
+export const CHANNEL_HEALTH_STALE_MS = 24 * 60 * 60 * 1000
 
 export const CHANNEL_MESSAGE_STATUSES: readonly ChannelMessageStatus[] = [
   'received',
