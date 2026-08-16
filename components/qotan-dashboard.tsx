@@ -14,6 +14,7 @@ import {
   Settings,
   ShoppingBag,
   Users,
+  Waypoints,
 } from 'lucide-react'
 
 import { IntegrationsPanel } from '@/components/integrations-panel'
@@ -22,6 +23,7 @@ import { InboxPanel } from '@/components/inbox-panel'
 import { ProductsPanel } from '@/components/products-panel'
 import { OrdersPanel } from '@/components/orders-panel'
 import { CustomersPanel } from '@/components/customers-panel'
+import { ConnectorsPanel } from '@/components/connectors-panel'
 import { signOut } from '@/lib/auth/client'
 import type { BusinessRole, UserBusiness } from '@/lib/types/database'
 
@@ -40,7 +42,7 @@ interface Member {
   joinedAt: string
 }
 
-type Section = 'Overview' | 'Products' | 'Knowledge' | 'Orders' | 'Customers' | 'Conversations' | 'Settings' | 'Integrations'
+type Section = 'Overview' | 'Products' | 'Knowledge' | 'Orders' | 'Customers' | 'Conversations' | 'Settings' | 'Integrations' | 'Connectors'
 
 const UPCOMING: { label: Section; title: string; description: string }[] = []
 
@@ -155,6 +157,15 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
               <PlugZap className="size-[17px]" />
               Integrations
             </button>
+            <button
+              onClick={() => setActive('Connectors')}
+              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium ${
+                active === 'Connectors' ? 'bg-[#eeefff] text-[#4f4bc9]' : 'text-[#747681]'
+              }`}
+            >
+              <Waypoints className="size-[17px]" />
+              Connectors
+            </button>
             <button className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-[#747681]">
               <CircleHelp className="size-[17px]" />
               Help center
@@ -237,6 +248,19 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
                 </p>
               </div>
               <IntegrationsPanel businessId={activeBusiness.id} role={activeBusiness.role} />
+            </>
+          )}
+
+          {active === 'Connectors' && activeBusiness && (
+            <>
+              <div className="mb-7">
+                <h2 className="text-[25px] font-semibold tracking-[-.04em]">Connectors</h2>
+                <p className="mt-1 text-[13px] text-[#898a96]">
+                  Import external business data into Qotan through the connector framework. Syncs are validated and
+                  previewed before anything is written.
+                </p>
+              </div>
+              <ConnectorsPanel businessId={activeBusiness.id} role={activeBusiness.role} />
             </>
           )}
         </div>

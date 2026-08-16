@@ -457,3 +457,63 @@ export const channelOperatorSendSchema = z.object({
   text: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message is too long'),
   clientMessageId: uuidString,
 })
+
+// ---------------------------------------------------------------------------
+// Phase 5 — Qotan Connect connector framework
+// ---------------------------------------------------------------------------
+
+export const connectorTypeSchema = z.enum(['csv', 'excel', 'website', 'shopify', 'woocommerce'])
+
+export const connectorConnectionCreateSchema = z.object({
+  connectorType: connectorTypeSchema,
+  displayName: z.string().trim().max(200).nullable().optional(),
+})
+
+/** Managers may rename or toggle a connection. Lifecycle status is server-driven. */
+export const connectorConnectionUpdateSchema = z
+  .object({
+    displayName: z.string().trim().max(200).nullable().optional(),
+    enabled: z.boolean().nullable().optional(),
+  })
+  .refine((value) => value.displayName !== undefined || value.enabled !== undefined, {
+    message: 'At least one field is required',
+  })
+
+/** Connector credential envelope. Material is never echoed back or logged. */
+export const connectorSecretWriteSchema = z
+  .object({
+    apiKey: z.string().trim().min(1, 'Credential cannot be empty').max(2048).nullable().optional(),
+    accessToken: z.string().trim().min(1, 'Credential cannot be empty').max(4096).nullable().optional(),
+    refreshToken: z.string().trim().min(1, 'Credential cannot be empty').max(4096).nullable().optional(),
+    webhookSecret: z.string().trim().min(1, 'Credential cannot be empty').max(2048).nullable().optional(),
+    username: z.string().trim().min(1, 'Credential cannot be empty').max(200).nullable().optional(),
+    password: z.string().trim().min(1, 'Credential cannot be empty').max(2048).nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      value.apiKey !== undefined ||
+      value.accessToken !== undefined ||
+      value.refreshToken !== undefined ||
+      value.webhookSecret !== undefined ||
+      value.username !== undefined ||
+      value.password !== undefined,
+    { message: 'At least one credential is required' },
+  )
+
+/** In-band source payload for the reference connector (256 KB cap). */
+export const connectorSourceSchema = z.object({
+  text: z.string().min(1, 'Source payload is required').max(256 * 1024, 'Source payload is too large'),
+  format: z.enum(['csv', 'json']),
+})
+
+export const connectorSyncSchema = z.object({
+  source: connectorSourceSchema,
+  direction: z.enum(['source_to_qotan']).default('source_to_qotan'),
+  preview: z.boolean().default(false),
+})
+
+export const connectorJobListQuerySchema = z.object({
+  connectionId: uuidString.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+})

@@ -597,4 +597,149 @@ describe('migration schema assertions', () => {
     expect(sql).not.toContain('vault')
     expect(sql).not.toContain('integration_')
   })
+
+  it('015 creates every Phase 5 connector table', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('create table if not exists public.connector_definitions')
+    expect(sql).toContain('create table if not exists public.connector_connections')
+    expect(sql).toContain('create table if not exists public.connector_sync_jobs')
+    expect(sql).toContain('create table if not exists public.connector_sync_records')
+  })
+
+  it('015 allows many connections per type and scopes them to businesses', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('connector_connections_business_fkey')
+    expect(sql).toContain('references public.businesses(id) on delete cascade')
+    expect(sql).toContain('connector_connections_type_fkey')
+    expect(sql).toContain('references public.connector_definitions(provider_type) on delete restrict')
+    expect(sql).not.toMatch(/unique \(business_id, connector_type\)/)
+  })
+
+  it('015 models the full connector lifecycle including disabled', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain("check (status in ('configuring', 'connected', 'disconnected', 'error', 'disabled'))")
+    expect(sql).toContain('enabled boolean not null default true')
+  })
+
+  it('015 models the job lifecycle and execution metadata', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain("check (status in ('pending', 'running', 'completed', 'failed', 'cancelled'))")
+    expect(sql).toContain("check (direction in ('source_to_qotan', 'qotan_to_source', 'bidirectional'))")
+    expect(sql).toContain('records_discovered integer not null default 0')
+    expect(sql).toContain('records_accepted integer not null default 0')
+    expect(sql).toContain('records_rejected integer not null default 0')
+    expect(sql).toContain('records_review integer not null default 0')
+    expect(sql).toContain('claimed_at timestamptz')
+    expect(sql).toContain('attempt_count integer not null default 0')
+  })
+
+  it('015 records per-entity outcomes with validation errors and conflicts', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain("check (entity_type in ('product', 'customer', 'order', 'inventory'))")
+    expect(sql).toContain("check (status in ('accepted', 'rejected', 'review', 'skipped'))")
+    expect(sql).toContain("check (action in ('create', 'update', 'skip', 'reject', 'review'))")
+    expect(sql).toContain("validation_errors jsonb not null default '[]'")
+    expect(sql).toContain("conflicts jsonb not null default '[]'")
+    expect(sql).toContain('canonical_target_id uuid')
+  })
+
+  it('015 keeps external_ref server-side and stays append-only across repeat imports', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('external_ref text')
+    expect(sql).toContain('connector_sync_records_target_idx')
+    expect(sql).toContain('on public.connector_sync_records (business_id, connection_id, entity_type, external_ref, created_at desc)')
+    expect(sql).not.toContain('connector_sync_records_target_uidx')
+    expect(sql).toContain('Provider-private identifier. Server-side ONLY')
+  })
+
+  it('015 exposes connector credentials only through get_connector_secret (service role)', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('create or replace function public.get_connector_secret(p_connection_id uuid)')
+    expect(sql).toContain('revoke execute on function public.get_connector_secret(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.get_connector_secret(uuid) to service_role')
+    expect(sql).toContain('connector_connections_auth_secret_fkey')
+    expect(sql).toContain('references vault.secrets(id) on delete set null')
+  })
+
+  it('015 guards canonical writes with a service-role connection-ownership helper', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('create or replace function public.connector_connection_available(p_connection_id uuid, p_business_id uuid)')
+    expect(sql).toContain('cc.enabled = true')
+    expect(sql).toContain("cc.status = 'connected'")
+    expect(sql).toContain('revoke execute on function public.connector_connection_available(uuid, uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.connector_connection_available(uuid, uuid) to service_role')
+  })
+
+  it('015 defines all four canonical upsert RPCs as service-role only', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    for (const fn of ['connector_upsert_product', 'connector_upsert_customer', 'connector_upsert_inventory', 'connector_import_order']) {
+      expect(sql).toContain(`create or replace function public.${fn}`)
+      expect(sql).toContain('language plpgsql')
+      expect(sql).toMatch(new RegExp(`revoke execute on function public\\.${fn}\\w*\\([^)]*\\) from public, anon, authenticated`))
+      expect(sql).toMatch(new RegExp(`grant execute on function public\\.${fn}\\w*\\([^)]*\\) to service_role`))
+    }
+    // Every canonical RPC (plus the shared guard) is SECURITY DEFINER.
+    const definerCount = sql.split('security definer').length - 1
+    expect(definerCount).toBeGreaterThanOrEqual(5)
+  })
+
+  it('015 keeps Phase 2 invariants authoritative in the canonical RPCs', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('v_price < 0')
+    expect(sql).toContain('price >= 0')
+    expect(sql).toContain('on conflict (business_id, sku) where (sku is not null and sku <> \'\')')
+    expect(sql).toContain('v_subtotal := v_subtotal + (v_product_price * v_quantity)')
+    expect(sql).toContain("v_product_status <> 'active' or v_product_availability <> 'available'")
+    expect(sql).toContain('on conflict (product_id) do update')
+    expect(sql).toContain('insert into public.inventory (business_id, product_id, quantity, low_stock_threshold)')
+  })
+
+  it('015 treats connector payloads as untrusted input', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain("jsonb_typeof(p_payload) <> 'object'")
+    expect(sql).toContain('invalid_price')
+    expect(sql).toContain('invalid_quantity')
+    expect(sql).toContain('invalid_email')
+    expect(sql).toContain('invalid_payload')
+  })
+
+  it('015 scopes connector resources: members read, managers manage, records service-role written', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain('alter table public.connector_connections enable row level security')
+    expect(sql).toContain('alter table public.connector_sync_jobs enable row level security')
+    expect(sql).toContain('alter table public.connector_sync_records enable row level security')
+
+    expect(sql).toContain('create policy "connector_connections viewable to business members"')
+    expect(sql).toContain('create policy "connector_connections manageable by owners and admins"')
+    expect(sql).toContain('create policy "connector_sync_jobs viewable to business members"')
+    expect(sql).toContain('create policy "connector_sync_jobs manageable by owners and admins"')
+    expect(sql).toContain('create policy "connector_sync_records viewable to business members"')
+
+    expect(sql).not.toMatch(/create policy "connector_sync_records (can be|for all)/)
+    expect(sql).not.toMatch(/create policy[^;]*on public\.connector_[a-z]+[^;]*to anon/i)
+  })
+
+  it('015 seeds a reference CSV connector as the only active definition', () => {
+    const sql = readMigration('015_connectors.sql')
+
+    expect(sql).toContain("('csv', 'CSV / JSON import (reference connector)'")
+    expect(sql).toContain('is_active')
+    // Future providers are catalogued as planned, never implied as supported.
+    expect(sql).toContain("('shopify', 'Shopify'")
+    expect(sql).toContain("('woocommerce', 'WooCommerce'")
+    expect(sql).toContain("('website', 'Website'")
+    expect(sql).toContain("('excel', 'Excel spreadsheet'")
+  })
 })
