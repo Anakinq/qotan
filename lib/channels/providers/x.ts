@@ -21,6 +21,7 @@
 
 import type { ChannelAdapter, InboundMessage, OutboundMessage, SendResult, WebhookPayload } from '@/lib/channels/types'
 import { ChannelInputError, ChannelVerificationError } from '@/lib/channels/errors'
+import { ChannelOutboundError } from '@/lib/channels/outbound/errors'
 import type { ChannelType } from '@/lib/channels/types'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -112,6 +113,8 @@ export class XAdapter implements ChannelAdapter {
   }
 
   async sendMessage(_message: OutboundMessage, _secret: string | null): Promise<SendResult> {
-    throw new Error('X outbound delivery is not part of Phase 4.4B.')
+    throw new ChannelOutboundError('X outbound delivery is not implemented in Phase 4.4D.', {
+      code: 'OUTBOUND_UNSUPPORTED',
+    })
   }
 }

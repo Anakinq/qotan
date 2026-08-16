@@ -120,9 +120,11 @@ export interface WebhookPayload {
 
 /**
  * The generic channel adapter contract. 4.4A defines the interface only —
- * concrete providers are registered in 4.4B. `secret` is the connection's
- * decrypted Vault webhook secret (null when none is configured); the adapter
- * never has access to anything else.
+ * concrete providers are registered in 4.4B. For inbound paths `secret` is the
+ * connection's decrypted Vault webhook secret (null when none is configured);
+ * the 4.4D outbound bridge passes the connection's decrypted Vault OUTBOUND
+ * credential instead (bot token for Telegram, page/IG user access token for
+ * Meta channels). The adapter never has access to anything else.
  */
 export interface ChannelAdapter {
   readonly channel: ChannelType

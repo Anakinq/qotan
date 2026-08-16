@@ -53,8 +53,46 @@ export {
 export type { ResolveIdentityOptions } from './identity'
 export { ingestInboundMessage } from './ingest'
 export type { IngestInboundMessageInput } from './ingest'
+export {
+  processChannelOutboundById,
+  processPendingChannelOutbound,
+  scheduleChannelOutboundProcessing,
+} from './outbound/bridge'
+export type {
+  ChannelOutboundProcessError,
+  ChannelOutboundProcessResult,
+  ChannelOutboundProcessStatus,
+} from './outbound/bridge'
+export { ChannelOutboundError } from './outbound/errors'
+export {
+  DEFAULT_CHANNEL_OUTBOUND_BATCH_SIZE,
+  DEFAULT_CHANNEL_OUTBOUND_CLAIM_TTL_MS,
+  DEFAULT_CHANNEL_OUTBOUND_MAX_ATTEMPTS,
+  DEFAULT_CHANNEL_OUTBOUND_RETRY_DELAY_MS,
+  claimChannelOutboundBatch,
+  claimChannelOutboundById,
+  enqueueChannelOutbound,
+  markChannelOutboundFailed,
+  markChannelOutboundSent,
+} from './outbound/queue'
+export type {
+  ChannelOutboundEnqueueInput,
+  ChannelOutboundEnqueueResult,
+  ChannelOutboundMessageRow,
+  ChannelOutboundQueueOptions,
+  ChannelOutboundStatus,
+} from './outbound/queue'
 export { clearChannelRegistry, getChannel, isRegisteredChannel, listRegisteredChannels, registerChannel } from './registry'
-export { bindChannelSecret, channelSecretName, getChannelSecret, writeChannelSecret } from './secrets'
+export {
+  bindChannelOutboundSecret,
+  bindChannelSecret,
+  channelOutboundSecretName,
+  channelSecretName,
+  getChannelOutboundSecret,
+  getChannelSecret,
+  writeChannelOutboundSecret,
+  writeChannelSecret,
+} from './secrets'
 export {
   assertValidInboundMessage,
   assertValidOutboundMessage,

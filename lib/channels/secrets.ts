@@ -68,3 +68,63 @@ export async function getChannelSecret(admin: ChannelDb, connectionId: string): 
 
   return (data as string | null) ?? null
 }
+
+/**
+ * The Vault secret-name prefix for a connection's OUTBOUND credential (Phase
+ * 4.4D). Separate from the inbound webhook secret so the two rotate
+ * independently.
+ */
+export function channelOutboundSecretName(connectionId: string): string {
+  return `channel_connection_outbound:${connectionId}`
+}
+
+/**
+ * Write an outbound credential to Vault and return its secret id, keyed to the
+ * connection so it can be rotated without touching the connection row.
+ */
+export async function writeChannelOutboundSecret(admin: ChannelDb, connectionId: string, secret: string): Promise<string> {
+  const { data, error } = await admin.rpc('create_secret', {
+    secret,
+    name: channelOutboundSecretName(connectionId),
+  })
+
+  if (error) {
+    logger.error('Channel outbound secret write failed', { connectionId, error: error.message })
+    throw new ChannelSecretError('Unable to store channel outbound secret.')
+  }
+
+  return data as string
+}
+
+/** Bind (or clear, with null) a connection's Vault outbound secret reference. */
+export async function bindChannelOutboundSecret(
+  admin: ChannelDb,
+  connectionId: string,
+  secretId: string | null,
+): Promise<void> {
+  const { error } = await admin
+    .from('channel_connections')
+    .update({ outbound_secret_id: secretId })
+    .eq('id', connectionId)
+
+  if (error) {
+    logger.error('Channel outbound secret bind failed', { connectionId, error: error.message })
+    throw new ChannelSecretError('Unable to bind channel outbound secret.')
+  }
+}
+
+/**
+ * Read a connection's decrypted OUTBOUND credential (bot token for Telegram;
+ * page/IG user access token for Meta channels). Returns null when none is
+ * configured. Never log the returned value.
+ */
+export async function getChannelOutboundSecret(admin: ChannelDb, connectionId: string): Promise<string | null> {
+  const { data, error } = await admin.rpc('get_channel_outbound_secret', { p_connection_id: connectionId })
+
+  if (error) {
+    logger.error('Channel outbound secret read failed', { connectionId, error: error.message })
+    throw new ChannelSecretError('Unable to read channel outbound secret.')
+  }
+
+  return (data as string | null) ?? null
+}

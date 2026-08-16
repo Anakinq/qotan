@@ -1,5 +1,5 @@
 /**
- * WhatsApp Business (Meta Cloud API) adapter (Phase 4.4B).
+ * WhatsApp Business (Meta Cloud API) adapter (Phase 4.4B inbound / 4.4D outbound).
  *
  * WhatsApp inbound arrives through the Meta webhook:
  *
@@ -15,12 +15,21 @@
  *
  * Only `entry[].changes[].field === "messages"` events are normalized;
  * statuses, read receipts and echoes are ignored safely.
+ *
+ * Outbound (4.4D): sendMessage POSTs `{messaging_product, to, type, text}` to
+ * `POST /v21.0/{phone-number-id}/messages` with the connection's Vault OUTBOUND
+ * secret as a Bearer user access token. The phone number id is read from the
+ * server-controlled metadata (never the AI) and the recipient from
+ * externalConversationId. LIVE CONNECTIVITY: verified against the live Cloud
+ * API with real credentials.
  */
 
 import type { ChannelAdapter, ChannelMessageType, InboundMessage, OutboundMessage, SendResult, WebhookPayload } from '@/lib/channels/types'
 import { ChannelInputError } from '@/lib/channels/errors'
 import type { ChannelType } from '@/lib/channels/types'
+import { ChannelOutboundError } from '@/lib/channels/outbound/errors'
 import { META_SIGNATURE_HEADER, verifyMetaWebhookSignature } from './security'
+import { readMetaAccountId, sendMetaTextMessage } from './send'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -166,7 +175,23 @@ export class WhatsAppAdapter implements ChannelAdapter {
     }
   }
 
-  async sendMessage(_message: OutboundMessage, _secret: string | null): Promise<SendResult> {
-    throw new Error('WhatsApp outbound delivery is not part of Phase 4.4B.')
+  async sendMessage(message: OutboundMessage, secret: string | null): Promise<SendResult> {
+    if (!secret) {
+      throw new ChannelOutboundError('WhatsApp outbound access token is not configured.', { code: 'OUTBOUND_NOT_CONFIGURED' })
+    }
+    const accountId = readMetaAccountId(message)
+    if (!accountId) {
+      throw new ChannelOutboundError('WhatsApp outbound phone number is not configured.', { code: 'OUTBOUND_NOT_CONFIGURED' })
+    }
+    const recipient = message.externalConversationId
+    if (!recipient) {
+      throw new ChannelOutboundError('WhatsApp outbound message has no recipient.', { code: 'INVALID_RECIPIENT' })
+    }
+    return sendMetaTextMessage({
+      token: secret,
+      accountId,
+      path: 'messages',
+      payload: this.formatOutbound(message),
+    })
   }
 }

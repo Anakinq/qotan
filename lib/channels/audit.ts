@@ -29,6 +29,11 @@ export const CHANNEL_AUDIT_EVENTS = {
   aiCompleted: 'channel.ai_completed',
   aiFailed: 'channel.ai_failed',
   aiSkipped: 'channel.ai_skipped',
+  outboundQueued: 'channel.outbound_queued',
+  outboundDuplicate: 'channel.outbound_duplicate',
+  outboundSent: 'channel.outbound_sent',
+  outboundFailed: 'channel.outbound_failed',
+  outboundSkipped: 'channel.outbound_skipped',
 } as const
 
 export type ChannelAuditEvent = (typeof CHANNEL_AUDIT_EVENTS)[keyof typeof CHANNEL_AUDIT_EVENTS]

@@ -30,6 +30,8 @@ import {
 } from '@/lib/ai/service'
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
 import type { ChannelDb, ChannelType } from '@/lib/channels/types'
+import { enqueueChannelOutbound } from '@/lib/channels/outbound/queue'
+import { scheduleChannelOutboundProcessing } from '@/lib/channels/outbound/bridge'
 import { AppError, NotFoundError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 
@@ -222,6 +224,34 @@ async function processClaimedMessage(
       action: CHANNEL_AUDIT_EVENTS.aiCompleted,
       metadata: { messageId, conversationId, attempt },
     })
+
+    // Phase 4.4D: enqueue the assistant output for outbound delivery. This is a
+    // follow-on to a completed turn, so a failure here is logged and never
+    // rolls back the completion — the enqueue is exactly-once at the DB level
+    // (UNIQUE on business + channel_message_id + ai_message_id).
+    try {
+      const enqueue = await enqueueChannelOutbound(admin, {
+        businessId,
+        channel,
+        channelConnectionId: String(row.channel_connection_id ?? ''),
+        channelIdentityId: String(row.channel_identity_id ?? ''),
+        conversationId,
+        channelMessageId: messageId,
+        aiMessageId: result.assistantMessageId,
+        messageType: 'text',
+        text: result.response.text,
+      })
+      if (enqueue.status === 'queued') {
+        scheduleChannelOutboundProcessing(admin, businessId, channel)
+      }
+    } catch (enqueueError) {
+      logger.error('Channel outbound enqueue failed', {
+        businessId,
+        messageId,
+        channel,
+        error: enqueueError instanceof Error ? enqueueError.message : 'Unknown error',
+      })
+    }
 
     return { messageId, status: 'completed' }
   } catch (error) {

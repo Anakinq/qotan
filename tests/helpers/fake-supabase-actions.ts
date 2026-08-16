@@ -22,6 +22,16 @@ export type RpcHandler = (name: string, args: Record<string, unknown>) => { data
 
 type InsertObserver = (table: string, payload: Record<string, unknown>) => void
 
+/**
+ * Optional insert interceptor for simulating DB-level failures (e.g. unique
+ * constraint violations). Returning non-null short-circuits the insert: the row
+ * is NOT stored and the returned {data, error} is handed back to the caller.
+ */
+export type InsertInterceptor = (
+  table: string,
+  payload: Record<string, unknown>,
+) => { data?: unknown; error?: { code?: string; message: string } } | null
+
 type Filter = { key: string; value: unknown; op: 'eq' | 'in' | 'is' | 'lt' | 'gt' }
 
 function matches(row: FakeRow, filters: Filter[]): boolean {
@@ -40,6 +50,7 @@ export function createFakeSupabase(
   db: FakeDatabase,
   rpcHandler?: RpcHandler,
   onInsert?: InsertObserver,
+  insertInterceptor?: InsertInterceptor,
 ): SupabaseClient {
   let idCounter = 1
 
@@ -130,6 +141,10 @@ export function createFakeSupabase(
     }
 
     private applyInsert(): { data: FakeRow | null; error: { message: string } | null } {
+      const intercepted = insertInterceptor?.(this.table, this.insertPayload)
+      if (intercepted) {
+        return { data: (intercepted.data as FakeRow | null | undefined) ?? null, error: intercepted.error ?? null }
+      }
       const now = new Date().toISOString()
       const row: FakeRow = {
         ...this.insertPayload,

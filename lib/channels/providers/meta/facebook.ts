@@ -1,5 +1,5 @@
 /**
- * Facebook (Meta) adapter — Messenger webhook (Phase 4.4B).
+ * Facebook (Meta) adapter — Messenger webhook (Phase 4.4B inbound / 4.4D outbound).
  *
  * Facebook Messenger delivers through the Meta webhook with the page-level
  * `entry[].messaging[].message` shape (recipient is the page, sender is the
@@ -9,13 +9,22 @@
  * Only `entry[].messaging[]` entries carrying a message are normalized;
  * delivery/read receipts and postback events are ignored safely.
  *
- * LIVE CONNECTIVITY: NOT VERIFIED. Requires a Facebook page + app approval.
+ * Outbound (4.4D): sendMessage POSTs `{recipient, message}` to
+ * `POST /v21.0/{page-id}/messages` with the connection's Vault OUTBOUND secret
+ * as a Bearer user access token.
+ *
+ * CONNECTIVITY STATUS: CONTRACT-TESTED via the Meta Graph API. The shared Meta
+ * send client + mocked-fetch tests pin the URL, headers, payload and error
+ * classification to the documented API; live delivery is NOT claimed until a
+ * Facebook page + app approval is exercised.
  */
 
 import type { ChannelAdapter, InboundMessage, OutboundMessage, SendResult, WebhookPayload } from '@/lib/channels/types'
 import { ChannelInputError } from '@/lib/channels/errors'
 import type { ChannelType } from '@/lib/channels/types'
+import { ChannelOutboundError } from '@/lib/channels/outbound/errors'
 import { META_SIGNATURE_HEADER, verifyMetaWebhookSignature } from './security'
+import { readMetaAccountId, sendMetaTextMessage } from './send'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -121,7 +130,23 @@ export class FacebookAdapter implements ChannelAdapter {
     }
   }
 
-  async sendMessage(_message: OutboundMessage, _secret: string | null): Promise<SendResult> {
-    throw new Error('Facebook outbound delivery is not part of Phase 4.4B.')
+  async sendMessage(message: OutboundMessage, secret: string | null): Promise<SendResult> {
+    if (!secret) {
+      throw new ChannelOutboundError('Facebook outbound access token is not configured.', { code: 'OUTBOUND_NOT_CONFIGURED' })
+    }
+    const accountId = readMetaAccountId(message)
+    if (!accountId) {
+      throw new ChannelOutboundError('Facebook outbound page is not configured.', { code: 'OUTBOUND_NOT_CONFIGURED' })
+    }
+    const recipient = message.externalConversationId
+    if (!recipient) {
+      throw new ChannelOutboundError('Facebook outbound message has no recipient.', { code: 'INVALID_RECIPIENT' })
+    }
+    return sendMetaTextMessage({
+      token: secret,
+      accountId,
+      path: 'messages',
+      payload: this.formatOutbound(message),
+    })
   }
 }
