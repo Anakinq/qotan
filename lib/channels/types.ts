@@ -145,6 +145,14 @@ export interface ChannelConnectionLike {
   enabled: boolean
   configMetadata: Record<string, unknown>
   webhookSecretId: string | null
+  /** Vault secret reference for the OUTBOUND credential (Phase 4.4D). */
+  outboundSecretId?: string | null
+  /** Last provider-visible failure text, when any (safe, never a secret). */
+  lastError?: string | null
+  lastErrorAt?: string | null
+  lastWebhookAt?: string | null
+  lastOutboundAt?: string | null
+  connectedAt?: string | null
 }
 
 /** Outcome of resolving an external sender against Qotan customers. */

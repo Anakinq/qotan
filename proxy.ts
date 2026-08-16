@@ -16,6 +16,14 @@ function isPlaceholderValue(value: string | undefined) {
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname
 
+  // Provider webhooks (/api/webhooks/{channel}) must be reachable WITHOUT a
+  // browser session: Telegram/Meta sign each delivery and the route handler
+  // verifies the signature server-side (fail closed). Everything else under
+  // /api/* stays authenticated.
+  if (pathname === '/api/webhooks' || pathname.startsWith('/api/webhooks/')) {
+    return NextResponse.next()
+  }
+
   // Allow public API routes
   if (API_PUBLIC_ROUTES.some((route) => pathname === route)) {
     return NextResponse.next()

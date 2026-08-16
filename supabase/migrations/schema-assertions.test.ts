@@ -409,4 +409,119 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('revoke execute on function public.get_channel_secret(uuid) from public, anon, authenticated')
     expect(sql).toContain('grant execute on function public.get_channel_secret(uuid) to service_role')
   })
+
+  it('010 adds the inbound AI lifecycle columns to channel_messages', () => {
+    const sql = readMigration('010_channels_ai.sql')
+
+    expect(sql).toContain('add column if not exists ai_status text')
+    expect(sql).toContain("check (ai_status in ('processing', 'completed', 'failed'))")
+    expect(sql).toContain('add column if not exists ai_attempt_count integer not null default 0')
+    expect(sql).toContain('add column if not exists ai_claimed_at timestamptz')
+    expect(sql).toContain("ai_error jsonb check (jsonb_typeof(ai_error) = 'object')")
+    expect(sql).toContain('add column if not exists ai_user_message_id uuid')
+    expect(sql).toContain('add column if not exists ai_assistant_message_id uuid')
+  })
+
+  it('010 links the transcript rows on delete set null', () => {
+    const sql = readMigration('010_channels_ai.sql')
+
+    expect(sql).toContain('channel_messages_ai_user_message_fkey')
+    expect(sql).toContain('channel_messages_ai_assistant_message_fkey')
+    expect(sql).toContain('on delete set null')
+  })
+
+  it('010 adds a pending-work index that leaves the predicate on claim', () => {
+    const sql = readMigration('010_channels_ai.sql')
+
+    expect(sql).toContain('channel_messages_ai_pending_idx')
+    expect(sql).toContain('on public.channel_messages (business_id, ai_status)')
+    expect(sql).toContain('where (ai_status is null)')
+  })
+
+  it('010 adds no RLS changes and no outbound infrastructure', () => {
+    const sql = readMigration('010_channels_ai.sql')
+
+    expect(sql).not.toMatch(/create policy/)
+    expect(sql).not.toMatch(/(^|\n)create table/i)
+    expect(sql).not.toMatch(/(^|\n)alter table public\.channel_outbound_messages/)
+    expect(sql).not.toContain('alter table public.channel_messages enable row level security')
+  })
+
+  it('011 creates the outbound queue table with the claim protocol', () => {
+    const sql = readMigration('011_channels_outbound.sql')
+
+    expect(sql).toContain('create table if not exists public.channel_outbound_messages')
+    expect(sql).toContain("status text not null default 'queued'")
+    expect(sql).toContain("check (status in ('queued', 'processing', 'sent', 'failed'))")
+    expect(sql).toContain('attempt_count integer not null default 0')
+    expect(sql).toContain('claimed_at timestamptz')
+    expect(sql).toContain("last_error jsonb check (jsonb_typeof(last_error) = 'object')")
+  })
+
+  it('011 enforces exactly-once enqueue and business-scoped pending scan', () => {
+    const sql = readMigration('011_channels_outbound.sql')
+
+    expect(sql).toContain('channel_outbound_dedupe_uidx')
+    expect(sql).toContain('on public.channel_outbound_messages (business_id, channel_message_id, ai_message_id)')
+    expect(sql).toContain('channel_outbound_pending_idx')
+    expect(sql).toContain('on public.channel_outbound_messages (business_id, status, claimed_at)')
+    expect(sql).toContain("where (status in ('queued', 'processing', 'failed'))")
+  })
+
+  it('011 keeps member RLS select-only on the outbound log', () => {
+    const sql = readMigration('011_channels_outbound.sql')
+
+    expect(sql).toContain('alter table public.channel_outbound_messages enable row level security')
+    expect(sql).toContain('create policy "channel_outbound_messages viewable to business members"')
+    expect(sql).not.toMatch(/create policy "channel_outbound_messages (can be|for all)/)
+  })
+
+  it('011 exposes outbound credentials only through get_channel_outbound_secret (service role)', () => {
+    const sql = readMigration('011_channels_outbound.sql')
+
+    expect(sql).toContain('create or replace function public.get_channel_outbound_secret(p_connection_id uuid)')
+    expect(sql).toContain('revoke execute on function public.get_channel_outbound_secret(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.get_channel_outbound_secret(uuid) to service_role')
+  })
+
+  it('012 reconciles the outbound table to the 011 spec idempotently', () => {
+    const sql = readMigration('012_channels_outbound_reconcile.sql')
+
+    // Repair path: converge the stale live table to the 011 shape.
+    expect(sql).toContain('alter table public.channel_outbound_messages')
+    expect(sql).toContain('add column if not exists channel_message_id uuid')
+    expect(sql).toContain("add column if not exists status text not null default 'queued'")
+    // Idempotency guards everywhere.
+    expect(sql).toContain('add column if not exists')
+    expect(sql).toContain('if not exists (')
+    expect(sql).toContain('pg_constraint')
+  })
+
+  it('012 restores the exactly-once and pending-work indexes', () => {
+    const sql = readMigration('012_channels_outbound_reconcile.sql')
+
+    expect(sql).toContain('drop index if exists channel_outbound_dedupe_uidx')
+    expect(sql).toContain('create unique index channel_outbound_dedupe_uidx')
+    expect(sql).toContain('on public.channel_outbound_messages (business_id, channel_message_id, ai_message_id)')
+    expect(sql).toContain('drop index if exists channel_outbound_pending_idx')
+    expect(sql).toContain('create index channel_outbound_pending_idx')
+  })
+
+  it('012 restores the outbound credential slot and its service-role RPC', () => {
+    const sql = readMigration('012_channels_outbound_reconcile.sql')
+
+    expect(sql).toContain('add column if not exists outbound_secret_id uuid')
+    expect(sql).toContain('channel_connections_outbound_secret_fkey')
+    expect(sql).toContain('create or replace function public.get_channel_outbound_secret(p_connection_id uuid)')
+    expect(sql).toContain('revoke execute on function public.get_channel_outbound_secret(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.get_channel_outbound_secret(uuid) to service_role')
+  })
+
+  it('012 does not introduce any new tables', () => {
+    const sql = readMigration('012_channels_outbound_reconcile.sql')
+
+    expect(sql).not.toMatch(/(^|\n)create table/i)
+    expect(sql).not.toContain('integration_')
+    expect(sql).not.toMatch(/(^|\n)create table if not exists public\.ai_conversations/)
+  })
 })

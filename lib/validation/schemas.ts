@@ -406,3 +406,30 @@ export const channelConnectionUpdateSchema = z
       value.enabled !== undefined,
     { message: 'At least one field is required' },
   )
+
+// ---------------------------------------------------------------------------
+// Phase 4.4E — connection provisioning, verification and webhook registration
+// ---------------------------------------------------------------------------
+
+/** Secret material is never validated against a provider grammar: providers
+ * change token shapes and any false rejection would lock a manager out. Only
+ * the bounds that keep Vault and logs sane are enforced here. */
+const channelSecretField = z.string().trim().min(1, 'Secret cannot be empty').max(2048)
+
+export const channelSecretsWriteSchema = z
+  .object({
+    inboundSecret: channelSecretField.nullable().optional(),
+    outboundSecret: channelSecretField.nullable().optional(),
+  })
+  .refine(
+    (value) => value.inboundSecret !== undefined || value.outboundSecret !== undefined,
+    { message: 'At least one secret is required' },
+  )
+
+export const channelVerifySchema = z.object({
+  externalAccountId: z.string().trim().max(300).nullable().optional(),
+})
+
+export const channelWebhookRegisterSchema = z.object({
+  url: z.string().url().optional(),
+})

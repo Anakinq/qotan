@@ -1,0 +1,341 @@
+/**
+ * Channel connection provisioning (Phase 4.4E).
+ *
+ * Manager-driven lifecycle: store inbound/outbound credentials in Vault, bind
+ * them to the connection, prove the outbound credential against the provider
+ * with a verify probe, and transition the connection to 'connected' — or
+ * 'error' with a safe failure reason. Every action is audit-logged.
+ *
+ * Secrets NEVER leave Vault: the only reads are for provider probes and
+ * webhook registration, and the values are never returned, logged, or stored
+ * outside the RPC boundary.
+ */
+
+import { logger } from '@/lib/logger'
+
+import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from './audit'
+import { getChannelConnection, setConnectionStatus } from './connection'
+import { ChannelConnectionError } from './errors'
+import { ChannelProvisioningError } from './errors'
+import {
+  bindChannelOutboundSecret,
+  bindChannelSecret,
+  getChannelOutboundSecret,
+  getChannelSecret,
+  writeChannelOutboundSecret,
+  writeChannelSecret,
+} from './secrets'
+import type { ChannelDb, ChannelType } from './types'
+import { isMetaChannel, verifyConnectionCredentials, type ConnectionVerification } from './verify'
+
+export interface ProvisionSecretsInput {
+  /** Inbound webhook-verification secret. null = leave unchanged. */
+  inboundSecret?: string | null
+  /** Outbound provider credential (bot token / access token). null = leave unchanged. */
+  outboundSecret?: string | null
+}
+
+export interface ProvisionSecretsResult {
+  inboundConfigured: boolean
+  outboundConfigured: boolean
+}
+
+/** Store and bind secrets for a connection. Returns configured booleans only. */
+export async function setConnectionSecrets(
+  admin: ChannelDb,
+  businessId: string,
+  connectionId: string,
+  input: ProvisionSecretsInput,
+  actor: string | null,
+): Promise<ProvisionSecretsResult> {
+  const connection = await getChannelConnection(admin, businessId, connectionId)
+  if (!connection) {
+    throw new ChannelConnectionError('Channel connection not found.')
+  }
+
+  let inboundConfigured = connection.webhookSecretId !== null
+  let outboundConfigured = connection.outboundSecretId !== null
+
+  if (input.inboundSecret !== undefined && input.inboundSecret !== null) {
+    const secretId = await writeChannelSecret(admin, connectionId, input.inboundSecret)
+    await bindChannelSecret(admin, connectionId, secretId)
+    inboundConfigured = true
+    await logChannelEvent(admin, {
+      businessId,
+      channel: connection.channel,
+      action: CHANNEL_AUDIT_EVENTS.secretSet,
+      actor,
+      metadata: { connectionId },
+    })
+  }
+
+  if (input.outboundSecret !== undefined && input.outboundSecret !== null) {
+    const secretId = await writeChannelOutboundSecret(admin, connectionId, input.outboundSecret)
+    await bindChannelOutboundSecret(admin, connectionId, secretId)
+    outboundConfigured = true
+    await logChannelEvent(admin, {
+      businessId,
+      channel: connection.channel,
+      action: CHANNEL_AUDIT_EVENTS.outboundSecretSet,
+      actor,
+      metadata: { connectionId },
+    })
+  }
+
+  return { inboundConfigured, outboundConfigured }
+}
+
+export interface VerifyConnectionInput {
+  /** Optional override / seed for the account id the probe must match. */
+  externalAccountId?: string | null
+}
+
+export interface VerifyConnectionResult {
+  status: 'connected' | 'error'
+  verification: ConnectionVerification
+  connection: Awaited<ReturnType<typeof getChannelConnection>>
+}
+
+function safeErrorText(error: unknown): string {
+  if (error instanceof ChannelProvisioningError) {
+    return error.message
+  }
+  if (error instanceof Error) {
+    return 'Provider verification failed.'
+  }
+  return 'Provider verification failed.'
+}
+
+/**
+ * Verify a connection's outbound credential against the provider and
+ * transition the connection accordingly. Fail closed: any probe error leaves
+ * the connection in 'error' with a safe reason (and is audit-logged).
+ */
+export async function verifyConnection(
+  client: ChannelDb,
+  admin: ChannelDb,
+  businessId: string,
+  connectionId: string,
+  input: VerifyConnectionInput,
+  actor: string | null,
+): Promise<VerifyConnectionResult> {
+  const connection = await getChannelConnection(client, businessId, connectionId)
+  if (!connection) {
+    throw new ChannelConnectionError('Channel connection not found.')
+  }
+
+  let externalAccountId = connection.externalAccountId
+  if (input.externalAccountId !== undefined && input.externalAccountId !== null) {
+    externalAccountId = input.externalAccountId.trim()
+  }
+
+  const credential = await getChannelOutboundSecret(admin, connectionId)
+  if (!credential) {
+    throw new ChannelProvisioningError(
+      'No outbound credential is configured for this connection. Store the outbound secret first.',
+      'CHANNEL_VERIFY_CREDENTIAL_MISSING',
+      422,
+    )
+  }
+
+  let verification: ConnectionVerification
+  try {
+    verification = await verifyConnectionCredentials(connection.channel, credential, externalAccountId)
+  } catch (error) {
+    const reason = safeErrorText(error)
+    try {
+      await setConnectionStatus(client, admin, businessId, connectionId, { status: 'error', lastError: reason }, actor)
+      await logChannelEvent(admin, {
+        businessId,
+        channel: connection.channel,
+        action: CHANNEL_AUDIT_EVENTS.connectionVerifyFailed,
+        actor,
+        metadata: { connectionId, reason },
+      })
+    } catch (bookkeepingError) {
+      logger.error('Failed to record connection verification failure', {
+        businessId,
+        connectionId,
+        error: bookkeepingError instanceof Error ? bookkeepingError.message : String(bookkeepingError),
+      })
+    }
+    throw error
+  }
+
+  if (input.externalAccountId !== undefined && input.externalAccountId !== null && externalAccountId !== connection.externalAccountId) {
+    const { error } = await client
+      .from('channel_connections')
+      .update({ external_account_id: externalAccountId })
+      .eq('business_id', businessId)
+      .eq('id', connectionId)
+
+    if (error) {
+      logger.error('Connection external account id update failed', { businessId, connectionId, error: error.message })
+      throw error
+    }
+  }
+
+  const updated = await setConnectionStatus(client, admin, businessId, connectionId, { status: 'connected' }, actor)
+
+  await logChannelEvent(admin, {
+    businessId,
+    channel: connection.channel,
+    action: CHANNEL_AUDIT_EVENTS.connectionVerified,
+    actor,
+    metadata: {
+      connectionId,
+      providerAccountId: verification.verifiedAccountId,
+      accountIdMatched: verification.accountIdMatched,
+    },
+  })
+
+  return { status: 'connected', verification, connection: updated }
+}
+
+export interface RegisterWebhookInput {
+  /** Optional override for the public base URL (defaults to NEXT_PUBLIC_APP_URL). */
+  url?: string
+}
+
+export interface RegisterWebhookResult {
+  registered: boolean
+  channel: ChannelType
+  webhookUrl: string
+  secretConfigured: boolean
+  details?: string
+}
+
+function normalizeBaseUrl(base: string): string {
+  return base.trim().replace(/\/+$/, '')
+}
+
+/**
+ * Register the business+channel webhook with the provider (or, where no
+ * provider API exists for app-credential-less flows, return the exact
+ * dashboard configuration).
+ *
+ *   * Telegram: calls setWebhook with the inbound Vault secret as
+ *     secret_token — signed delivery end-to-end.
+ *   * Meta channels: webhooks are app-scoped and configured in the Meta
+ *     developer dashboard (requires app credentials we deliberately never
+ *     store). We return the exact URL/verify-token configuration to paste.
+ */
+export async function registerWebhook(
+  admin: ChannelDb,
+  businessId: string,
+  connectionId: string,
+  input: RegisterWebhookInput,
+  actor: string | null,
+  appBaseUrl?: string | null,
+): Promise<RegisterWebhookResult> {
+  const connection = await getChannelConnection(admin, businessId, connectionId)
+  if (!connection) {
+    throw new ChannelConnectionError('Channel connection not found.')
+  }
+
+  const base = input.url?.trim() ? normalizeBaseUrl(input.url) : normalizeBaseUrl(appBaseUrl ?? '')
+  if (!base) {
+    throw new ChannelProvisioningError('Webhook URL is required.', 'CHANNEL_WEBHOOK_URL_REQUIRED', 422)
+  }
+
+  const webhookUrl = `${base}/api/webhooks/${connection.channel}?businessId=${encodeURIComponent(businessId)}`
+
+  if (connection.channel === 'telegram') {
+    const token = await getChannelOutboundSecret(admin, connectionId)
+    if (!token) {
+      throw new ChannelProvisioningError(
+        'No Telegram bot token is configured. Store the outbound secret first.',
+        'CHANNEL_WEBHOOK_CREDENTIAL_MISSING',
+        422,
+      )
+    }
+    const secretToken = await getChannelSecret(admin, connectionId)
+    const payload: Record<string, unknown> = {
+      url: webhookUrl,
+      allowed_updates: ['message'],
+      drop_pending_updates: true,
+    }
+    if (secretToken) {
+      payload.secret_token = secretToken
+    }
+
+    const { outboundFetch } = await import('./outbound/http')
+    const { TELEGRAM_API_BASE_URL } = await import('./providers/telegram')
+    let response
+    try {
+      response = await outboundFetch(`${TELEGRAM_API_BASE_URL}/bot${token.trim()}/setWebhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    } catch {
+      await logChannelEvent(admin, {
+        businessId,
+        channel: connection.channel,
+        action: CHANNEL_AUDIT_EVENTS.webhookRegisterFailed,
+        actor,
+        metadata: { connectionId, reason: 'provider_unreachable' },
+      })
+      throw new ChannelProvisioningError(
+        'Telegram could not be reached for webhook registration.',
+        'CHANNEL_WEBHOOK_REGISTER_FAILED',
+        422,
+      )
+    }
+
+    const body = typeof response.body === 'object' && response.body !== null ? (response.body as Record<string, unknown>) : null
+    if (!body || body.ok !== true) {
+      await logChannelEvent(admin, {
+        businessId,
+        channel: connection.channel,
+        action: CHANNEL_AUDIT_EVENTS.webhookRegisterFailed,
+        actor,
+        metadata: { connectionId, reason: 'provider_rejected' },
+      })
+      throw new ChannelProvisioningError(
+        'Telegram rejected the webhook registration.',
+        'CHANNEL_WEBHOOK_REGISTER_FAILED',
+        422,
+      )
+    }
+
+    await logChannelEvent(admin, {
+      businessId,
+      channel: connection.channel,
+      action: CHANNEL_AUDIT_EVENTS.webhookRegistered,
+      actor,
+      metadata: { connectionId, webhookUrl },
+    })
+    return {
+      registered: true,
+      channel: 'telegram',
+      webhookUrl,
+      secretConfigured: Boolean(secretToken),
+    }
+  }
+
+  if (isMetaChannel(connection.channel)) {
+    const secretConfigured = Boolean(await getChannelSecret(admin, connectionId))
+    await logChannelEvent(admin, {
+      businessId,
+      channel: connection.channel,
+      action: CHANNEL_AUDIT_EVENTS.webhookRegistered,
+      actor,
+      metadata: { connectionId, webhookUrl, mode: 'dashboard_config' },
+    })
+    return {
+      registered: false,
+      channel: connection.channel,
+      webhookUrl,
+      secretConfigured,
+      details:
+        'Meta webhooks are app-scoped: paste this URL (and the webhook secret as the verify token) into the Meta developer dashboard app webhook settings.',
+    }
+  }
+
+  throw new ChannelProvisioningError(
+    `Channel "${connection.channel}" has no webhook registration path in this phase.`,
+    'CHANNEL_WEBHOOK_REGISTER_UNSUPPORTED',
+    422,
+  )
+}

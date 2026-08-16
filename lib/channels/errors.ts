@@ -50,3 +50,11 @@ export class ChannelSecretError extends AppError {
     this.name = 'ChannelSecretError'
   }
 }
+
+/** Raised when provisioning or verifying a connection fails (4.4E). */
+export class ChannelProvisioningError extends AppError {
+  constructor(message = 'Channel provisioning failed.', code = 'CHANNEL_PROVISIONING_FAILED', statusCode = 422) {
+    super(message, { statusCode, code })
+    this.name = 'ChannelProvisioningError'
+  }
+}

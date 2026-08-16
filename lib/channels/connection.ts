@@ -42,6 +42,12 @@ export function mapChannelConnectionRow(row: ConnectionRow): ChannelConnectionLi
     enabled: Boolean(row.enabled),
     configMetadata: (row.config_metadata as Record<string, unknown> | null) ?? {},
     webhookSecretId: (row.webhook_secret_id as string | null) ?? null,
+    outboundSecretId: (row.outbound_secret_id as string | null) ?? null,
+    lastError: (row.last_error as string | null) ?? null,
+    lastErrorAt: (row.last_error_at as string | null) ?? null,
+    lastWebhookAt: (row.last_webhook_at as string | null) ?? null,
+    lastOutboundAt: (row.last_outbound_at as string | null) ?? null,
+    connectedAt: (row.connected_at as string | null) ?? null,
   }
 }
 
@@ -262,6 +268,85 @@ export async function updateChannelConnection(
     auditEvents.push(
       updated.status === 'connected' ? CHANNEL_AUDIT_EVENTS.connectionConnected : CHANNEL_AUDIT_EVENTS.connectionDisconnected,
     )
+  }
+
+  for (const action of auditEvents) {
+    await logChannelEvent(admin, {
+      businessId,
+      channel: updated.channel,
+      action,
+      actor,
+      metadata: { connectionId },
+    })
+  }
+
+  return updated
+}
+
+export interface SetConnectionStatusInput {
+  status: ChannelConnectionStatus
+  /** Safe display text for the 'error' state — never a secret. */
+  lastError?: string | null
+  lastErrorAt?: string | null
+}
+
+/**
+ * Server-driven status transition (Phase 4.4E verification/provisioning).
+ *
+ * Unlike updateChannelConnection (manager PATCH), this is called by the
+ * provisioning service with the service-role context when a verify probe
+ * succeeds or fails. 'connected' clears the last error and stamps
+ * connected_at; 'error' records a safe failure; 'disconnected' clears both.
+ */
+export async function setConnectionStatus(
+  client: ChannelDb,
+  admin: ChannelDb,
+  businessId: string,
+  connectionId: string,
+  input: SetConnectionStatusInput,
+  actor: string | null,
+): Promise<ChannelConnectionLike> {
+  const existing = await getChannelConnection(client, businessId, connectionId)
+  if (!existing) {
+    throw new ChannelConnectionError('Channel connection not found.')
+  }
+
+  const patch: Record<string, unknown> = { status: input.status }
+  if (input.status === 'connected') {
+    patch.connected_at = new Date().toISOString()
+    patch.last_error = null
+    patch.last_error_at = null
+  } else if (input.status === 'error') {
+    patch.last_error = input.lastError ?? null
+    patch.last_error_at = input.lastErrorAt ?? new Date().toISOString()
+  } else {
+    patch.last_error = null
+    patch.last_error_at = null
+  }
+
+  const { data, error } = await client
+    .from('channel_connections')
+    .update(patch)
+    .eq('business_id', businessId)
+    .eq('id', connectionId)
+    .select('*')
+    .maybeSingle()
+
+  if (error) {
+    logger.error('Channel connection status update failed', { businessId, connectionId, error: error.message })
+    throw error
+  }
+  if (!data) {
+    throw new ChannelConnectionError('Channel connection not found.')
+  }
+
+  const updated = mapChannelConnectionRow(data as ConnectionRow)
+
+  const auditEvents: ChannelAuditEvent[] = []
+  if (updated.status === 'connected') {
+    auditEvents.push(CHANNEL_AUDIT_EVENTS.connectionConnected)
+  } else if (updated.status === 'disconnected') {
+    auditEvents.push(CHANNEL_AUDIT_EVENTS.connectionDisconnected)
   }
 
   for (const action of auditEvents) {

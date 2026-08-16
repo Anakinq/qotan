@@ -1,17 +1,42 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, CircleAlert, PlugZap, Plus, ShieldCheck } from 'lucide-react'
+import {
+  CheckCircle2,
+  CircleAlert,
+  KeyRound,
+  PlugZap,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  ShieldX,
+  Webhook,
+} from 'lucide-react'
 
 import type { BusinessRole, ChannelType } from '@/lib/types/database'
 
 interface ChannelRow {
   id: string
   channel: ChannelType
-  display_name: string
-  external_account_id: string | null
+  displayName: string
+  externalAccountId: string | null
   status: 'connected' | 'disconnected' | 'error'
   enabled: boolean
+  webhookSecretId: string | null
+  outboundSecretId: string | null
+  lastError: string | null
+  lastErrorAt: string | null
+  lastWebhookAt: string | null
+  lastOutboundAt: string | null
+  connectedAt: string | null
+}
+
+interface WebhookRegisterResult {
+  registered: boolean
+  channel: ChannelType
+  webhookUrl: string
+  secretConfigured: boolean
+  details?: string
 }
 
 const CHANNEL_LABELS: Record<ChannelType, string> = {
@@ -30,9 +55,14 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
   const [channels, setChannels] = useState<ChannelRow[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
   const [newChannel, setNewChannel] = useState<ChannelType>('whatsapp')
   const [newDisplayName, setNewDisplayName] = useState('')
+  const [inboundSecret, setInboundSecret] = useState('')
+  const [outboundSecret, setOutboundSecret] = useState('')
+  const [externalAccountId, setExternalAccountId] = useState('')
+  const [webhookResult, setWebhookResult] = useState<WebhookRegisterResult | null>(null)
 
   const load = useCallback(async () => {
     setLoadError(null)
@@ -53,10 +83,22 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
     load()
   }, [load])
 
-  async function createChannel() {
-    setBusy(true)
+  async function runAction(label: string, fn: () => Promise<boolean>) {
+    setBusyAction(label)
     setActionError(null)
+    setWebhookResult(null)
     try {
+      const ok = await fn()
+      if (ok) {
+        await load()
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  async function createChannel() {
+    await runAction('create', async () => {
       const response = await fetch(`/api/business/channels?businessId=${encodeURIComponent(businessId)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -65,19 +107,79 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
       const data = await response.json()
       if (!response.ok) {
         setActionError(data.error ?? 'Unable to add channel')
-        return
+        return false
       }
       setNewDisplayName('')
-      await load()
-    } finally {
-      setBusy(false)
-    }
+      return true
+    })
+  }
+
+  async function storeSecrets(channelId: string) {
+    await runAction(`secrets:${channelId}`, async () => {
+      const response = await fetch(
+        `/api/business/channels/${channelId}/secrets?businessId=${encodeURIComponent(businessId)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            inboundSecret: inboundSecret.trim() || null,
+            outboundSecret: outboundSecret.trim() || null,
+          }),
+        },
+      )
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to store secrets')
+        return false
+      }
+      setInboundSecret('')
+      setOutboundSecret('')
+      return true
+    })
+  }
+
+  async function verifyChannel(channelId: string) {
+    await runAction(`verify:${channelId}`, async () => {
+      const response = await fetch(
+        `/api/business/channels/${channelId}/verify?businessId=${encodeURIComponent(businessId)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ externalAccountId: externalAccountId.trim() || null }),
+        },
+      )
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to verify channel')
+        return false
+      }
+      setExternalAccountId('')
+      return true
+    })
+  }
+
+  async function registerWebhook(channelId: string) {
+    await runAction(`webhook:${channelId}`, async () => {
+      const response = await fetch(
+        `/api/business/channels/${channelId}/webhook?businessId=${encodeURIComponent(businessId)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+      )
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to register webhook')
+        return false
+      }
+      setWebhookResult(data.data as WebhookRegisterResult)
+      return true
+    })
   }
 
   async function toggleChannel(channel: ChannelRow) {
-    setBusy(true)
-    setActionError(null)
-    try {
+    await runAction(`toggle:${channel.id}`, async () => {
       const response = await fetch(`/api/business/channels/${channel.id}?businessId=${encodeURIComponent(businessId)}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -86,13 +188,29 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
       const data = await response.json()
       if (!response.ok) {
         setActionError(data.error ?? 'Unable to update channel')
-        return
+        return false
       }
-      await load()
-    } finally {
-      setBusy(false)
-    }
+      return true
+    })
   }
+
+  async function disconnectChannel(channelId: string) {
+    await runAction(`disconnect:${channelId}`, async () => {
+      const response = await fetch(`/api/business/channels/${channelId}?businessId=${encodeURIComponent(businessId)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'disconnected' }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setActionError(data.error ?? 'Unable to disconnect channel')
+        return false
+      }
+      return true
+    })
+  }
+
+  const isBusy = (label: string) => busyAction === label
 
   return (
     <section className="mt-6 rounded-xl border border-[#e8e8ee] bg-white p-5 sm:p-6">
@@ -103,9 +221,8 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
             <h3 className="text-sm font-semibold">Channels</h3>
           </div>
           <p className="mt-1 max-w-xl text-xs leading-5 text-[#898a96]">
-            Connect the channels Qotan can talk to customers through. Each channel is generic — provider adapters, webhooks
-            and delivery arrive in a later phase. Secrets are stored encrypted in Supabase Vault and never returned to the
-            browser.
+            Connect the channels Qotan can talk to customers through. Secrets are stored encrypted in Supabase Vault and
+            never returned to the browser. Connect → verify → register the webhook to go live.
           </p>
         </div>
         <div className="hidden items-center gap-1.5 rounded-full bg-[#effaf6] px-2.5 py-1 text-[10px] font-semibold text-[#4b9b81] sm:flex">
@@ -122,34 +239,159 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
       ) : (
         <div className="mt-6 flex flex-col gap-3">
           {channels.map((channel) => (
-            <div key={channel.id} className="flex items-center justify-between gap-4 rounded-lg border border-[#eeeef2] px-4 py-3">
-              <div className="flex items-center gap-3">
-                <p className="text-xs font-semibold">{CHANNEL_LABELS[channel.channel] ?? channel.channel}</p>
-                {channel.display_name && channel.display_name !== channel.channel && (
-                  <p className="text-xs text-[#898a96]">{channel.display_name}</p>
-                )}
-                {channel.external_account_id && <p className="hidden text-[10px] text-[#b3b4bd] sm:block">{channel.external_account_id}</p>}
-              </div>
-              <div className="flex items-center gap-3">
-                <StatusBadge status={channel.status} />
-                {canManage && (
-                  <button
-                    onClick={() => toggleChannel(channel)}
-                    disabled={busy}
-                    className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                      channel.enabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
-                    }`}
-                    aria-pressed={channel.enabled}
-                    aria-label={`${channel.enabled ? 'Disable' : 'Enable'} ${channel.channel} channel`}
-                  >
-                    <span
-                      className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
-                        channel.enabled ? 'translate-x-4' : 'translate-x-0.5'
+            <div key={channel.id} className="rounded-lg border border-[#eeeef2]">
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <p className="text-xs font-semibold">{CHANNEL_LABELS[channel.channel] ?? channel.channel}</p>
+                  {channel.displayName && channel.displayName !== channel.channel && (
+                    <p className="truncate text-xs text-[#898a96]">{channel.displayName}</p>
+                  )}
+                  {channel.externalAccountId && (
+                    <p className="hidden truncate text-[10px] text-[#b3b4bd] sm:block">{channel.externalAccountId}</p>
+                  )}
+                  {channel.lastError && channel.status === 'error' && (
+                    <p className="hidden max-w-[180px] truncate text-[10px] text-[#b4553f] sm:block" title={channel.lastError}>
+                      {channel.lastError}
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <StatusBadge status={channel.status} />
+                  {canManage && (
+                    <button
+                      onClick={() => {
+                        setExpanded(expanded === channel.id ? null : channel.id)
+                        setWebhookResult(null)
+                        setActionError(null)
+                      }}
+                      className="rounded-md border border-[#e6e6ec] px-2 py-1 text-[10px] font-semibold text-[#5956d6] hover:border-[#5956d6]"
+                    >
+                      {expanded === channel.id ? 'Close' : 'Manage'}
+                    </button>
+                  )}
+                  {canManage && (
+                    <button
+                      onClick={() => toggleChannel(channel)}
+                      disabled={isBusy(`toggle:${channel.id}`)}
+                      className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        channel.enabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
                       }`}
-                    />
-                  </button>
-                )}
+                      aria-pressed={channel.enabled}
+                      aria-label={`${channel.enabled ? 'Disable' : 'Enable'} ${channel.channel} channel`}
+                    >
+                      <span
+                        className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                          channel.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {expanded === channel.id && canManage && (
+                <div className="flex flex-col gap-4 border-t border-[#eeeef2] px-4 py-4">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-[#898a96]">
+                    <span>
+                      Inbound secret:{' '}
+                      <span className="font-semibold text-[#4b9b81]">{channel.webhookSecretId ? 'stored' : 'not set'}</span>
+                    </span>
+                    <span>
+                      Outbound credential:{' '}
+                      <span className="font-semibold text-[#4b9b81]">
+                        {channel.outboundSecretId ? 'stored' : 'not set'}
+                      </span>
+                    </span>
+                    {channel.connectedAt && <span>Connected {formatWhen(channel.connectedAt)}</span>}
+                    {channel.lastWebhookAt && <span>Last webhook {formatWhen(channel.lastWebhookAt)}</span>}
+                    {channel.lastOutboundAt && <span>Last outbound {formatWhen(channel.lastOutboundAt)}</span>}
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold">
+                      <KeyRound className="size-3.5 text-[#5956d6]" />
+                      Credentials
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        type="password"
+                        value={inboundSecret}
+                        onChange={(e) => setInboundSecret(e.target.value)}
+                        placeholder="Webhook secret (verifies inbound delivery)"
+                        autoComplete="new-password"
+                        className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                      />
+                      <input
+                        type="password"
+                        value={outboundSecret}
+                        onChange={(e) => setOutboundSecret(e.target.value)}
+                        placeholder={channel.channel === 'telegram' ? 'Bot token (outbound credential)' : 'Access token (outbound credential)'}
+                        autoComplete="new-password"
+                        className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => storeSecrets(channel.id)}
+                        disabled={isBusy(`secrets:${channel.id}`)}
+                        className="rounded-md bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isBusy(`secrets:${channel.id}`) ? 'Storing…' : 'Store secrets'}
+                      </button>
+                      <button
+                        onClick={() => verifyChannel(channel.id)}
+                        disabled={isBusy(`verify:${channel.id}`)}
+                        className="flex items-center gap-1.5 rounded-md bg-[#37a987] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <RefreshCw className="size-3.5" />
+                        {isBusy(`verify:${channel.id}`) ? 'Verifying…' : 'Verify connection'}
+                      </button>
+                    </div>
+                    <input
+                      value={externalAccountId}
+                      onChange={(e) => setExternalAccountId(e.target.value)}
+                      placeholder={channel.channel === 'telegram' ? 'Telegram bot id (optional — checked against the token)' : 'Account id (required to verify — checked against the token)'}
+                      className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold">
+                      <Webhook className="size-3.5 text-[#5956d6]" />
+                      Webhook
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => registerWebhook(channel.id)}
+                        disabled={isBusy(`webhook:${channel.id}`)}
+                        className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs font-semibold text-[#5956d6] hover:border-[#5956d6] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isBusy(`webhook:${channel.id}`) ? 'Registering…' : 'Register webhook'}
+                      </button>
+                      <button
+                        onClick={() => disconnectChannel(channel.id)}
+                        disabled={isBusy(`disconnect:${channel.id}`)}
+                        className="flex items-center gap-1.5 rounded-md border border-[#f3d4cd] px-3 py-2 text-xs font-semibold text-[#b4553f] hover:bg-[#fff3f0] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <ShieldX className="size-3.5" />
+                        {isBusy(`disconnect:${channel.id}`) ? 'Disconnecting…' : 'Disconnect'}
+                      </button>
+                    </div>
+                    {webhookResult && (
+                      <div className="rounded-md border border-[#e8e8ee] bg-[#fafafe] px-3 py-2.5 text-[11px] leading-5 text-[#55565f]">
+                        <p>
+                          {webhookResult.registered ? 'Webhook registered with the provider.' : 'No provider API — configure in the dashboard.'}
+                        </p>
+                        <p className="mt-1 break-all text-[#898a96]">{webhookResult.webhookUrl}</p>
+                        {webhookResult.details && <p className="mt-1 text-[#898a96]">{webhookResult.details}</p>}
+                        <p className="mt-1 text-[#4b9b81]">
+                          Verify token {webhookResult.secretConfigured ? 'configured (Vault secret).' : 'missing — store an inbound secret first.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -178,16 +420,22 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
           </div>
           <button
             onClick={createChannel}
-            disabled={busy}
+            disabled={isBusy('create')}
             className="flex items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="size-3.5" />
-            {busy ? 'Adding…' : 'Add channel'}
+            {isBusy('create') ? 'Adding…' : 'Add channel'}
           </button>
         </div>
       )}
     </section>
   )
+}
+
+function formatWhen(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString()
 }
 
 function StatusBadge({ status }: { status: ChannelRow['status'] }) {
