@@ -624,3 +624,37 @@ export const contentGenerateSchema = z.object({
   productIds: z.array(uuidString).max(20).optional(),
   hints: z.string().trim().max(500).optional(),
 })
+
+// ---------------------------------------------------------------------------
+// Phase 8 — Business Intelligence & Analytics
+// ---------------------------------------------------------------------------
+
+export const analyticsQuerySchema = z
+  .object({
+    period: z.enum(['today', '7d', '30d', '90d', '12m']).optional(),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD').optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD').optional(),
+  })
+  .refine((v) => v.period !== undefined || (v.from !== undefined && v.to !== undefined), {
+    message: 'Provide a period preset or custom from/to dates',
+  })
+
+export const analyticsExportSchema = z.object({
+  section: z.enum(['revenue', 'profit', 'sales', 'inventory', 'customer', 'marketing']),
+  period: z.enum(['today', '7d', '30d', '90d', '12m']).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+})
+
+export const advisorMessageSchema = z.object({
+  message: z.string().trim().min(1, 'Message is required').max(2000),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(4000),
+      }),
+    )
+    .max(20)
+    .optional(),
+})
