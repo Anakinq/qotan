@@ -870,4 +870,138 @@ describe('migration schema assertions', () => {
 
     expect(sql).not.toMatch(/create policy[^;]*on public\.product_(variants|attributes|media)[^;]*to anon/i)
   })
+
+  it('017 creates every Phase 7 marketing table', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('create table if not exists public.marketing_campaigns')
+    expect(sql).toContain('create table if not exists public.marketing_content')
+    expect(sql).toContain('create table if not exists public.marketing_content_products')
+    expect(sql).toContain('create table if not exists public.marketing_publications')
+  })
+
+  it('017 enables RLS on every marketing table', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('alter table public.marketing_campaigns enable row level security')
+    expect(sql).toContain('alter table public.marketing_content enable row level security')
+    expect(sql).toContain('alter table public.marketing_content_products enable row level security')
+    expect(sql).toContain('alter table public.marketing_publications enable row level security')
+  })
+
+  it('017 scopes marketing campaigns to managers for writes and members for reads', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('marketing_campaigns_select')
+    expect(sql).toContain('marketing_campaigns_insert')
+    expect(sql).toContain('marketing_campaigns_update')
+    expect(sql).toContain('marketing_campaigns_delete')
+    expect(sql).toContain('is_business_member(business_id)')
+    expect(sql).toContain('is_business_manager(business_id)')
+  })
+
+  it('017 scopes marketing content to managers for writes and members for reads', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('marketing_content_select')
+    expect(sql).toContain('marketing_content_insert')
+    expect(sql).toContain('marketing_content_update')
+    expect(sql).toContain('marketing_content_delete')
+  })
+
+  it('017 keeps marketing_publications service-role written (no member DML)', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('mp_select')
+    expect(sql).not.toMatch(/mp_insert|mp_update|mp_delete/)
+  })
+
+  it('017 models the campaign lifecycle with all required states', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain("check (status in (")
+    expect(sql).toContain("'draft'")
+    expect(sql).toContain("'pending_approval'")
+    expect(sql).toContain("'approved'")
+    expect(sql).toContain("'publishing'")
+    expect(sql).toContain("'published'")
+    expect(sql).toContain("'cancelled'")
+  })
+
+  it('017 models content with channel, source tracking, and scheduling', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain("check (channel in (")
+    expect(sql).toContain("'telegram'")
+    expect(sql).toContain("'whatsapp'")
+    expect(sql).toContain("'email'")
+    expect(sql).toContain("check (source in ('ai_generated','manual','manual_edited'))")
+    expect(sql).toContain('scheduled_at')
+    expect(sql).toContain('timezone')
+  })
+
+  it('017 enforces publication idempotency with a unique constraint', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('unique (business_id, content_id, channel)')
+    expect(sql).toContain('idempotency_key')
+    expect(sql).toContain('text not null')
+  })
+
+  it('017 supports the publication claim protocol', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain("check (status in ('queued','processing','sent','failed'))")
+    expect(sql).toContain('attempt_count')
+    expect(sql).toContain('claimed_at')
+    expect(sql).toContain('last_error')
+  })
+
+  it('017 links publications to channel connections for credential reuse', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('channel_connection_id uuid references public.channel_connections(id)')
+  })
+
+  it('017 links content to products via a junction table', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('marketing_content_products')
+    expect(sql).toContain('content_id')
+    expect(sql).toContain('references public.marketing_content(id) on delete cascade')
+    expect(sql).toContain('product_id')
+    expect(sql).toContain('references public.products(id) on delete cascade')
+    expect(sql).toContain('unique (business_id, content_id, product_id)')
+  })
+
+  it('017 references businesses, profiles, and existing tables with cascade', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('business_id uuid not null references public.businesses(id) on delete cascade')
+    expect(sql).toContain('created_by')
+    expect(sql).toContain('references public.profiles(id) on delete set null')
+    expect(sql).toContain('approved_by')
+  })
+
+  it('017 introduces no Vault, connector, or channel infrastructure changes', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).not.toContain('vault')
+    expect(sql).not.toContain('create_secret')
+    expect(sql).not.toContain('connector_')
+    expect(sql).not.toContain('channel_outbound_messages')
+    expect(sql).not.toMatch(/create or replace function/)
+  })
+
+  it('017 adds business-scoped indexes for all marketing tables', () => {
+    const sql = readMigration('017_marketing.sql')
+
+    expect(sql).toContain('idx_marketing_campaigns_business')
+    expect(sql).toContain('idx_marketing_campaigns_business_status')
+    expect(sql).toContain('idx_marketing_content_business')
+    expect(sql).toContain('idx_marketing_content_campaign')
+    expect(sql).toContain('idx_mcp_business')
+    expect(sql).toContain('idx_mp_business')
+    expect(sql).toContain('idx_mp_content')
+  })
 })

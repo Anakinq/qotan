@@ -9,6 +9,7 @@ import {
   Home,
   Inbox,
   LogOut,
+  Megaphone,
   Package,
   PlugZap,
   Settings,
@@ -24,6 +25,7 @@ import { ProductsPanel } from '@/components/products-panel'
 import { OrdersPanel } from '@/components/orders-panel'
 import { CustomersPanel } from '@/components/customers-panel'
 import { ConnectorsPanel } from '@/components/connectors-panel'
+import { MarketingPanel } from '@/components/marketing-panel'
 import { signOut } from '@/lib/auth/client'
 import type { BusinessRole, UserBusiness } from '@/lib/types/database'
 
@@ -42,7 +44,7 @@ interface Member {
   joinedAt: string
 }
 
-type Section = 'Overview' | 'Products' | 'Knowledge' | 'Orders' | 'Customers' | 'Conversations' | 'Settings' | 'Integrations' | 'Connectors'
+type Section = 'Overview' | 'Products' | 'Knowledge' | 'Orders' | 'Customers' | 'Conversations' | 'Marketing' | 'Settings' | 'Integrations' | 'Connectors'
 
 const UPCOMING: { label: Section; title: string; description: string }[] = []
 
@@ -106,6 +108,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
     { label: 'Conversations', icon: Inbox },
     { label: 'Orders', icon: ShoppingBag },
     { label: 'Customers', icon: Users },
+    { label: 'Marketing', icon: Megaphone },
   ]
 
   if (businesses.length === 0) {
@@ -230,6 +233,8 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
           {active === 'Orders' && activeBusiness && <OrdersPanel businessId={activeBusiness.id} />}
 
           {active === 'Customers' && activeBusiness && <CustomersPanel businessId={activeBusiness.id} />}
+
+          {active === 'Marketing' && activeBusiness && <MarketingPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
 
           {active === 'Conversations' && activeBusiness && <InboxPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
 

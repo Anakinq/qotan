@@ -555,3 +555,112 @@ export interface ProductMedia {
   created_at: string
   updated_at: string
 }
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Marketing Engine
+// ---------------------------------------------------------------------------
+
+export type CampaignStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'approved'
+  | 'publishing'
+  | 'published'
+  | 'partially_published'
+  | 'failed'
+  | 'cancelled'
+
+export type ContentStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'approved'
+  | 'scheduled'
+  | 'publishing'
+  | 'published'
+  | 'partially_published'
+  | 'failed'
+  | 'cancelled'
+
+export type PublicationStatus = 'queued' | 'processing' | 'sent' | 'failed'
+
+export type MarketingChannel = 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'email'
+
+export type ContentType = 'text' | 'image_caption' | 'email' | 'link_post'
+
+export type ContentSource = 'ai_generated' | 'manual' | 'manual_edited'
+
+export type TargetSegment =
+  | 'all' | 'new' | 'active' | 'inactive' | 'high_value' | 'frequent' | 'at_risk'
+
+export interface MarketingCampaign {
+  id: string
+  business_id: string
+  name: string
+  objective: string | null
+  description: string | null
+  status: CampaignStatus
+  target_segment: TargetSegment | null
+  start_date: string | null
+  end_date: string | null
+  created_by: string | null
+  approved_by: string | null
+  approved_at: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  metadata: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface MarketingContent {
+  id: string
+  business_id: string
+  campaign_id: string
+  channel: MarketingChannel
+  content_type: ContentType
+  subject: string | null
+  body: string
+  hashtags: string[] | null
+  media_urls: string[] | null
+  status: ContentStatus
+  scheduled_at: string | null
+  timezone: string | null
+  source: ContentSource
+  is_ai_edited: boolean
+  approved_by: string | null
+  approved_at: string | null
+  rejection_reason: string | null
+  published_at: string | null
+  metadata: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface MarketingContentProduct {
+  id: string
+  business_id: string
+  content_id: string
+  product_id: string
+  variant_id: string | null
+  created_at: string
+}
+
+export interface MarketingPublication {
+  id: string
+  business_id: string
+  content_id: string
+  campaign_id: string
+  channel: MarketingChannel
+  channel_connection_id: string | null
+  status: PublicationStatus
+  attempt_count: number
+  claimed_at: string | null
+  sent_at: string | null
+  failed_at: string | null
+  last_error: Record<string, unknown> | null
+  provider_message_id: string | null
+  idempotency_key: string
+  metadata: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}

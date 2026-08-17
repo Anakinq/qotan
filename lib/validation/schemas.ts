@@ -552,3 +552,75 @@ export const connectorJobListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 })
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Marketing Engine
+// ---------------------------------------------------------------------------
+
+const marketingChannel = z.enum(['telegram', 'whatsapp', 'instagram', 'facebook', 'x', 'email'])
+const targetSegment = z.enum(['all', 'new', 'active', 'inactive', 'high_value', 'frequent', 'at_risk'])
+const contentType = z.enum(['text', 'image_caption', 'email', 'link_post'])
+const campaignStatus = z.enum([
+  'draft', 'pending_approval', 'approved', 'publishing',
+  'published', 'partially_published', 'failed', 'cancelled',
+])
+const contentStatus = z.enum([
+  'draft', 'pending_approval', 'approved', 'scheduled',
+  'publishing', 'published', 'partially_published', 'failed', 'cancelled',
+])
+
+export const campaignCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Campaign name is required').max(200),
+  objective: z.string().trim().max(2000).optional(),
+  description: z.string().trim().max(2000).optional(),
+  targetSegment: targetSegment.optional(),
+  startDate: z.string().datetime().optional(),
+  endDate: z.string().datetime().optional(),
+})
+
+export const campaignUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  objective: z.string().trim().max(2000).optional(),
+  description: z.string().trim().max(2000).optional(),
+  targetSegment: targetSegment.optional(),
+  startDate: z.string().datetime().optional(),
+  endDate: z.string().datetime().optional(),
+  status: campaignStatus.optional(),
+  cancelReason: z.string().trim().max(1000).optional(),
+}).refine(
+  (v) => Object.keys(v).length > 0,
+  { message: 'At least one field is required' },
+)
+
+export const contentCreateSchema = z.object({
+  campaignId: uuidString,
+  channel: marketingChannel,
+  contentType: contentType.optional(),
+  subject: z.string().trim().max(200).optional(),
+  body: z.string().trim().min(1, 'Content body is required').max(4000),
+  hashtags: z.array(z.string().trim().max(50)).max(30).optional(),
+  mediaUrls: z.array(z.string().url()).max(10).optional(),
+  productIds: z.array(uuidString).max(20).optional(),
+})
+
+export const contentUpdateSchema = z.object({
+  subject: z.string().trim().max(200).optional(),
+  body: z.string().trim().min(1).max(4000).optional(),
+  hashtags: z.array(z.string().trim().max(50)).max(30).optional(),
+  mediaUrls: z.array(z.string().url()).max(10).optional(),
+  productIds: z.array(uuidString).max(20).optional(),
+  status: contentStatus.optional(),
+  rejectionReason: z.string().trim().max(1000).optional(),
+  scheduledAt: z.string().datetime().optional(),
+  timezone: z.string().trim().max(50).optional(),
+}).refine(
+  (v) => Object.keys(v).length > 0,
+  { message: 'At least one field is required' },
+)
+
+export const contentGenerateSchema = z.object({
+  campaignId: uuidString,
+  channel: marketingChannel,
+  productIds: z.array(uuidString).max(20).optional(),
+  hints: z.string().trim().max(500).optional(),
+})
