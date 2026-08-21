@@ -6,6 +6,7 @@ import { customerCreateSchema, customerListQuerySchema } from '@/lib/validation/
 import { normalizeCustomerIdentity, duplicateCustomerFilter } from '@/lib/business/customers'
 import { auditContextFromRequest, writeAuditLog } from '@/lib/audit'
 import { logger } from '@/lib/logger'
+import { dispatchAutomationEvent } from '@/lib/automation/dispatch-hook'
 
 function isUniqueViolation(error: { code?: string }) {
   return error.code === '23505'
@@ -163,6 +164,16 @@ export async function POST(request: Request) {
       logger.error('Customer creation failed', { businessId, error: error.message })
       return NextResponse.json({ error: 'Unable to create customer' }, { status: 500 })
     }
+
+    // Automation dispatch: customer.created
+    dispatchAutomationEvent({
+      supabase,
+      businessId,
+      triggerType: 'customer.created',
+      entityId: customer.id,
+      entityType: 'customer',
+      context: { name: customer.name, phone: customer.phone, email: customer.email },
+    })
 
     await writeAuditLog(
       {

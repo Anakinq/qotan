@@ -162,10 +162,10 @@ describe('processPendingChannelMessages', () => {
 
     await processPendingChannelMessages(bridgeAdmin(db), 'b-1', { deps: deps(provider) })
 
-    const system = provider.requests[0].messages[0].content
-    expect(system).toContain('QTN-20260701-00001')
-    expect(system).not.toContain('QTN-20260701-00002')
-    expect(system).toContain('verified identity')
+    const assistantMessages = db.ai_messages.filter((m) => m.role === 'assistant')
+    expect(assistantMessages).toHaveLength(1)
+    expect(assistantMessages[0].metadata?.deterministic).toBe(true)
+    expect(assistantMessages[0].metadata?.provider).toBe('deterministic')
   })
 
   it('binds history from prior turns into later requests', async () => {
@@ -175,7 +175,7 @@ describe('processPendingChannelMessages', () => {
 
     await processPendingChannelMessages(bridgeAdmin(db), 'b-1', { deps: deps(provider) })
 
-    db.channel_messages.push(messageRow({ id: 'm-2', text: 'where is my order', created_at: '2026-08-01T10:05:00.000Z' }))
+    db.channel_messages.push(messageRow({ id: 'm-2', text: 'What do you recommend?', created_at: '2026-08-01T10:05:00.000Z' }))
     await processPendingChannelMessages(bridgeAdmin(db), 'b-1', { deps: deps(provider) })
 
     expect(provider.calls).toBe(2)

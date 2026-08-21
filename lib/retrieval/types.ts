@@ -14,6 +14,8 @@ import type {
 
 import type { QueryIntent, RetrievalSourceName } from './intents'
 
+export type { BusinessDelivery, BusinessPaymentInfo, BusinessProfile }
+
 export type ProvenanceState = 'verified' | 'partial' | 'unavailable' | 'conflicting'
 
 export interface ProvenanceEntry {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { InventoryMovementType, OrderStatus, PaymentStatus } from '@/lib/types/database'
+import { dispatchAutomationEvent } from '@/lib/automation/dispatch-hook'
 
 /**
  * Typed wrappers around the database SECURITY DEFINER RPCs that own the
@@ -119,7 +120,32 @@ export async function rpcSetOrderStatus(
     p_notes: input.notes ?? null,
   })
   if (error) throw error
-  return (data ?? { ok: false, error: 'unknown_rpc_error' }) as OrderStatusResult
+  const result = (data ?? { ok: false, error: 'unknown_rpc_error' }) as OrderStatusResult
+
+  // Automation dispatch: order.completed / order.cancelled
+  if (result.ok) {
+    if (input.status === 'completed') {
+      dispatchAutomationEvent({
+        supabase,
+        businessId: input.businessId,
+        triggerType: 'order.completed',
+        entityId: input.orderId,
+        entityType: 'order',
+        context: { from: result.from, to: result.to },
+      })
+    } else if (input.status === 'cancelled') {
+      dispatchAutomationEvent({
+        supabase,
+        businessId: input.businessId,
+        triggerType: 'order.cancelled',
+        entityId: input.orderId,
+        entityType: 'order',
+        context: { from: result.from, to: result.to },
+      })
+    }
+  }
+
+  return result
 }
 
 export async function rpcSetPaymentStatus(
@@ -132,7 +158,32 @@ export async function rpcSetPaymentStatus(
     p_new_status: input.paymentStatus,
   })
   if (error) throw error
-  return (data ?? { ok: false, error: 'unknown_rpc_error' }) as OrderStatusResult
+  const result = (data ?? { ok: false, error: 'unknown_rpc_error' }) as OrderStatusResult
+
+  // Automation dispatch: payment.succeeded / payment.failed
+  if (result.ok) {
+    if (input.paymentStatus === 'paid') {
+      dispatchAutomationEvent({
+        supabase,
+        businessId: input.businessId,
+        triggerType: 'payment.succeeded',
+        entityId: input.orderId,
+        entityType: 'order',
+        context: { from: result.from, to: result.to, paymentStatus: input.paymentStatus },
+      })
+    } else if (input.paymentStatus === 'failed') {
+      dispatchAutomationEvent({
+        supabase,
+        businessId: input.businessId,
+        triggerType: 'payment.failed',
+        entityId: input.orderId,
+        entityType: 'order',
+        context: { from: result.from, to: result.to, paymentStatus: input.paymentStatus },
+      })
+    }
+  }
+
+  return result
 }
 
 export async function rpcSetOrderNotes(

@@ -19,7 +19,8 @@
 
 import { logger } from '@/lib/logger'
 
-import type { ChannelDb } from '@/lib/channels/types'
+import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
+import type { ChannelDb, ChannelType } from '@/lib/channels/types'
 
 export const DEFAULT_CHANNEL_AI_CLAIM_TTL_MS = 5 * 60 * 1000
 export const DEFAULT_CHANNEL_AI_RETRY_DELAY_MS = 30 * 1000
@@ -159,14 +160,19 @@ async function claimRow(
     .eq('business_id', businessId)
     .eq('id', candidate.id)
 
+  let claimType: 'fresh' | 'stale' | 'retry' = 'fresh'
+
   if (status === null || status === undefined) {
     query = query.is('ai_status', null)
+    claimType = 'fresh'
   } else if (status === 'processing') {
     if (!isStaleProcessing(candidate, now, config)) return null
     query = query.eq('ai_status', 'processing').lt('ai_claimed_at', staleCutoff)
+    claimType = 'stale'
   } else if (status === 'failed') {
     if (!isRetryableFailed(candidate, now, config)) return null
     query = query.eq('ai_status', 'failed').lt('ai_attempt_count', config.maxAttempts).lt('ai_claimed_at', retryCutoff)
+    claimType = 'retry'
   } else {
     return null
   }
@@ -176,7 +182,32 @@ async function claimRow(
     logger.error('Channel AI claim failed', { businessId, messageId: candidate.id, error: error.message })
     throw error
   }
-  return (data as ChannelAiMessageRow | null) ?? null
+
+  const claimed = (data as ChannelAiMessageRow | null) ?? null
+  if (claimed) {
+    const channel = (candidate.channel as ChannelType) ?? 'web'
+    const isRetry = claimType === 'retry' || claimType === 'stale'
+    await logChannelEvent(admin, {
+      businessId,
+      channel,
+      action: isRetry ? CHANNEL_AUDIT_EVENTS.inboundRetry : CHANNEL_AUDIT_EVENTS.inboundClaimed,
+      metadata: { messageId: claimed.id, attempt: attemptCount + 1, claimType },
+    })
+
+    // Check for exhaustion
+    const nextAttempt = attemptCount + 1
+    const maxAttempts = config.maxAttempts
+    if (isRetry && nextAttempt >= maxAttempts) {
+      await logChannelEvent(admin, {
+        businessId,
+        channel,
+        action: CHANNEL_AUDIT_EVENTS.inboundExhausted,
+        metadata: { messageId: claimed.id, attempt: nextAttempt, maxAttempts },
+      })
+    }
+  }
+
+  return claimed
 }
 
 /**

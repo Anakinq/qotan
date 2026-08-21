@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { withCorrelation } from '@/lib/correlation'
 import { handleWebhookGet, handleWebhookPost } from '@/lib/channels/providers/ingress'
 import { AppError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
+import { webhookRateLimiter } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,13 +23,23 @@ function errorResponse(error: unknown) {
  * to the shared ingress controller (verification, validation, normalization,
  * generic ingestion). Never trusts a business id from the payload body.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ channel: string }> }) {
+export const GET = withCorrelation(async (request: Request, { params }: { params: Promise<{ channel: string }> }) => {
   try {
     const { channel } = await params
     const businessId = new URL(request.url).searchParams.get('businessId')
     if (!businessId) {
       return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
     }
+
+    const rateLimit = webhookRateLimiter.check(`${businessId}:${channel}`)
+    if (!rateLimit.allowed) {
+      logger.warn('Webhook rate limited', { businessId, channel, retryAfterSeconds: rateLimit.retryAfterSeconds })
+      return NextResponse.json(
+        { error: 'Rate limit exceeded', retryAfterSeconds: rateLimit.retryAfterSeconds },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } },
+      )
+    }
+
     const admin = createAdminSupabaseClient()
     const result = await handleWebhookGet(admin, channel, businessId, request)
     if (result.raw !== undefined) {
@@ -37,19 +49,29 @@ export async function GET(request: Request, { params }: { params: Promise<{ chan
   } catch (error) {
     return errorResponse(error)
   }
-}
+})
 
-export async function POST(request: Request, { params }: { params: Promise<{ channel: string }> }) {
+export const POST = withCorrelation(async (request: Request, { params }: { params: Promise<{ channel: string }> }) => {
   try {
     const { channel } = await params
     const businessId = new URL(request.url).searchParams.get('businessId')
     if (!businessId) {
       return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
     }
+
+    const rateLimit = webhookRateLimiter.check(`${businessId}:${channel}`)
+    if (!rateLimit.allowed) {
+      logger.warn('Webhook rate limited', { businessId, channel, retryAfterSeconds: rateLimit.retryAfterSeconds })
+      return NextResponse.json(
+        { error: 'Rate limit exceeded', retryAfterSeconds: rateLimit.retryAfterSeconds },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } },
+      )
+    }
+
     const admin = createAdminSupabaseClient()
     const result = await handleWebhookPost(admin, channel, businessId, request)
     return NextResponse.json(result.body, { status: result.status })
   } catch (error) {
     return errorResponse(error)
   }
-}
+})

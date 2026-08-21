@@ -26,6 +26,7 @@ import { CONNECTOR_AUDIT_EVENTS, logConnectorEvent } from './audit'
 import { DEFAULT_CONNECTOR_LOW_STOCK_THRESHOLD, MAX_CONNECTOR_RECORDS_PER_JOB } from './constants'
 import { assertConnectorConnectionAvailable } from './connection'
 import { ConnectorInputError, ConnectorNotSupportedError, ConnectorSyncError } from './errors'
+import { dispatchAutomationEvent } from '@/lib/automation/dispatch-hook'
 import { getConnector } from './registry'
 import { classifyRecord, isNormalizedRecord } from './review'
 import type {
@@ -691,6 +692,19 @@ async function applyCustomer(
   }
 
   resolver.remember('customer', record.externalRef, result.id)
+
+  // Automation dispatch: customer.created (only for new customers)
+  if (result.created) {
+    dispatchAutomationEvent({
+      supabase: admin,
+      businessId,
+      triggerType: 'customer.created',
+      entityId: result.id,
+      entityType: 'customer',
+      context: { name: record.name, phone: record.phone, email: record.email, source: 'connector' },
+    })
+  }
+
   return {
     entityType: 'customer',
     externalRef: record.externalRef,
@@ -837,6 +851,16 @@ async function applyOrder(
   if (!result.ok || !result.order_id) {
     return rpcErrorResult(record, result)
   }
+
+  // Automation dispatch: order.created
+  dispatchAutomationEvent({
+    supabase: admin,
+    businessId,
+    triggerType: 'order.created',
+    entityId: result.order_id,
+    entityType: 'order',
+    context: { currency: record.currency ?? 'NGN', source: 'connector' },
+  })
 
   return {
     entityType: 'order',

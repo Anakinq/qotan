@@ -59,6 +59,8 @@ export interface InboxLatestMessage {
   createdAt: string
   messageType: ChannelMessageType
   deliveryStatus: InboxDeliveryStatus | null
+  deliveryErrorCode: string | null
+  deliveryRetryable: boolean | null
 }
 
 export interface InboxConversationListItem {
@@ -67,6 +69,8 @@ export interface InboxConversationListItem {
   status: string
   title: string | null
   contact: InboxContact
+  assignedTo: string | null
+  assignedAt: string | null
   unread: boolean
   unreadCount: number
   messageCount: number
@@ -87,6 +91,10 @@ export interface InboxMessage {
   deliveryStatus: InboxDeliveryStatus | null
   /** Safe failure text when delivery failed — never a secret. */
   deliveryError: string | null
+  /** Error code from the outbound error classification (e.g. OUTBOUND_AUTH). */
+  deliveryErrorCode: string | null
+  /** Whether the system will retry delivery. false = terminal failure. */
+  deliveryRetryable: boolean | null
 }
 
 export interface InboxChannelState {
@@ -114,6 +122,7 @@ export interface InboxConversationDetail {
 export interface InboxListInput {
   channel?: ChannelType
   status?: string
+  assigned_to?: string | null
   unread?: boolean
   search?: string
   page?: number
@@ -154,6 +163,22 @@ function safeDeliveryError(lastError: unknown): string | null {
   if (lastError && typeof lastError === 'object' && 'message' in lastError) {
     const message = (lastError as { message: unknown }).message
     return typeof message === 'string' && message.length > 0 ? message : null
+  }
+  return null
+}
+
+function safeDeliveryErrorCode(lastError: unknown): string | null {
+  if (lastError && typeof lastError === 'object' && 'code' in lastError) {
+    const code = (lastError as { code: unknown }).code
+    return typeof code === 'string' && code.length > 0 ? code : null
+  }
+  return null
+}
+
+function safeDeliveryRetryable(lastError: unknown): boolean | null {
+  if (lastError && typeof lastError === 'object' && 'retryable' in lastError) {
+    const retryable = (lastError as { retryable: unknown }).retryable
+    return typeof retryable === 'boolean' ? retryable : null
   }
   return null
 }
@@ -274,6 +299,8 @@ function buildThread(
       sender: contact.displayName,
       deliveryStatus: null,
       deliveryError: null,
+      deliveryErrorCode: null,
+      deliveryRetryable: null,
     })
   }
   for (const row of outboundRows) {
@@ -289,6 +316,8 @@ function buildThread(
       sender: null,
       deliveryStatus: mapDeliveryStatus(row.status),
       deliveryError: safeDeliveryError(row.last_error),
+      deliveryErrorCode: safeDeliveryErrorCode(row.last_error),
+      deliveryRetryable: safeDeliveryRetryable(row.last_error),
     })
   }
   thread.sort((a, b) => {
@@ -302,22 +331,34 @@ function buildThread(
 function latestOf(
   inboundDesc: Row[],
   outboundDesc: Row[],
-): { row: Row; direction: ChannelMessageDirection; deliveryStatus: InboxDeliveryStatus | null } | null {
+): { row: Row; direction: ChannelMessageDirection; deliveryStatus: InboxDeliveryStatus | null; deliveryErrorCode: string | null; deliveryRetryable: boolean | null } | null {
   const inboundHead = inboundDesc[0]
   const outboundHead = outboundDesc[0]
   if (!inboundHead && !outboundHead) return null
   if (!inboundHead) {
-    return { row: outboundHead, direction: 'outbound', deliveryStatus: mapDeliveryStatus(outboundHead.status) }
+    return {
+      row: outboundHead,
+      direction: 'outbound',
+      deliveryStatus: mapDeliveryStatus(outboundHead.status),
+      deliveryErrorCode: safeDeliveryErrorCode(outboundHead.last_error),
+      deliveryRetryable: safeDeliveryRetryable(outboundHead.last_error),
+    }
   }
   if (!outboundHead) {
-    return { row: inboundHead, direction: 'inbound', deliveryStatus: null }
+    return { row: inboundHead, direction: 'inbound', deliveryStatus: null, deliveryErrorCode: null, deliveryRetryable: null }
   }
   const inboundAt = inboundHead.created_at as string | undefined
   const outboundAt = outboundHead.created_at as string | undefined
   if (isAfter(outboundAt, inboundAt)) {
-    return { row: outboundHead, direction: 'outbound', deliveryStatus: mapDeliveryStatus(outboundHead.status) }
+    return {
+      row: outboundHead,
+      direction: 'outbound',
+      deliveryStatus: mapDeliveryStatus(outboundHead.status),
+      deliveryErrorCode: safeDeliveryErrorCode(outboundHead.last_error),
+      deliveryRetryable: safeDeliveryRetryable(outboundHead.last_error),
+    }
   }
-  return { row: inboundHead, direction: 'inbound', deliveryStatus: null }
+  return { row: inboundHead, direction: 'inbound', deliveryStatus: null, deliveryErrorCode: null, deliveryRetryable: null }
 }
 
 function unreadState(readAt: string | null, inboundRows: Row[]): { unread: boolean; unreadCount: number } {
@@ -423,6 +464,8 @@ export async function listChannelConversations(
       status: (conversation.status as string) ?? 'open',
       title: (conversation.title as string | null) ?? null,
       contact,
+      assignedTo: (conversation.assigned_to as string | null) ?? null,
+      assignedAt: (conversation.assigned_at as string | null) ?? null,
       unread: read.unread,
       unreadCount: read.unreadCount,
       messageCount: inboundDesc.length + outboundDesc.length,
@@ -433,6 +476,8 @@ export async function listChannelConversations(
             createdAt: (latest.row.created_at as string) ?? '',
             messageType: (latest.row.message_type as ChannelMessageType) ?? 'text',
             deliveryStatus: latest.deliveryStatus,
+            deliveryErrorCode: latest.deliveryErrorCode,
+            deliveryRetryable: latest.deliveryRetryable,
           }
         : null,
       lastActivityAt: isAfter(lastOutboundAt, lastInboundAt) ? (lastOutboundAt as string) : (lastInboundAt as string),
@@ -443,6 +488,13 @@ export async function listChannelConversations(
   let filtered = items
   if (input.channel) filtered = filtered.filter((item) => item.channel === input.channel)
   if (input.status) filtered = filtered.filter((item) => item.status === input.status)
+  if (input.assigned_to !== undefined) {
+    if (input.assigned_to === null) {
+      filtered = filtered.filter((item) => item.assignedTo === null)
+    } else {
+      filtered = filtered.filter((item) => item.assignedTo === input.assigned_to)
+    }
+  }
   if (input.unread !== undefined) filtered = filtered.filter((item) => item.unread === input.unread)
 
   if (input.search && input.search.trim().length > 0) {

@@ -12,7 +12,7 @@
  * assembly patterns from lib/ai/.
  */
 
-import { createAiProvider, isAiProviderAvailable } from '@/lib/ai/provider-factory'
+import { createGateway } from '@/lib/ai/gateway'
 import { getAiModelConfig } from '@/lib/ai/config'
 import type { AiChatMessage } from '@/lib/ai/types'
 import type { GenerateContentInput, MarketingChannel, ContentType } from './types'
@@ -159,7 +159,8 @@ export async function generateMarketingContent(
   input: GenerateContentInput,
 ): Promise<GeneratedContent> {
   // 1. Verify AI is available
-  if (!isAiProviderAvailable()) {
+  const gateway = createGateway()
+  if (!gateway.available) {
     throw new MarketingAIGenerationError('AI is not configured. Please add an AI provider in settings.')
   }
 
@@ -211,15 +212,10 @@ export async function generateMarketingContent(
   ]
 
   // 7. Call AI provider
-  const provider = createAiProvider()
-  if (!provider) {
-    throw new MarketingAIGenerationError('AI provider unavailable.')
-  }
-
   const modelConfig = getAiModelConfig()
 
   try {
-    const result = await provider.generateResponse({
+    const result = await gateway.generateResponse({
       model: modelConfig.model,
       messages,
       temperature: 0.7,

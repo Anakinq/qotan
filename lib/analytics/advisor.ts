@@ -7,9 +7,8 @@
  * when the caller is a manager.
  */
 
-import { createAiProvider } from '@/lib/ai/provider-factory'
+import { createGateway, type AiGateway } from '@/lib/ai/gateway'
 import { getAiModelConfig } from '@/lib/ai/config'
-import type { AiProvider } from '@/lib/ai/types'
 import type { AnalyticsSnapshot, AdvisorTurnResult } from './types'
 
 function formatMoney(amount: number, currency: string): string {
@@ -146,9 +145,9 @@ export async function advisorTurn(
   history: { role: 'user' | 'assistant'; content: string }[],
   userMessage: string,
 ): Promise<AdvisorTurnResult> {
-  const provider: AiProvider | null = createAiProvider()
+  const provider: AiGateway = createGateway()
 
-  if (!provider) {
+  if (!provider.available) {
     return {
       response: 'The AI advisor is not configured. Please set up an AI provider in your integrations settings.',
       citations: [],

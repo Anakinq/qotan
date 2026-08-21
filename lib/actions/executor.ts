@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { rpcCreateOrder, rpcSetOrderNotes, rpcSetOrderStatus } from '@/lib/business/rpc'
 import type { OrderStatus } from '@/lib/types/database'
+import { dispatchAutomationEvent } from '@/lib/automation/dispatch-hook'
 
 import type { ActionContext, ActionExecuteOutcome, ActionName, ActionRequestRowLike, ActionResult, CreateOrderParameters, CancelOrderParameters, UpdateOrderParameters } from './types'
 import { ActionError, actionErrorFromRpcFailure } from './errors'
@@ -134,6 +135,21 @@ async function executeCreateOrder(ctx: ActionContext, row: ActionRequestRowLike)
     }
     throw actionErrorFromRpcFailure(confirm)
   }
+
+  // Automation dispatch: order.created
+  dispatchAutomationEvent({
+    supabase: ctx.supabase,
+    businessId: ctx.businessId,
+    triggerType: 'order.created',
+    entityId: create.order_id,
+    entityType: 'order',
+    context: {
+      orderNumber: create.order_number,
+      total: create.total,
+      currency: lines[0]?.currency ?? 'NGN',
+      customerId,
+    },
+  })
 
   return {
     auditRecordId: create.order_id,

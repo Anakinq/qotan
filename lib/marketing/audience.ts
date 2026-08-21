@@ -7,6 +7,8 @@
  * This module never queries product data or exposes cost/margin information.
  */
 
+import { logger } from '@/lib/logger'
+
 import type { TargetSegment } from './types'
 import { segmentCustomer, type CustomerSegment } from '@/lib/customers/segmentation'
 import { computeCustomerIntelligence, type OrderInput } from '@/lib/customers/intelligence'
@@ -67,7 +69,7 @@ async function resolveAllCustomers(
     .eq('business_id', businessId)
 
   if (error) {
-    console.error('Failed to resolve all customers:', error.message)
+    logger.error('Failed to resolve all customers', { businessId, error: error.message })
     return []
   }
 
@@ -104,7 +106,7 @@ async function resolveSegmentedCustomers(
     .eq('business_id', businessId)
 
   if (customerError) {
-    console.error('Failed to fetch customers for segmentation:', customerError.message)
+    logger.error('Failed to fetch customers for segmentation', { businessId, error: customerError.message })
     return []
   }
 

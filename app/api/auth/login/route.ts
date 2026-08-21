@@ -2,10 +2,28 @@ import { NextResponse } from 'next/server'
 
 import { signInSchema } from '@/lib/validation/schemas'
 import { createServerSupabaseClient } from '@/lib/auth/supabase-server'
+import { withCorrelation } from '@/lib/correlation'
 import { logger } from '@/lib/logger'
+import { authRateLimiter } from '@/lib/rate-limit'
 
-export async function POST(request: Request) {
+function getClientIp(request: Request): string {
+  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? request.headers.get('x-real-ip')
+    ?? 'unknown'
+}
+
+export const POST = withCorrelation(async (request: Request) => {
   try {
+    const ip = getClientIp(request)
+    const rateLimit = authRateLimiter.check(`login:${ip}`)
+    if (!rateLimit.allowed) {
+      logger.warn('Login rate limited', { ip, retryAfterSeconds: rateLimit.retryAfterSeconds })
+      return NextResponse.json(
+        { error: 'Too many requests. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } },
+      )
+    }
+
     const body = await request.json()
     const parsed = signInSchema.safeParse(body)
 
@@ -45,4 +63,4 @@ export async function POST(request: Request) {
     logger.error('Login error', { error: err instanceof Error ? err.message : 'Unknown error' })
     return NextResponse.json({ error: 'Unable to process login request' }, { status: 500 })
   }
-}
+})

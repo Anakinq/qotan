@@ -2,8 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import type { AnalyticsSnapshot } from './types'
 
-vi.mock('@/lib/ai/provider-factory', () => ({
-  createAiProvider: vi.fn(),
+vi.mock('@/lib/ai/gateway', () => ({
+  createGateway: vi.fn(),
 }))
 
 vi.mock('@/lib/ai/config', () => ({
@@ -13,9 +13,10 @@ vi.mock('@/lib/ai/config', () => ({
     maxTokens: 512,
     timeoutMs: 30000,
   })),
+  getProviderName: vi.fn(() => 'openai'),
 }))
 
-import { createAiProvider } from '@/lib/ai/provider-factory'
+import { createGateway } from '@/lib/ai/gateway'
 import { advisorTurn } from './advisor'
 
 function managerSnapshot(overrides: Partial<AnalyticsSnapshot> = {}): AnalyticsSnapshot {
@@ -74,7 +75,10 @@ describe('advisorTurn', () => {
   })
 
   it('returns a helpful message when AI provider is not configured', async () => {
-    vi.mocked(createAiProvider).mockReturnValue(null)
+    vi.mocked(createGateway).mockReturnValue({
+      available: false,
+      generateResponse: vi.fn(),
+    } as never)
     const snapshot = managerSnapshot()
     const result = await advisorTurn(snapshot, [], 'What is my revenue?')
     expect(result.response).toContain('not configured')
@@ -83,7 +87,8 @@ describe('advisorTurn', () => {
 
   it('calls the AI provider with the snapshot context', async () => {
     const mockGenerate = vi.fn().mockResolvedValue({ text: 'Your revenue is 10,000 NGN.' })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 
@@ -101,7 +106,8 @@ describe('advisorTurn', () => {
 
   it('includes profit data in system prompt for managers', async () => {
     const mockGenerate = vi.fn().mockResolvedValue({ text: 'Your margin is 50%.' })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 
@@ -115,7 +121,8 @@ describe('advisorTurn', () => {
 
   it('excludes profit data from system prompt for non-managers', async () => {
     const mockGenerate = vi.fn().mockResolvedValue({ text: 'I cannot see margin data.' })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 
@@ -129,7 +136,8 @@ describe('advisorTurn', () => {
 
   it('includes conversation history in the request', async () => {
     const mockGenerate = vi.fn().mockResolvedValue({ text: 'Revenue is 10,000.' })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 
@@ -148,7 +156,8 @@ describe('advisorTurn', () => {
 
   it('limits history to 20 messages', async () => {
     const mockGenerate = vi.fn().mockResolvedValue({ text: 'Ok' })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 
@@ -166,7 +175,8 @@ describe('advisorTurn', () => {
     const mockGenerate = vi.fn().mockResolvedValue({
       text: 'Your revenue is strong and inventory looks good. Customer segments are growing.',
     })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 
@@ -178,7 +188,8 @@ describe('advisorTurn', () => {
 
   it('uses a low temperature for deterministic responses', async () => {
     const mockGenerate = vi.fn().mockResolvedValue({ text: 'Ok' })
-    vi.mocked(createAiProvider).mockReturnValue({
+    vi.mocked(createGateway).mockReturnValue({
+      available: true,
       generateResponse: mockGenerate,
     } as never)
 

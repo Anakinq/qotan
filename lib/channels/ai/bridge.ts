@@ -1,5 +1,5 @@
 /**
- * Channel AI bridge (Phase 4.4C).
+ * Channel AI bridge (Phase 4.4C + Phase 12 deterministic engine).
  *
  * Connects a claimed channel_messages row to the AI customer agent via the
  * canonical `runAgentTurn` (NEVER the HTTP-facing generateAgentResponse). It
@@ -9,6 +9,8 @@
  *   * renders a display-safe channel context section for the system prompt
  *   * runs the turn with userId null (a channel sender is never a member) and a
  *     channel-scoped rate-limit key
+ *   * when no AI provider is configured, the deterministic engine handles the
+ *     turn internally (Phase 12)
  *   * on success links the ai_messages transcript ids onto the channel row
  *   * on failure records a safe structured error and audits the outcome
  *
@@ -196,6 +198,7 @@ async function processClaimedMessage(
     customerId,
   })
 
+  // Run through agent: deterministic-first, then AI provider if available
   try {
     const deps = opts.deps ?? createAgentDeps()
     const result = await runAgentTurn(
@@ -224,6 +227,32 @@ async function processClaimedMessage(
       action: CHANNEL_AUDIT_EVENTS.aiCompleted,
       metadata: { messageId, conversationId, attempt },
     })
+
+    // -------------------------------------------------------------------
+    // Phase 14 — Outbound safety guard (Guard B)
+    //
+    // If the conversation was escalated during AI processing (race:
+    // AI starts → human takes over → AI finishes), do NOT deliver the
+    // AI response to the customer.  The message is already persisted in
+    // ai_messages for the audit trail, but the outbound is suppressed.
+    // -------------------------------------------------------------------
+    if (conversationId) {
+      const statusCheck = await admin
+        .from('ai_conversations')
+        .select('status')
+        .eq('business_id', businessId)
+        .eq('id', conversationId)
+        .maybeSingle()
+
+      if (statusCheck.data?.status === 'escalated') {
+        logger.info('AI outbound suppressed — conversation handed over to human', {
+          businessId,
+          conversationId,
+          messageId,
+        })
+        return { messageId, status: 'completed' }
+      }
+    }
 
     // Phase 4.4D: enqueue the assistant output for outbound delivery. This is a
     // follow-on to a completed turn, so a failure here is logged and never

@@ -108,7 +108,7 @@ function waMessage(overrides: Partial<InboundMessage> = {}): InboundMessage {
     senderId: '+2348012345678',
     senderName: 'Ada',
     messageType: 'text',
-    text: 'where is my order',
+    text: 'I want two suya',
     timestamp: '2026-08-01T10:00:00.000Z',
     direction: 'inbound',
     metadata: {},

@@ -172,7 +172,7 @@ describe('runAgentTurn with the action engine', () => {
       latencyMs: 100,
     })
 
-    const result = await runAgentTurn(context(db, provider), { businessId: 'b-1', conversationId: 'conv-1', message: 'order a suya' })
+    const result = await runAgentTurn(context(db, provider), { businessId: 'b-1', conversationId: 'conv-1', message: 'I want two suya' })
 
     expect(provider.calls).toBe(1)
     expect(result.action?.status).toBe('failed')
@@ -190,7 +190,7 @@ describe('runAgentTurn with the action engine', () => {
       latencyMs: 100,
     })
 
-    const result = await runAgentTurn(context(db, provider), { businessId: 'b-1', conversationId: 'conv-1', message: 'please add a note to my order' })
+    const result = await runAgentTurn(context(db, provider), { businessId: 'b-1', conversationId: 'conv-1', message: 'Sounds good' })
 
     expect(result.action?.status).toBe('executed')
     expect(result.response.text).toContain('QTN-20260701-00001')

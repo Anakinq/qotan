@@ -7,7 +7,7 @@
  */
 
 import { getAiApiKey, getAiModelConfig, isAiConfigured } from '@/lib/ai/config'
-import { OpenAiProvider } from '@/lib/ai/openai-provider'
+import { OpenAiProvider } from '@/lib/ai/providers/openai'
 import type { AiProvider } from '@/lib/ai/types'
 
 export function createAiProvider(): AiProvider | null {

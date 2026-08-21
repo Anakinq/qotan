@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 
 import { createServerSupabaseClient } from '@/lib/auth/supabase-server'
-import { requireBusinessAccess, isProtectedContext } from '@/lib/auth/route-protection'
+import { requireBusinessAccess, requireBusinessManagerAccess, isProtectedContext } from '@/lib/auth/route-protection'
 import { aiConversationUpdateSchema } from '@/lib/validation/schemas'
 import { logger } from '@/lib/logger'
+import { loadConversationDetail, updateConversationStatus, assignConversation, unassignConversation } from '@/lib/conversations/engine'
+import { ConversationStateError, ConversationNotFoundError, ConversationAssignmentError } from '@/lib/conversations/errors'
 
 function getIds(request: Request) {
   const url = new URL(request.url)
@@ -27,38 +29,15 @@ export async function GET(request: Request) {
     }
 
     const supabase = await createServerSupabaseClient()
+    const detail = await loadConversationDetail(supabase, businessId, conversationId)
 
-    const { data: conversation, error } = await supabase
-      .from('ai_conversations')
-      .select('id, business_id, customer_id, external_id, channel, status, title, created_at, updated_at')
-      .eq('id', conversationId)
-      .eq('business_id', businessId)
-      .maybeSingle()
-
-    if (error) {
-      logger.error('AI conversation detail failed', { businessId, conversationId, error: error.message })
-      return NextResponse.json({ error: 'Unable to fetch conversation' }, { status: 500 })
-    }
-
-    if (!conversation) {
+    if (!detail) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
     }
 
-    const { data: messages, error: messagesError } = await supabase
-      .from('ai_messages')
-      .select('id, conversation_id, business_id, role, content, metadata, created_at')
-      .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: true })
-      .limit(200)
-
-    if (messagesError) {
-      logger.error('AI conversation messages failed', { businessId, conversationId, error: messagesError.message })
-      return NextResponse.json({ error: 'Unable to fetch messages' }, { status: 500 })
-    }
-
-    return NextResponse.json({ ok: true, data: { ...conversation, messages: messages ?? [] } })
+    return NextResponse.json({ ok: true, data: detail })
   } catch (err) {
-    logger.error('Get AI conversation error', { error: err instanceof Error ? err.message : 'Unknown error' })
+    logger.error('Get conversation error', { error: err instanceof Error ? err.message : 'Unknown error' })
     return NextResponse.json({ error: 'Unable to fetch conversation' }, { status: 500 })
   }
 }
@@ -71,7 +50,9 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'businessId and conversationId are required' }, { status: 400 })
     }
 
-    const auth = await requireBusinessAccess(businessId)
+    // Phase 14: Conversation status and assignment changes require manager access.
+    // Staff can still view conversations (GET), but cannot alter lifecycle state.
+    const auth = await requireBusinessManagerAccess(businessId)
 
     if (!isProtectedContext(auth)) {
       return auth
@@ -86,30 +67,61 @@ export async function PATCH(request: Request) {
 
     const supabase = await createServerSupabaseClient()
 
-    const update: Record<string, unknown> = {}
-    if (parsed.data.status !== undefined) update.status = parsed.data.status
-    if (parsed.data.title !== undefined) update.title = parsed.data.title
-
-    const { data: conversation, error } = await supabase
-      .from('ai_conversations')
-      .update(update)
-      .eq('id', conversationId)
-      .eq('business_id', businessId)
-      .select('id, business_id, customer_id, external_id, channel, status, title, created_at, updated_at')
-      .maybeSingle()
-
-    if (error) {
-      logger.error('AI conversation update failed', { businessId, conversationId, error: error.message })
-      return NextResponse.json({ error: 'Unable to update conversation' }, { status: 500 })
+    // Handle status transitions via conversation engine
+    if (parsed.data.status !== undefined) {
+      try {
+        await updateConversationStatus(supabase, businessId, conversationId, parsed.data.status, auth.userId)
+      } catch (err) {
+        if (err instanceof ConversationStateError) {
+          return NextResponse.json({ error: err.message }, { status: 409 })
+        }
+        if (err instanceof ConversationNotFoundError) {
+          return NextResponse.json({ error: err.message }, { status: 404 })
+        }
+        throw err
+      }
     }
 
-    if (!conversation) {
+    // Handle assignment via conversation engine
+    if (parsed.data.assigned_to !== undefined) {
+      try {
+        if (parsed.data.assigned_to === null) {
+          await unassignConversation(supabase, businessId, conversationId)
+        } else {
+          await assignConversation(supabase, businessId, conversationId, parsed.data.assigned_to)
+        }
+      } catch (err) {
+        if (err instanceof ConversationAssignmentError) {
+          return NextResponse.json({ error: err.message }, { status: 400 })
+        }
+        throw err
+      }
+    }
+
+    // Handle title update directly
+    if (parsed.data.title !== undefined) {
+      const { error } = await supabase
+        .from('ai_conversations')
+        .update({ title: parsed.data.title })
+        .eq('id', conversationId)
+        .eq('business_id', businessId)
+
+      if (error) {
+        logger.error('Conversation title update failed', { conversationId, error: error.message })
+        return NextResponse.json({ error: 'Unable to update conversation title' }, { status: 500 })
+      }
+    }
+
+    // Return updated conversation
+    const detail = await loadConversationDetail(supabase, businessId, conversationId)
+
+    if (!detail) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
     }
 
-    return NextResponse.json({ ok: true, message: 'Conversation updated', data: conversation })
+    return NextResponse.json({ ok: true, message: 'Conversation updated', data: detail })
   } catch (err) {
-    logger.error('Update AI conversation error', { error: err instanceof Error ? err.message : 'Unknown error' })
+    logger.error('Update conversation error', { error: err instanceof Error ? err.message : 'Unknown error' })
     return NextResponse.json({ error: 'Unable to update conversation' }, { status: 500 })
   }
 }

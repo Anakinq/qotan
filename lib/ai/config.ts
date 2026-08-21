@@ -22,6 +22,7 @@ export const DEFAULT_TEMPERATURE = 0.4
 export const DEFAULT_MAX_TOKENS = 512
 export const DEFAULT_TIMEOUT_MS = 30_000
 export const DEFAULT_RETRY_COUNT = 2
+export const DEFAULT_PROVIDER_NAME = 'openai'
 
 const PLACEHOLDER_MARKERS = ['changeme', 'placeholder', 'your-key', 'sk-replace', 'xxx']
 
@@ -62,4 +63,13 @@ export function getAiApiKey(env: AiEnv = process.env): string | null {
 export function getHistoryMessageLimit(env: AiEnv = process.env): number {
   const value = numberFromEnv(env.OPENAI_HISTORY_LIMIT, 20)
   return Math.max(2, Math.min(value, 100))
+}
+
+/**
+ * Name of the active AI provider (e.g. 'openai', 'anthropic', 'openrouter').
+ * Defaults to 'openai' when not set. The gateway uses this to select the
+ * correct provider from the registry.
+ */
+export function getProviderName(env: AiEnv = process.env): string {
+  return env.AI_PROVIDER?.trim() || DEFAULT_PROVIDER_NAME
 }

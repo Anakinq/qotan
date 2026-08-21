@@ -17,6 +17,8 @@ export interface OutboundHttpResponse {
   ok: boolean
   /** Best-effort parsed JSON body, or null when absent/unparseable. */
   body: unknown
+  /** Raw response headers (lowercased keys). */
+  headers: Record<string, string>
 }
 
 /** Minimal fetch init shape used by the provider adapters. */
@@ -59,7 +61,12 @@ export async function outboundFetch(
       }
     }
 
-    return { status: response.status, ok: response.ok, body }
+    const headers: Record<string, string> = {}
+    response.headers.forEach((value, key) => {
+      headers[key.toLowerCase()] = value
+    })
+
+    return { status: response.status, ok: response.ok, body, headers }
   } finally {
     clearTimeout(timer)
   }
@@ -71,43 +78,51 @@ export function isOutboundSuccess(status: number): boolean {
 }
 
 /**
+ * Parse a Retry-After header value into seconds. Accepts both integer seconds
+ * and HTTP-date formats. Returns undefined when the header is absent or
+ * unparseable. Floors to a minimum of 1 second.
+ */
+export function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value) return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return undefined
+
+  const asInt = Number(trimmed)
+  if (Number.isFinite(asInt) && asInt >= 0) {
+    return Math.max(1, Math.ceil(asInt))
+  }
+
+  try {
+    const date = new Date(trimmed)
+    if (Number.isNaN(date.getTime())) return undefined
+    const seconds = Math.ceil((date.getTime() - Date.now()) / 1000)
+    return Math.max(1, seconds)
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Classify an HTTP status into a typed outbound failure. 4xx (other than the
  * retryable 429) are configuration/recipient problems — permanent. 5xx and 429
  * are retryable. Providers with richer body semantics refine this by inspecting
  * their own body before (or after) calling here.
  */
-export function classifyOutboundHttpStatus(status: number): ChannelOutboundError {
+export function classifyOutboundHttpStatus(
+  status: number,
+  retryAfterSeconds?: number,
+): ChannelOutboundError {
   if (status === 401 || status === 403) {
-    return new ChannelOutboundError('Provider rejected the outbound credentials.', {
-      code: 'OUTBOUND_AUTH',
-      retryable: false,
-      statusCode: status,
-    })
+    return ChannelOutboundError.auth('Provider rejected the outbound credentials.')
   }
   if (status === 404) {
-    return new ChannelOutboundError('Provider endpoint or recipient was not found.', {
-      code: 'OUTBOUND_NOT_FOUND',
-      retryable: false,
-      statusCode: status,
-    })
+    return ChannelOutboundError.invalidRecipient('Provider endpoint or recipient was not found.')
   }
   if (status === 429) {
-    return new ChannelOutboundError('Provider rate limited the outbound request.', {
-      code: 'OUTBOUND_RATE_LIMITED',
-      retryable: true,
-      statusCode: status,
-    })
+    return ChannelOutboundError.rateLimited('Provider rate limited the outbound request.', status, retryAfterSeconds)
   }
   if (status >= 500) {
-    return new ChannelOutboundError('Provider service is unavailable.', {
-      code: 'OUTBOUND_UNAVAILABLE',
-      retryable: true,
-      statusCode: status,
-    })
+    return ChannelOutboundError.unavailable('Provider service is unavailable.')
   }
-  return new ChannelOutboundError('Provider rejected the outbound request.', {
-    code: 'OUTBOUND_INVALID_REQUEST',
-    retryable: false,
-    statusCode: status,
-  })
+  return ChannelOutboundError.fromCode('OUTBOUND_INVALID_REQUEST', 'Provider rejected the outbound request.', status)
 }

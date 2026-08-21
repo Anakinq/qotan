@@ -165,7 +165,7 @@ export class InstagramAdapter implements ChannelAdapter {
     }
     const recipient = message.externalConversationId
     if (!recipient) {
-      throw new ChannelOutboundError('Instagram outbound message has no recipient.', { code: 'INVALID_RECIPIENT' })
+      throw new ChannelOutboundError('Instagram outbound message has no recipient.', { code: 'OUTBOUND_INVALID_RECIPIENT' })
     }
     return sendMetaTextMessage({
       token: secret,

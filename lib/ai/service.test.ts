@@ -190,7 +190,7 @@ describe('runAgentTurn orchestration', () => {
 
     const result = await runAgentTurn(
       { ...context(), supabase: memberClient, admin: adminClient, deps: { ...context().deps, provider } },
-      { businessId: 'b-1', conversationId: 'conv-1', message: 'Do you deliver?' },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'What do you recommend?' },
     )
 
     expect(result.userMessageId).toBe('msg-user')
@@ -205,7 +205,7 @@ describe('runAgentTurn orchestration', () => {
     expect(assistantInsert.payload.role).toBe('assistant')
     expect(assistantMetadata.provider).toBe('fake')
     expect(assistantMetadata.model).toBe('gpt-4o-mini')
-    expect(assistantMetadata.query_type).toBe('DELIVERY')
+    expect(assistantMetadata.query_type).toBe('PRODUCT_RECOMMENDATION')
     expect(assistantMetadata.retrieval_latency_ms).toBeGreaterThanOrEqual(0)
     expect(assistantMetadata).not.toHaveProperty('apiKey')
     expect(assistantMetadata).not.toHaveProperty('authorization')
@@ -218,8 +218,8 @@ describe('runAgentTurn orchestration', () => {
       { ...context(), supabase: fakeSupabase(db), deps: { ...context().deps, provider } },
       { businessId: 'b-1', conversationId: 'conv-1', message: 'Do you deliver?' },
     )
-    expect(result.queryType).toBe('DELIVERY')
-    expect(result.sources).toEqual(['Delivery'])
+    expect(result.queryType).toBe('DELIVERY_AVAILABILITY')
+    expect(result.sources).toEqual(['business_delivery'])
   })
 
   it('records order intent metadata but never exposes order data without a verified customer', async () => {
@@ -253,7 +253,7 @@ describe('runAgentTurn orchestration', () => {
       { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the status of my order QTN-20240715-00123?' },
     )
     expect(result.queryType).toBe('ORDER_STATUS')
-    expect(result.sources).toContain('Order')
+    expect(result.sources).toContain('orders')
   })
 
   it('refuses a conversation from another business', async () => {

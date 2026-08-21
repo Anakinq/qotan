@@ -400,14 +400,17 @@ export const aiConversationCreateSchema = z.object({
 
 export const aiConversationUpdateSchema = z
   .object({
-    status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
+    status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business', 'escalated', 'resolved']).optional(),
     title: z.string().trim().max(200).nullable().optional(),
+    assigned_to: z.string().uuid().nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required' })
 
 export const aiConversationListQuerySchema = z.object({
-  status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
+  status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business', 'escalated', 'resolved']).optional(),
   channel: channelTypeSchema.optional(),
+  assigned_to: z.string().uuid().optional(),
+  unread: z.coerce.boolean().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 })
@@ -479,7 +482,8 @@ export const channelWebhookRegisterSchema = z.object({
 /** Bounded page sizes keep list scans predictable. */
 export const channelConversationListQuerySchema = z.object({
   channel: channelTypeSchema.optional(),
-  status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business']).optional(),
+  status: z.enum(['open', 'closed', 'waiting_for_customer', 'waiting_for_business', 'escalated', 'resolved']).optional(),
+  assigned_to: z.string().uuid().optional(),
   unread: z.coerce.boolean().optional(),
   search: z.string().trim().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -657,4 +661,20 @@ export const advisorMessageSchema = z.object({
     )
     .max(20)
     .optional(),
+})
+
+// ---------------------------------------------------------------------------
+// Phase 13 — Teach QOTAN
+// ---------------------------------------------------------------------------
+
+export const teachCreateSchema = z.object({
+  message: z.string().trim().min(1, 'Message is required').max(2000),
+})
+
+export const teachProposalIdParamSchema = z.object({
+  proposalId: z.string().uuid('Invalid proposal ID'),
+})
+
+export const teachConfirmRejectSchema = z.object({
+  action: z.enum(['confirm', 'reject']),
 })

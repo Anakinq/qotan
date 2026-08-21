@@ -2,16 +2,34 @@ import { NextResponse } from 'next/server'
 
 import { signUpSchema } from '@/lib/validation/schemas'
 import { createServerSupabaseClient, createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { withCorrelation } from '@/lib/correlation'
 import { uniqueBusinessSlug } from '@/lib/slug'
 import { auditContextFromRequest, writeAuditLog } from '@/lib/audit'
 import { logger } from '@/lib/logger'
+import { authRateLimiter } from '@/lib/rate-limit'
 
 function safeCleanup(promise: PromiseLike<unknown>) {
   return Promise.resolve(promise).catch(() => null)
 }
 
-export async function POST(request: Request) {
+function getClientIp(request: Request): string {
+  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? request.headers.get('x-real-ip')
+    ?? 'unknown'
+}
+
+export const POST = withCorrelation(async (request: Request) => {
   try {
+    const ip = getClientIp(request)
+    const rateLimit = authRateLimiter.check(`signup:${ip}`)
+    if (!rateLimit.allowed) {
+      logger.warn('Signup rate limited', { ip, retryAfterSeconds: rateLimit.retryAfterSeconds })
+      return NextResponse.json(
+        { error: 'Too many requests. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } },
+      )
+    }
+
     const body = await request.json()
     const parsed = signUpSchema.safeParse(body)
 
@@ -126,4 +144,4 @@ export async function POST(request: Request) {
     logger.error('Signup error', { error: err instanceof Error ? err.message : 'Unknown error' })
     return NextResponse.json({ error: 'Unable to process signup request' }, { status: 500 })
   }
-}
+})

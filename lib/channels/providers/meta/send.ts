@@ -22,7 +22,7 @@
 import type { OutboundMessage, SendResult } from '@/lib/channels/types'
 
 import { ChannelOutboundError } from '@/lib/channels/outbound/errors'
-import { classifyOutboundHttpStatus, isOutboundSuccess, outboundFetch } from '@/lib/channels/outbound/http'
+import { classifyOutboundHttpStatus, isOutboundSuccess, outboundFetch, parseRetryAfter } from '@/lib/channels/outbound/http'
 
 export const META_GRAPH_VERSION = 'v21.0'
 export const META_GRAPH_BASE_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`
@@ -49,7 +49,11 @@ function extractMessageId(body: unknown): string | null {
 }
 
 /** Classify a Meta error body into a typed outbound failure. */
-export function classifyMetaSendError(status: number, body: unknown): ChannelOutboundError {
+export function classifyMetaSendError(
+  status: number,
+  body: unknown,
+  retryAfterSeconds?: number,
+): ChannelOutboundError {
   const error =
     typeof body === 'object' && body !== null ? (body as Record<string, unknown>).error : null
   const code = typeof error === 'object' && error !== null ? (error as Record<string, unknown>).code : null
@@ -57,34 +61,18 @@ export function classifyMetaSendError(status: number, body: unknown): ChannelOut
     typeof error === 'object' && error !== null ? (error as Record<string, unknown>).error_subcode : null
 
   if (code === 190 || status === 401 || status === 403) {
-    return new ChannelOutboundError('Meta rejected the outbound access token.', {
-      code: 'OUTBOUND_AUTH',
-      retryable: false,
-      statusCode: status,
-    })
+    return ChannelOutboundError.auth('Meta rejected the outbound access token.')
   }
   if (subcode === 131026 || code === 131030 || subcode === 1829108) {
-    return new ChannelOutboundError('The provider rejected the recipient.', {
-      code: 'OUTBOUND_INVALID_RECIPIENT',
-      retryable: false,
-      statusCode: status,
-    })
+    return ChannelOutboundError.invalidRecipient('The provider rejected the recipient.')
   }
   if (code === 4 || code === 80007 || code === 130429 || status === 429) {
-    return new ChannelOutboundError('Meta rate limited the outbound request.', {
-      code: 'OUTBOUND_RATE_LIMITED',
-      retryable: true,
-      statusCode: status,
-    })
+    return ChannelOutboundError.rateLimited('Meta rate limited the outbound request.', status, retryAfterSeconds)
   }
   if (code === 1 || code === 2 || status >= 500) {
-    return new ChannelOutboundError('Meta service is temporarily unavailable.', {
-      code: 'OUTBOUND_UNAVAILABLE',
-      retryable: true,
-      statusCode: status,
-    })
+    return ChannelOutboundError.unavailable('Meta service is temporarily unavailable.')
   }
-  return classifyOutboundHttpStatus(status)
+  return classifyOutboundHttpStatus(status, retryAfterSeconds)
 }
 
 export interface SendMetaMessageInput {
@@ -109,5 +97,6 @@ export async function sendMetaTextMessage(input: SendMetaMessageInput): Promise<
   if (isOutboundSuccess(response.status)) {
     return { ok: true, providerMessageId: extractMessageId(response.body) }
   }
-  throw classifyMetaSendError(response.status, response.body)
+  const retryAfter = parseRetryAfter(response.headers['retry-after'])
+  throw classifyMetaSendError(response.status, response.body, retryAfter)
 }

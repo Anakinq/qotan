@@ -13,6 +13,8 @@
 
 import { CampaignStateError, MarketingAuthorizationError } from './errors'
 import { CAMPAIGN_STATUSES } from './constants'
+import { dispatchAutomationEvent } from '@/lib/automation/dispatch-hook'
+import { logger } from '@/lib/logger'
 import type { CampaignStatus } from './types'
 
 // ---------------------------------------------------------------------------
@@ -113,6 +115,18 @@ export async function transitionCampaignStatus(
   // Audit log
   const action = `campaign.${toStatus === 'pending_approval' ? 'submitted_for_approval' : toStatus}`
   await auditCampaignTransition(supabase, businessId, campaignId, action, fromStatus, toStatus, userId)
+
+  // Automation dispatch: campaign.published
+  if (toStatus === 'published') {
+    dispatchAutomationEvent({
+      supabase,
+      businessId,
+      triggerType: 'campaign.published',
+      entityId: campaignId,
+      entityType: 'campaign',
+      context: { from: fromStatus, to: toStatus },
+    })
+  }
 }
 
 /**
@@ -141,6 +155,6 @@ async function auditCampaignTransition(
     })
   } catch {
     // Audit failures are non-blocking — log but don't throw
-    console.error(`Failed to audit campaign transition: ${action}`)
+    logger.error('Failed to audit campaign transition', { action, businessId, campaignId, fromStatus, toStatus })
   }
 }

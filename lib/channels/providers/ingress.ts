@@ -135,6 +135,9 @@ export async function handleWebhookPost(
   }
 
   if (accepted > 0) {
+    // Fire-and-forget: AI processing runs in the background. The 200 ACK is
+    // returned to the provider immediately — the provider timeout is never
+    // threatened by AI latency. CAS claiming makes concurrent sweeps harmless.
     scheduleChannelAiProcessing(admin, businessId, connection.channel)
   }
 

@@ -26,7 +26,7 @@ import { constantTimeEqual } from './security'
 import type { ChannelAdapter, InboundMessage, OutboundMessage, SendResult, WebhookPayload } from '@/lib/channels/types'
 import { ChannelInputError, ChannelVerificationError } from '@/lib/channels/errors'
 import { ChannelOutboundError } from '@/lib/channels/outbound/errors'
-import { classifyOutboundHttpStatus, isOutboundSuccess, outboundFetch } from '@/lib/channels/outbound/http'
+import { classifyOutboundHttpStatus, isOutboundSuccess, outboundFetch, parseRetryAfter } from '@/lib/channels/outbound/http'
 import type { ChannelType } from '@/lib/channels/types'
 
 export const TELEGRAM_SECRET_TOKEN_HEADER = 'x-telegram-bot-api-secret-token'
@@ -148,25 +148,21 @@ export function extractTelegramMessageId(body: unknown): string | null {
  * failure; 401/403 are auth; everything else falls through to HTTP status
  * classification.
  */
-export function classifyTelegramError(status: number, body: unknown): ChannelOutboundError {
+export function classifyTelegramError(
+  status: number,
+  body: unknown,
+  retryAfterSeconds?: number,
+): ChannelOutboundError {
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null
   const errorCode = typeof record?.error_code === 'number' ? record.error_code : null
   const description = typeof record?.description === 'string' ? record.description : ''
   if (errorCode === 400 && /chat not found/i.test(description)) {
-    return new ChannelOutboundError('Telegram rejected the recipient chat.', {
-      code: 'OUTBOUND_INVALID_RECIPIENT',
-      retryable: false,
-      statusCode: status,
-    })
+    return ChannelOutboundError.invalidRecipient('Telegram rejected the recipient chat.')
   }
   if (errorCode === 401 || errorCode === 403) {
-    return new ChannelOutboundError('Telegram rejected the outbound bot token.', {
-      code: 'OUTBOUND_AUTH',
-      retryable: false,
-      statusCode: status,
-    })
+    return ChannelOutboundError.auth('Telegram rejected the outbound bot token.')
   }
-  return classifyOutboundHttpStatus(status)
+  return classifyOutboundHttpStatus(status, retryAfterSeconds)
 }
 
 export class TelegramAdapter implements ChannelAdapter {
@@ -200,7 +196,7 @@ export class TelegramAdapter implements ChannelAdapter {
     }
     const recipient = message.externalConversationId
     if (!recipient) {
-      throw new ChannelOutboundError('Telegram outbound message has no recipient.', { code: 'INVALID_RECIPIENT' })
+      throw new ChannelOutboundError('Telegram outbound message has no recipient.', { code: 'OUTBOUND_INVALID_RECIPIENT' })
     }
 
     const response = await outboundFetch(`${TELEGRAM_API_BASE_URL}/bot${secret.trim()}/sendMessage`, {
@@ -212,6 +208,7 @@ export class TelegramAdapter implements ChannelAdapter {
     if (isOutboundSuccess(response.status)) {
       return { ok: true, providerMessageId: extractTelegramMessageId(response.body) }
     }
-    throw classifyTelegramError(response.status, response.body)
+    const retryAfter = parseRetryAfter(response.headers['retry-after'])
+    throw classifyTelegramError(response.status, response.body, retryAfter)
   }
 }

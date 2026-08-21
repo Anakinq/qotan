@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  AlertTriangle,
   Bot,
   CheckCheck,
   CornerUpLeft,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Shield,
 } from 'lucide-react'
 
 import { AiChatPanel } from '@/components/ai-chat-panel'
@@ -17,6 +19,7 @@ import type { BusinessRole } from '@/lib/types/database'
 
 type ChannelType = 'web' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'tiktok' | 'email'
 type DeliveryStatus = 'pending' | 'sent' | 'failed'
+type ConversationStatus = 'open' | 'closed' | 'waiting_for_customer' | 'waiting_for_business' | 'escalated' | 'resolved'
 
 interface InboxContact {
   displayName: string | null
@@ -37,6 +40,8 @@ interface InboxConversationListItem {
   status: string
   title: string | null
   contact: InboxContact
+  assignedTo: string | null
+  assignedAt: string | null
   unread: boolean
   unreadCount: number
   messageCount: number
@@ -70,6 +75,8 @@ interface InboxConversationDetail {
   channel: ChannelType
   status: string
   title: string | null
+  assignedTo: string | null
+  assignedAt: string | null
   createdAt: string
   updatedAt: string
   contact: InboxContact
@@ -110,6 +117,33 @@ const CONNECTION_STATUS_STYLE: Record<string, string> = {
   disconnecting: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
 }
 
+const STATUS_LABELS: Record<ConversationStatus, string> = {
+  open: 'Open',
+  closed: 'Closed',
+  waiting_for_customer: 'Waiting for customer',
+  waiting_for_business: 'Waiting for business',
+  escalated: 'Escalated',
+  resolved: 'Resolved',
+}
+
+const STATUS_STYLE: Record<ConversationStatus, string> = {
+  open: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
+  closed: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
+  waiting_for_customer: 'bg-[#fff6e5] text-[#9a6b1f] border-[#f3dfb6]',
+  waiting_for_business: 'bg-[#eeefff] text-[#4f4bc9] border-[#d5d5f0]',
+  escalated: 'bg-[#fff0ed] text-[#b4553f] border-[#f3d4cd]',
+  resolved: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
+}
+
+const STATUS_OPTIONS: ConversationStatus[] = [
+  'open',
+  'waiting_for_customer',
+  'waiting_for_business',
+  'escalated',
+  'resolved',
+  'closed',
+]
+
 async function jsonFetch(url: string, init?: Parameters<typeof fetch>[1]) {
   const response = await fetch(url, init)
   const data = await response.json().catch(() => ({}))
@@ -134,7 +168,7 @@ function initials(name: string): string {
     .join('')
 }
 
-export function InboxPanel({ businessId, role }: { businessId: string; role: BusinessRole }) {
+export function InboxPanel({ businessId, role, userId }: { businessId: string; role: BusinessRole; userId: string }) {
   const isManager = role === 'owner' || role === 'admin'
 
   const [mode, setMode] = useState<'inbox' | 'ai'>('inbox')
@@ -145,6 +179,7 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
   const [listLoading, setListLoading] = useState(false)
 
   const [channel, setChannel] = useState<ChannelType | 'all'>('all')
+  const [statusFilter, setStatusFilter] = useState<ConversationStatus | 'all'>('all')
   const [unread, setUnread] = useState<'all' | 'unread' | 'read'>('all')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -157,6 +192,10 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
 
+  const [statusUpdating, setStatusUpdating] = useState(false)
+  const [handoverLoading, setHandoverLoading] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+
   const threadRef = useRef<HTMLDivElement>(null)
   const clientMessageIdRef = useRef<string>(crypto.randomUUID())
 
@@ -165,6 +204,7 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
     setListError(null)
     const query = new URLSearchParams({ businessId, page: String(page), pageSize: String(pageSize) })
     if (channel !== 'all') query.set('channel', channel)
+    if (statusFilter !== 'all') query.set('status', statusFilter)
     if (unread !== 'all') query.set('unread', String(unread === 'unread'))
     if (search.trim()) query.set('search', search.trim())
     const { ok, data } = await jsonFetch(`/api/business/channels/conversations?${query.toString()}`)
@@ -175,7 +215,7 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
     } else {
       setListError(data.error ?? 'Unable to load conversations')
     }
-  }, [businessId, channel, unread, search, page])
+  }, [businessId, channel, statusFilter, unread, search, page])
 
   useEffect(() => {
     loadList()
@@ -188,6 +228,7 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
   async function openConversation(conversationId: string) {
     setDetailLoading(true)
     setSendError(null)
+    setActionError(null)
     const { ok, data } = await jsonFetch(
       `/api/business/channels/conversations/${conversationId}?businessId=${businessId}`,
     )
@@ -239,6 +280,74 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
       loadList()
     } else {
       setSendError(data.error ?? 'Unable to send message')
+    }
+  }
+
+  async function changeStatus(newStatus: ConversationStatus) {
+    if (!detail || statusUpdating) return
+    setStatusUpdating(true)
+    setActionError(null)
+    const { ok, data } = await jsonFetch(
+      `/api/ai/conversations/${detail.conversationId}?businessId=${businessId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      },
+    )
+    setStatusUpdating(false)
+    if (ok) {
+      setDetail((current) => current ? { ...current, status: newStatus } : current)
+      setItems((current) =>
+        current.map((item) =>
+          item.conversationId === detail.conversationId ? { ...item, status: newStatus } : item,
+        ),
+      )
+    } else {
+      setActionError(data.error ?? 'Unable to change status')
+    }
+  }
+
+  // Phase 14: Take over — atomic assign + escalate (pauses AI)
+  async function takeOver() {
+    if (!detail || handoverLoading) return
+    setHandoverLoading(true)
+    setActionError(null)
+    const { ok, data } = await jsonFetch(
+      `/api/ai/conversations/${detail.conversationId}/handover?businessId=${businessId}`,
+      { method: 'POST' },
+    )
+    setHandoverLoading(false)
+    if (ok) {
+      // Refresh conversation detail
+      const refreshed = await jsonFetch(
+        `/api/business/channels/conversations/${detail.conversationId}?businessId=${businessId}`,
+      )
+      if (refreshed.ok) setDetail((current) => (current ? refreshed.data.data : current))
+      loadList()
+    } else {
+      setActionError(data.error ?? 'Unable to take over conversation')
+    }
+  }
+
+  // Phase 14: Hand back — unassign + un-escalate (resumes AI)
+  async function handBack() {
+    if (!detail || handoverLoading) return
+    setHandoverLoading(true)
+    setActionError(null)
+    const { ok, data } = await jsonFetch(
+      `/api/ai/conversations/${detail.conversationId}/handback?businessId=${businessId}`,
+      { method: 'POST' },
+    )
+    setHandoverLoading(false)
+    if (ok) {
+      const refreshed = await jsonFetch(
+        `/api/business/channels/conversations/${detail.conversationId}?businessId=${businessId}`,
+      )
+      if (refreshed.ok) setDetail((current) => (current ? refreshed.data.data : current))
+      loadList()
+    } else {
+      setActionError(data.error ?? 'Unable to hand back conversation')
     }
   }
 
@@ -294,6 +403,21 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
                 {label}
               </option>
             ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as ConversationStatus | 'all')
+            setPage(1)
+          }}
+          className="rounded-lg border border-[#e5e5eb] bg-white px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+        >
+          <option value="all">All statuses</option>
+          {STATUS_OPTIONS.map((s) => (
+            <option key={s} value={s}>
+              {STATUS_LABELS[s]}
+            </option>
+          ))}
         </select>
         <select
           value={unread}
@@ -357,7 +481,16 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
                     <p className={`mt-0.5 truncate text-[11px] ${item.unread ? 'text-[#202127]' : 'text-[#9a9ba7]'}`}>
                       {item.latestMessage?.text ?? (item.title || 'No messages yet')}
                     </p>
-                    <div className="mt-1 flex items-center gap-2 text-[10px] text-[#9a9ba7]">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[#9a9ba7]">
+                      {item.status === 'escalated' && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#fff0ed] px-1.5 py-0.5 text-[9px] font-semibold text-[#b4553f]">
+                          <AlertTriangle className="size-2.5" />
+                          Escalated
+                        </span>
+                      )}
+                      <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${STATUS_STYLE[item.status as ConversationStatus] ?? 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]'}`}>
+                        {STATUS_LABELS[item.status as ConversationStatus] ?? item.status}
+                      </span>
                       <span>{formatTime(item.lastActivityAt)}</span>
                       {item.latestMessage?.deliveryStatus && item.latestMessage.direction === 'outbound' && (
                         <span className={`rounded-full border px-1.5 py-0.5 ${DELIVERY_STATUS_STYLE[item.latestMessage.deliveryStatus]}`}>
@@ -365,6 +498,12 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
                         </span>
                       )}
                       {item.unread && <span className="font-semibold text-[#e04f3f]">{item.unreadCount} new</span>}
+                      {item.assignedTo && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eeefff] px-1.5 py-0.5 text-[9px] font-medium text-[#4f4bc9]">
+                          <Shield className="size-2.5" />
+                          Assigned
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>
@@ -408,29 +547,87 @@ export function InboxPanel({ businessId, role }: { businessId: string; role: Bus
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between border-b border-[#eeeef2] px-5 py-4">
-                <div>
-                  <p className="text-sm font-semibold">
-                    {detail.contact.displayName || detail.contact.customerName || 'Unknown contact'}
-                  </p>
-                  <div className="mt-1 flex items-center gap-2 text-[11px] text-[#9a9ba7]">
-                    <span className="rounded border border-[#e0e0e6] px-1.5 py-0.5 text-[10px] font-medium uppercase">
-                      {CHANNEL_LABELS[detail.channel] ?? detail.channel}
-                    </span>
-                    <span className={`rounded-full border px-1.5 py-0.5 ${CONNECTION_STATUS_STYLE[detail.channelState.connectionStatus] ?? CONNECTION_STATUS_STYLE.disconnected}`}>
-                      {detail.channelState.connectionStatus}
-                    </span>
-                    {detail.title && <span className="truncate">{detail.title}</span>}
+              <div className="border-b border-[#eeeef2] px-5 py-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold">
+                      {detail.contact.displayName || detail.contact.customerName || 'Unknown contact'}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#9a9ba7]">
+                      <span className="rounded border border-[#e0e0e6] px-1.5 py-0.5 text-[10px] font-medium uppercase">
+                        {CHANNEL_LABELS[detail.channel] ?? detail.channel}
+                      </span>
+                      <span className={`rounded-full border px-1.5 py-0.5 ${CONNECTION_STATUS_STYLE[detail.channelState.connectionStatus] ?? CONNECTION_STATUS_STYLE.disconnected}`}>
+                        {detail.channelState.connectionStatus}
+                      </span>
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${STATUS_STYLE[detail.status as ConversationStatus] ?? 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]'}`}>
+                        {STATUS_LABELS[detail.status as ConversationStatus] ?? detail.status}
+                      </span>
+                      {detail.assignedTo && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eeefff] px-1.5 py-0.5 text-[10px] font-medium text-[#4f4bc9]">
+                          <Shield className="size-2.5" />
+                          Assigned to staff
+                        </span>
+                      )}
+                      {detail.title && <span className="truncate">{detail.title}</span>}
+                    </div>
                   </div>
+                  {isManager && (
+                    <div className="flex items-center gap-2">
+                      {detail.status === 'escalated' && detail.assignedTo === userId ? (
+                        <button
+                          onClick={handBack}
+                          disabled={handoverLoading}
+                          className="flex items-center gap-1.5 rounded-lg border border-[#c6e9d5] bg-[#e9f7ef] px-3 py-1.5 text-[11px] font-semibold text-[#1f7a44] hover:bg-[#d4f0df] disabled:opacity-50"
+                          title="Hand back to AI"
+                        >
+                          <Bot className="size-3.5" />
+                          {handoverLoading ? 'Returning…' : 'Hand back to AI'}
+                        </button>
+                      ) : detail.status !== 'escalated' ? (
+                        <button
+                          onClick={takeOver}
+                          disabled={handoverLoading}
+                          className="flex items-center gap-1.5 rounded-lg border border-[#f3d4cd] bg-[#fff0ed] px-3 py-1.5 text-[11px] font-semibold text-[#b4553f] hover:bg-[#ffe5de] disabled:opacity-50"
+                          title="Take over conversation"
+                        >
+                          <Shield className="size-3.5" />
+                          {handoverLoading ? 'Taking over…' : 'Take over'}
+                        </button>
+                      ) : null}
+                      <button
+                        onClick={markUnread}
+                        className="flex items-center gap-1.5 rounded-lg border border-[#e5e5eb] px-3 py-1.5 text-[11px] font-semibold text-[#656671] hover:bg-[#f7f7fa]"
+                      >
+                        <CornerUpLeft className="size-3.5" />
+                        Mark unread
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {isManager && (
-                  <button
-                    onClick={markUnread}
-                    className="flex items-center gap-1.5 rounded-lg border border-[#e5e5eb] px-3 py-1.5 text-[11px] font-semibold text-[#656671] hover:bg-[#f7f7fa]"
-                  >
-                    <CornerUpLeft className="size-3.5" />
-                    Mark unread
-                  </button>
+                  <div className="mt-3 flex items-center gap-2">
+                    <span className="text-[10px] font-medium text-[#9a9ba7]">Status:</span>
+                    <select
+                      value={detail.status}
+                      onChange={(e) => changeStatus(e.target.value as ConversationStatus)}
+                      disabled={statusUpdating}
+                      className="rounded-lg border border-[#e5e5eb] bg-white px-2 py-1 text-[11px] outline-none focus:border-[#5956d6] disabled:opacity-50"
+                    >
+                      {STATUS_OPTIONS.map((s) => (
+                        <option key={s} value={s}>
+                          {STATUS_LABELS[s]}
+                        </option>
+                      ))}
+                    </select>
+                    {statusUpdating && <Loader2 className="size-3 animate-spin text-[#9a9ba7]" />}
+                    <span className="text-[10px] text-[#9a9ba7]">
+                      {detail.assignedAt ? `Assigned ${formatTime(detail.assignedAt)}` : 'Unassigned'}
+                    </span>
+                  </div>
+                )}
+                {actionError && (
+                  <div className="mt-3 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2 text-[11px] text-[#b4553f]">{actionError}</div>
                 )}
               </div>
 

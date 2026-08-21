@@ -228,6 +228,8 @@ describe('listChannelConversations', () => {
       createdAt: '2026-08-01T10:30:00.000Z',
       messageType: 'text',
       deliveryStatus: 'sent',
+      deliveryErrorCode: null,
+      deliveryRetryable: null,
     })
     expect(first.contact).toEqual({ displayName: 'Ada', customerName: 'Ada Lovelace', customerId: 'c-1' })
     expect(first.unread).toBe(true)

@@ -8,6 +8,7 @@
 import type { CampaignStatus, ContentStatus, MarketingChannel, ContentType, CreateContentInput, UpdateContentInput } from './types'
 import { ContentStateError, ContentNotFoundError, CampaignNotFoundError } from './errors'
 import { CONTENT_STATUSES } from './constants'
+import { logger } from '@/lib/logger'
 
 // ---------------------------------------------------------------------------
 // Content transition table
@@ -306,6 +307,6 @@ async function auditContent(
       entity_id: contentId,
     })
   } catch {
-    console.error(`Failed to audit content action: ${action}`)
+    logger.error('Failed to audit content action', { action, businessId, contentId })
   }
 }

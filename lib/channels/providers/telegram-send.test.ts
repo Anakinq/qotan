@@ -62,7 +62,7 @@ describe('TelegramAdapter.sendMessage', () => {
   it('fails closed when the message has no recipient', async () => {
     const fetchFn = mockTelegramResponse(200, { ok: true, result: { message_id: 1 } })
     await expect(adapter.sendMessage(telegramMessage({ externalConversationId: null }), TOKEN)).rejects.toMatchObject({
-      code: 'INVALID_RECIPIENT',
+      code: 'OUTBOUND_INVALID_RECIPIENT',
       retryable: false,
     })
     expect(fetchFn).not.toHaveBeenCalled()

@@ -27,14 +27,19 @@ import { getAiModelConfig, getHistoryMessageLimit, type AiEnv, type AiModelConfi
 import { buildHistoryMessages, loadRecentMessages } from '@/lib/ai/history'
 import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/normalize'
 import { buildSystemPrompt } from '@/lib/ai/prompts'
-import { createAiProvider } from '@/lib/ai/provider-factory'
+import { createGateway } from '@/lib/ai/gateway'
 import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/lib/ai/rate-limit'
 import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
+import { runDeterministicEngine } from '@/lib/deterministic/responder'
+import type { DeterministicResponse } from '@/lib/deterministic/types'
 import { formatSourceList } from '@/lib/retrieval/format'
 import { retrieveBusinessContext } from '@/lib/retrieval/orchestrator'
 import { handlePendingTurn, parseAndPropose, pendingActionNote } from '@/lib/actions/service'
 import { findActiveProposal } from '@/lib/actions/store'
 import type { ActionContext, ActionTurnResult } from '@/lib/actions/types'
+import { createKnowledgeProposal, confirmKnowledgeProposal, rejectKnowledgeProposal } from '@/lib/teach'
+import { isConfirmation, isDecline } from '@/lib/actions/confirmation'
+import type { TeachContext } from '@/lib/teach'
 import { AppError, ForbiddenError, NotFoundError, UnauthorizedError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 
@@ -96,7 +101,7 @@ export interface AgentServiceDeps {
 
 export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
   return {
-    provider: createAiProvider(),
+    provider: createGateway({ env }),
     modelConfig: getAiModelConfig(env),
     historyLimit: getHistoryMessageLimit(env),
     rateLimiter: defaultConversationRateLimiter,
@@ -124,6 +129,94 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/**
+ * Detect if a message is a vendor teaching instruction.
+ * Uses pattern matching to identify common teaching patterns.
+ */
+function isTeachingInstruction(message: string): boolean {
+  const normalized = message.toLowerCase().trim()
+
+  // Teaching patterns: "we now...", "change...", "update...", "add...", "remove..."
+  const teachingPatterns = [
+    /\b(we (now |also )?(open|close|accept|deliver|charge|offer|have|don'?t|no longer))/i,
+    /\b(change|update|set|modify|adjust)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|answer|question)/i,
+    /\b(add|create|new|insert)\b.*\b(product|item|faq|policy|rule|method|payment|delivery)/i,
+    /\b(remove|delete|deactivate|stop)\b.*\b(product|item|faq|policy|rule|method|payment|delivery)/i,
+    /\b(our|the)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|address|phone|email|location)\b.*\b(is|are|was|will be|should be|now)/i,
+    /\b(accept|accepts|accepting)\b.*\b(cash|card|transfer|pos|payment)/i,
+    /\b(deliver|delivery)\b.*\b(fee|cost|charge|free|threshold)/i,
+    /\b(return|refund|cancellation)\b.*\b(policy|period|days|hours)/i,
+    /\b(open|close|opening|closing)\b.*\b(hours|time|at|from|to)/i,
+    /\b(phone|email|address|website|location|branch)\b.*\b(is|are|was|will be|now|changed|updated|new)/i,
+  ]
+
+  return teachingPatterns.some(pattern => pattern.test(normalized))
+}
+
+/**
+ * Check if there's a pending knowledge proposal awaiting confirmation.
+ */
+async function findPendingKnowledgeProposal(
+  supabase: SupabaseClient,
+  businessId: string,
+  conversationId: string,
+): Promise<{ id: string; status: string } | null> {
+  const { data } = await supabase
+    .from('knowledge_proposals')
+    .select('id, status')
+    .eq('business_id', businessId)
+    .eq('conversation_id', conversationId)
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  return data as { id: string; status: string } | null
+}
+
+/**
+ * Try to handle the message deterministically. Returns the deterministic
+ * response if successful, null if the message should be passed to the AI agent.
+ */
+async function tryDeterministicResponse(
+  supabase: SupabaseClient,
+  businessId: string,
+  conversationId: string,
+  customerId: string | null,
+  message: string,
+): Promise<DeterministicResponse | null> {
+  try {
+    const result = await runDeterministicEngine(supabase, businessId, conversationId, customerId, message)
+    
+    if (result.handled && result.confidence === 'high') {
+      logger.info('Deterministic engine handled message', {
+        businessId,
+        conversationId,
+        intent: result.intent,
+        source: result.source,
+      })
+      return result
+    }
+    
+    logger.debug('Deterministic engine did not handle message', {
+      businessId,
+      conversationId,
+      intent: result.intent,
+      confidence: result.confidence,
+      reason: result.reason,
+    })
+    
+    return null
+  } catch (error) {
+    logger.error('Deterministic engine error, falling back to AI', {
+      businessId,
+      conversationId,
+      error: error instanceof Error ? error.message : 'Unknown',
+    })
+    return null
+  }
+}
+
 async function callProviderWithRetry(provider: AiProvider, request: AiGenerateRequest, maxAttempts: number): Promise<AiProviderResult> {
   let attempt = 0
   for (;;) {
@@ -136,6 +229,110 @@ async function callProviderWithRetry(provider: AiProvider, request: AiGenerateRe
       await sleep(250 * Math.pow(2, attempt - 1))
     }
   }
+}
+
+interface NormalFlowResult {
+  response: NormalizedAgentResponse
+  queryType: string
+  sources: string[]
+  retrievalLatencyMs: number
+  actionTurn: ActionTurnResult | null
+  request: AiGenerateRequest | null
+}
+
+/**
+ * Phase 12 normal flow: deterministic engine → AI provider fallback.
+ * Extracted so teach branches can fall through to it without duplicating code.
+ */
+async function runNormalFlow(
+  supabase: SupabaseClient,
+  businessId: string,
+  conversationId: string,
+  customerId: string | null,
+  message: string,
+  deps: AgentServiceDeps,
+  settings: { agentName: string; tone: string; instructions: string | null },
+  history: Awaited<ReturnType<typeof loadRecentMessages>>,
+  actionContext: ActionContext,
+  channelContext?: string,
+): Promise<NormalFlowResult> {
+  const deterministicResult = await tryDeterministicResponse(supabase, businessId, conversationId, customerId, message)
+
+  if (deterministicResult?.response) {
+    return {
+      response: { text: deterministicResult.response, model: 'deterministic-engine', usage: null, latencyMs: 0 },
+      queryType: deterministicResult.intent ?? 'deterministic',
+      sources: [deterministicResult.source],
+      retrievalLatencyMs: 0,
+      actionTurn: null,
+      request: null,
+    }
+  }
+
+  if (!deps.provider) {
+    throw new AiNotConfiguredError()
+  }
+
+  const retrievalStartedAt = Date.now()
+  const businessContext = await retrieveBusinessContext({ supabase, businessId, query: message, customerId })
+  const retrievalLatencyMs = Date.now() - retrievalStartedAt
+  const sources = formatSourceList(businessContext)
+
+  let pendingNote: string | null = null
+  const pendingProposal = await findActiveProposal(actionContext.supabase, { businessId, conversationId }).catch(() => null)
+  if (pendingProposal) {
+    pendingNote = `The following proposal is awaiting the customer's confirmation and must not be proposed again: ${pendingActionNote(pendingProposal)}.`
+  }
+
+  const systemPrompt = buildSystemPrompt({
+    agentName: settings.agentName,
+    tone: settings.tone,
+    instructions: settings.instructions,
+    context: businessContext,
+    pendingActionNote: pendingNote,
+    channelContext,
+  })
+
+  const request: AiGenerateRequest = {
+    model: deps.modelConfig.model,
+    messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
+    temperature: deps.modelConfig.temperature,
+    maxTokens: deps.modelConfig.maxTokens,
+    timeoutMs: deps.modelConfig.timeoutMs,
+  }
+
+  const providerResult = await callProviderWithRetry(deps.provider, request, deps.modelConfig.retryCount + 1)
+  let response = normalizeProviderResult({
+    text: providerResult.text,
+    model: providerResult.model,
+    usage: providerResult.usage,
+    latencyMs: providerResult.latencyMs,
+    maxTokens: deps.modelConfig.maxTokens,
+  })
+
+  const actionTurn = await parseAndPropose(actionContext, response.text)
+  if (actionTurn) {
+    response = { ...response, text: actionTurn.message }
+  }
+
+  return {
+    response,
+    queryType: businessContext.intent,
+    sources,
+    retrievalLatencyMs,
+    actionTurn,
+    request,
+  }
+}
+
+async function checkManagerRole(client: SupabaseClient, userId: string, businessId: string): Promise<{ role: string } | null> {
+  const { data } = await client
+    .from('business_members')
+    .select('role')
+    .eq('user_id', userId)
+    .eq('business_id', businessId)
+    .maybeSingle()
+  return data as { role: string } | null
 }
 
 export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnInput): Promise<AgentTurnResult> {
@@ -160,10 +357,6 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     throw new AiDisabledError()
   }
 
-  if (!deps.provider) {
-    throw new AiNotConfiguredError()
-  }
-
   const rateLimit = deps.rateLimiter.check(context.rateLimitKey ?? `${userId}:${input.businessId}`)
   if (!rateLimit.allowed) {
     throw new AiRateLimitedError(rateLimit.retryAfterSeconds)
@@ -178,6 +371,59 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   if (userInsert.error || !userInsert.data) {
     logger.error('AI user message insert failed', { businessId: input.businessId, conversationId: input.conversationId, error: userInsert.error?.message })
     throw new AppError('Unable to record the message', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
+  }
+
+  // -----------------------------------------------------------------------
+  // Phase 14 — Human handover guard
+  //
+  // When a conversation has been escalated (human owns it), QOTAN must not
+  // run deterministic processing, AI, Teach QOTAN, or any other response
+  // generation.  The customer message is already persisted above so the
+  // human can see it in the inbox.  We persist a minimal assistant marker
+  // for the audit trail and return immediately.
+  // -----------------------------------------------------------------------
+  const conversationStatus = (conversation.data as { status: string } | null)?.status
+  if (conversationStatus === 'escalated') {
+    const markerInsert = await admin
+      .from('ai_messages')
+      .insert({
+        conversation_id: input.conversationId,
+        business_id: input.businessId,
+        role: 'assistant',
+        content: '',
+        metadata: {
+          provider: 'handover',
+          model: 'handover',
+          latency_ms: 0,
+          usage: null,
+          query_type: 'handover',
+          sources: [],
+          retrieval_latency_ms: 0,
+          deterministic: false,
+          handover: true,
+        },
+      })
+      .select('id')
+      .single()
+
+    if (markerInsert.error || !markerInsert.data) {
+      logger.error('Handover marker insert failed', { businessId: input.businessId, conversationId: input.conversationId, error: markerInsert.error?.message })
+    }
+
+    logger.info('AI agent turn skipped — conversation handed over to human', {
+      businessId: input.businessId,
+      conversationId: input.conversationId,
+    })
+
+    return {
+      conversationId: input.conversationId,
+      userMessageId: userInsert.data.id,
+      assistantMessageId: markerInsert.data?.id ?? userInsert.data.id,
+      response: { text: '', model: 'handover', usage: null, latencyMs: 0 },
+      sources: [],
+      queryType: 'handover',
+      action: null,
+    }
   }
 
   const history = await loadRecentMessages(supabase, input.conversationId, deps.historyLimit)
@@ -201,6 +447,9 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   let actionTurn: ActionTurnResult | null = null
   let request: AiGenerateRequest | null = null
 
+  const membership = userId ? await checkManagerRole(admin, userId, input.businessId) : null
+  const isManager = membership?.role === 'owner' || membership?.role === 'admin'
+
   if (pendingTurn) {
     response = {
       text: pendingTurn.message,
@@ -210,57 +459,43 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     }
     queryType = `action.${pendingTurn.status}`
     actionTurn = pendingTurn
+  } else if (isManager) {
+    const pendingProposal = await findPendingKnowledgeProposal(supabase, input.businessId, input.conversationId)
+    if (pendingProposal && isConfirmation(input.message)) {
+      const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
+      const result = await confirmKnowledgeProposal(teachCtx, pendingProposal.id)
+      response = { text: result.ok ? result.message : `Failed to confirm proposal: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
+      queryType = 'teach.confirm'
+      sources = ['knowledge_proposals']
+    } else if (pendingProposal && isDecline(input.message)) {
+      const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
+      const result = await rejectKnowledgeProposal(teachCtx, pendingProposal.id)
+      response = { text: result.ok ? result.message : `Failed to reject proposal: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
+      queryType = 'teach.reject'
+      sources = ['knowledge_proposals']
+    } else if (isTeachingInstruction(input.message)) {
+      const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
+      const result = await createKnowledgeProposal(teachCtx, input.message)
+      response = { text: result.ok ? result.message : `I couldn't understand that teaching instruction: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
+      queryType = result.ok ? 'teach.create' : 'teach.error'
+      sources = result.ok ? ['knowledge_proposals'] : []
+    } else {
+      const normal = await runNormalFlow(supabase, input.businessId, input.conversationId, customerId, input.message, deps, settings, history, actionContext, input.channelContext)
+      response = normal.response
+      queryType = normal.queryType
+      sources = normal.sources
+      retrievalLatencyMs = normal.retrievalLatencyMs
+      actionTurn = normal.actionTurn
+      request = normal.request
+    }
   } else {
-    const retrievalStartedAt = Date.now()
-    const businessContext = await retrieveBusinessContext({
-      supabase,
-      businessId: input.businessId,
-      query: input.message,
-      customerId,
-    })
-    retrievalLatencyMs = Date.now() - retrievalStartedAt
-    sources = formatSourceList(businessContext)
-
-    let pendingNote: string | null = null
-    const pendingProposal = await findActiveProposal(actionContext.supabase, {
-      businessId: input.businessId,
-      conversationId: input.conversationId,
-    }).catch(() => null)
-    if (pendingProposal) {
-      pendingNote = `The following proposal is awaiting the customer's confirmation and must not be proposed again: ${pendingActionNote(pendingProposal)}.`
-    }
-
-    const systemPrompt = buildSystemPrompt({
-      agentName: settings.agentName,
-      tone: settings.tone,
-      instructions: settings.instructions,
-      context: businessContext,
-      pendingActionNote: pendingNote,
-      channelContext: input.channelContext,
-    })
-
-    request = {
-      model: deps.modelConfig.model,
-      messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
-      temperature: deps.modelConfig.temperature,
-      maxTokens: deps.modelConfig.maxTokens,
-      timeoutMs: deps.modelConfig.timeoutMs,
-    }
-
-    const providerResult = await callProviderWithRetry(deps.provider, request, deps.modelConfig.retryCount + 1)
-    response = normalizeProviderResult({
-      text: providerResult.text,
-      model: providerResult.model,
-      usage: providerResult.usage,
-      latencyMs: providerResult.latencyMs,
-      maxTokens: deps.modelConfig.maxTokens,
-    })
-
-    actionTurn = await parseAndPropose(actionContext, response.text)
-    if (actionTurn) {
-      response = { ...response, text: actionTurn.message }
-    }
-    queryType = businessContext.intent
+    const normal = await runNormalFlow(supabase, input.businessId, input.conversationId, customerId, input.message, deps, settings, history, actionContext, input.channelContext)
+    response = normal.response
+    queryType = normal.queryType
+    sources = normal.sources
+    retrievalLatencyMs = normal.retrievalLatencyMs
+    actionTurn = normal.actionTurn
+    request = normal.request
   }
 
   const assistantInsert = await admin
@@ -271,13 +506,14 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       role: 'assistant',
       content: response.text,
       metadata: {
-        provider: actionTurn ? 'action-engine' : deps.provider.name,
+        provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider!.name,
         model: response.model,
         latency_ms: response.latencyMs,
         usage: response.usage ?? null,
         query_type: queryType,
         sources,
         retrieval_latency_ms: retrievalLatencyMs,
+        deterministic: response.model === 'deterministic-engine',
         ...(actionTurn ? { action: actionTurn } : {}),
       },
     })
@@ -293,7 +529,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     businessId: input.businessId,
     conversationId: input.conversationId,
     userId,
-    provider: actionTurn ? 'action-engine' : deps.provider.name,
+    provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider!.name,
     model: response.model,
     latencyMs: Date.now() - startedAt,
     promptMessages: request?.messages.length ?? 0,

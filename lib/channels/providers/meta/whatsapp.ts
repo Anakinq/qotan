@@ -28,6 +28,7 @@ import type { ChannelAdapter, ChannelMessageType, InboundMessage, OutboundMessag
 import { ChannelInputError } from '@/lib/channels/errors'
 import type { ChannelType } from '@/lib/channels/types'
 import { ChannelOutboundError } from '@/lib/channels/outbound/errors'
+import { logger } from '@/lib/logger'
 import { META_SIGNATURE_HEADER, verifyMetaWebhookSignature } from './security'
 import { readMetaAccountId, sendMetaTextMessage } from './send'
 
@@ -89,11 +90,31 @@ export function normalizeWhatsAppWebhook(body: unknown): InboundMessage[] {
       const value = change.value
       if (!isRecord(value)) continue
 
-      const waMessages = value.messages
-      if (!Array.isArray(waMessages)) continue
-
       const metadata = isRecord(value.metadata) ? value.metadata : {}
       const phoneNumberId = typeof metadata.phone_number_id === 'string' ? metadata.phone_number_id : null
+
+      // Explicitly handle message status webhooks for observability.
+      // Statuses (sent/delivered/read) confirm our outbound messages were
+      // processed by the provider. They are NOT inbound customer messages,
+      // so we log them and skip normalization.
+      const statuses = value.statuses
+      if (Array.isArray(statuses)) {
+        for (const status of statuses) {
+          if (!isRecord(status)) continue
+          const statusValue = typeof status.status === 'string' ? status.status : 'unknown'
+          const statusId = typeof status.id === 'string' ? status.id : null
+          const statusTimestamp = typeof status.timestamp === 'string' ? status.timestamp : null
+          logger.debug('WhatsApp message status received', {
+            phoneNumberId,
+            messageId: statusId,
+            status: statusValue,
+            timestamp: statusTimestamp ? parseEpochTimestamp(statusTimestamp) : null,
+          })
+        }
+      }
+
+      const waMessages = value.messages
+      if (!Array.isArray(waMessages)) continue
 
       const contacts = Array.isArray(value.contacts) ? value.contacts : []
       const contactByWaId = new Map<string, Record<string, unknown>>()
@@ -185,7 +206,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
     }
     const recipient = message.externalConversationId
     if (!recipient) {
-      throw new ChannelOutboundError('WhatsApp outbound message has no recipient.', { code: 'INVALID_RECIPIENT' })
+      throw new ChannelOutboundError('WhatsApp outbound message has no recipient.', { code: 'OUTBOUND_INVALID_RECIPIENT' })
     }
     return sendMetaTextMessage({
       token: secret,

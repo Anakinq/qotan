@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { withCorrelation } from '@/lib/correlation'
 import { processPendingChannelMessages } from '@/lib/channels/ai/bridge'
 import { DEFAULT_CHANNEL_AI_BATCH_SIZE } from '@/lib/channels/ai/queue'
 import { findPendingChannelBusinesses } from '@/lib/channels/cron'
@@ -33,7 +34,7 @@ export function constantTimeEqual(a: string | null | undefined, b: string | null
  * concurrently with the fire-and-forget path because every claim is a
  * compare-and-swap.
  */
-export async function GET(request: Request) {
+export const GET = withCorrelation(async (request: Request) => {
   const secret = process.env.CRON_CHANNELS_SECRET
   const provided = request.headers.get('x-qotan-cron-secret')
 
@@ -73,4 +74,4 @@ export async function GET(request: Request) {
     logger.error('Channel cron sweep failed', { error: error instanceof Error ? error.message : String(error) })
     return NextResponse.json({ error: 'Sweep failed' }, { status: 500 })
   }
-}
+})

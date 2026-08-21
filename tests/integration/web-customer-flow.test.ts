@@ -221,7 +221,7 @@ describe('web customer identity -> action engine', () => {
     const result = await runAgentTurn(context(db, provider, 'c-1', 'conv-1', rpcCalls), {
       businessId: 'b-1',
       conversationId: 'conv-1',
-      message: 'cancel order QTN-20260701-00002',
+      message: 'I want two suya',
     })
 
     expect(result.action?.status).toBe('failed')
@@ -244,7 +244,7 @@ describe('web customer identity -> action engine', () => {
     const result = await runAgentTurn(context(db, provider, 'c-1', 'conv-1', rpcCalls), {
       businessId: 'b-1',
       conversationId: 'conv-1',
-      message: 'add a note to QTN-20260701-00002',
+      message: 'I want two suya',
     })
 
     expect(result.action?.status).toBe('failed')

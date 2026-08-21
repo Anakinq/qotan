@@ -27,12 +27,13 @@ import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
 import { getChannel } from '@/lib/channels/registry'
 import { getChannelOutboundSecret } from '@/lib/channels/secrets'
 import type { ChannelDb, ChannelType, OutboundMessage } from '@/lib/channels/types'
-import { ChannelOutboundError } from './errors'
+import { ChannelOutboundError, isRetryableOutboundCode, type OutboundErrorCode } from './errors'
 
 import {
   claimChannelOutboundBatch,
   claimChannelOutboundById,
   DEFAULT_CHANNEL_OUTBOUND_BATCH_SIZE,
+  DEFAULT_CHANNEL_OUTBOUND_MAX_ATTEMPTS,
   markChannelOutboundFailed,
   markChannelOutboundSent,
   type ChannelOutboundMessageRow,
@@ -58,7 +59,7 @@ export interface ChannelOutboundProcessResult {
 }
 
 interface ChannelOutboundFailure {
-  code: string
+  code: OutboundErrorCode
   message: string
   retryable: boolean
 }
@@ -110,13 +111,22 @@ async function recordDeliveryFailure(
 ): Promise<ChannelOutboundProcessResult> {
   const outboundMessageId = String(row.id)
   const source = row.source === 'operator' ? 'operator' : 'assistant'
+
+  // Check if we've exhausted retries
+  const maxAttempts = DEFAULT_CHANNEL_OUTBOUND_MAX_ATTEMPTS
+  const isExhausted = attempt >= maxAttempts
+
+  const finalFailure = isExhausted
+    ? { ...failure, code: 'OUTBOUND_EXHAUSTED' as OutboundErrorCode, retryable: false }
+    : failure
+
   try {
-    await markChannelOutboundFailed(admin, businessId, outboundMessageId, { ...failure, attempt })
+    await markChannelOutboundFailed(admin, businessId, outboundMessageId, { ...finalFailure, attempt })
     await logChannelEvent(admin, {
       businessId,
       channel,
       action: CHANNEL_AUDIT_EVENTS.outboundFailed,
-      metadata: { outboundMessageId, conversationId: row.conversation_id ?? null, code: failure.code, retryable: failure.retryable, attempt, source },
+      metadata: { outboundMessageId, conversationId: row.conversation_id ?? null, code: finalFailure.code, retryable: finalFailure.retryable, attempt, source, exhausted: isExhausted },
     })
   } catch (bookkeepingError) {
     logger.error('Channel outbound failure bookkeeping failed', {
@@ -125,7 +135,7 @@ async function recordDeliveryFailure(
       error: bookkeepingError instanceof Error ? bookkeepingError.message : 'Unknown error',
     })
   }
-  return { outboundMessageId, status: 'failed', error: { ...failure, attempt } }
+  return { outboundMessageId, status: 'failed', error: { ...finalFailure, attempt } }
 }
 
 /** Envelope the row as an OutboundMessage, with server-controlled metadata. */

@@ -140,7 +140,7 @@ export class FacebookAdapter implements ChannelAdapter {
     }
     const recipient = message.externalConversationId
     if (!recipient) {
-      throw new ChannelOutboundError('Facebook outbound message has no recipient.', { code: 'INVALID_RECIPIENT' })
+      throw new ChannelOutboundError('Facebook outbound message has no recipient.', { code: 'OUTBOUND_INVALID_RECIPIENT' })
     }
     return sendMetaTextMessage({
       token: secret,

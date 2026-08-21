@@ -94,6 +94,10 @@ export function createFakeSupabase(
       return this
     }
 
+    or(_clause: string) {
+      return this
+    }
+
     order(key: string, options?: { ascending?: boolean }) {
       this.sortKey = key
       this.sortAscending = options?.ascending ?? true

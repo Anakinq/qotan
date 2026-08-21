@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import {
   Bell,
   BarChart3,
+  Bot,
   BookOpen,
   ChevronDown,
   CircleHelp,
@@ -28,6 +29,7 @@ import { CustomersPanel } from '@/components/customers-panel'
 import { ConnectorsPanel } from '@/components/connectors-panel'
 import { MarketingPanel } from '@/components/marketing-panel'
 import { AnalyticsPanel } from '@/components/analytics-panel'
+import { AutomationsPanel } from '@/components/automations-panel'
 import { signOut } from '@/lib/auth/client'
 import type { BusinessRole, UserBusiness } from '@/lib/types/database'
 
@@ -46,7 +48,7 @@ interface Member {
   joinedAt: string
 }
 
-type Section = 'Overview' | 'Products' | 'Knowledge' | 'Orders' | 'Customers' | 'Conversations' | 'Marketing' | 'Analytics' | 'Settings' | 'Integrations' | 'Connectors'
+type Section = 'Overview' | 'Products' | 'Knowledge' | 'Orders' | 'Customers' | 'Conversations' | 'Marketing' | 'Analytics' | 'Automations' | 'Settings' | 'Integrations' | 'Connectors'
 
 const UPCOMING: { label: Section; title: string; description: string }[] = []
 
@@ -112,6 +114,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
     { label: 'Customers', icon: Users },
     { label: 'Marketing', icon: Megaphone },
     { label: 'Analytics', icon: BarChart3 },
+    { label: 'Automations', icon: Bot },
   ]
 
   if (businesses.length === 0) {
@@ -241,7 +244,9 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
 
           {active === 'Analytics' && activeBusiness && <AnalyticsPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
 
-          {active === 'Conversations' && activeBusiness && <InboxPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
+          {active === 'Automations' && activeBusiness && <AutomationsPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
+
+          {active === 'Conversations' && activeBusiness && <InboxPanel businessId={activeBusiness.id} role={activeBusiness.role} userId={user.id} />}
 
           {UPCOMING.filter((item) => item.label === active).map((item) => (
             <ComingSoon key={item.label} title={item.title} description={item.description} />

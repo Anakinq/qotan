@@ -91,7 +91,7 @@ describe('WhatsAppAdapter.sendMessage', () => {
     const fetchFn = mockMetaResponse(200, {})
     const message = outboundMessage('whatsapp', { externalConversationId: null })
     await expect(adapter.sendMessage(message, TOKEN)).rejects.toMatchObject({
-      code: 'INVALID_RECIPIENT',
+      code: 'OUTBOUND_INVALID_RECIPIENT',
       retryable: false,
     })
     expect(fetchFn).not.toHaveBeenCalled()
@@ -235,7 +235,7 @@ describe('FacebookAdapter.sendMessage', () => {
   it('fails closed without a recipient', async () => {
     const fetchFn = mockMetaResponse(200, {})
     await expect(adapter.sendMessage(outboundMessage('facebook', { externalConversationId: null }), TOKEN)).rejects.toMatchObject({
-      code: 'INVALID_RECIPIENT',
+      code: 'OUTBOUND_INVALID_RECIPIENT',
     })
     expect(fetchFn).not.toHaveBeenCalled()
   })
