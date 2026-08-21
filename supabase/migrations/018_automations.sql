@@ -81,18 +81,23 @@ create index if not exists idx_ar_next_run
 
 alter table public.automation_rules enable row level security;
 
+drop policy if exists automation_rules_select on public.automation_rules;
 create policy automation_rules_select on public.automation_rules
   for select using (public.is_business_member(business_id));
 
+drop policy if exists automation_rules_insert on public.automation_rules;
 create policy automation_rules_insert on public.automation_rules
   for insert with check (public.is_business_manager(business_id));
 
+drop policy if exists automation_rules_update on public.automation_rules;
 create policy automation_rules_update on public.automation_rules
   for update using (public.is_business_manager(business_id));
 
+drop policy if exists automation_rules_delete on public.automation_rules;
 create policy automation_rules_delete on public.automation_rules
   for delete using (public.is_business_manager(business_id));
 
+drop trigger if exists automation_rules_updated_at on public.automation_rules;
 create trigger automation_rules_updated_at
   before update on public.automation_rules
   for each row execute function public.update_updated_at_column();
@@ -174,9 +179,11 @@ create index if not exists idx_arun_rule
 
 alter table public.automation_runs enable row level security;
 
+drop policy if exists automation_runs_select on public.automation_runs;
 create policy automation_runs_select on public.automation_runs
   for select using (public.is_business_member(business_id));
 
+drop trigger if exists automation_runs_updated_at on public.automation_runs;
 create trigger automation_runs_updated_at
   before update on public.automation_runs
   for each row execute function public.update_updated_at_column();
@@ -205,14 +212,18 @@ create index if not exists idx_anot_business_unread
 
 alter table public.automation_notifications enable row level security;
 
+drop policy if exists automation_notifications_select on public.automation_notifications;
 create policy automation_notifications_select on public.automation_notifications
   for select using (public.is_business_member(business_id));
 
+drop policy if exists automation_notifications_insert on public.automation_notifications;
 create policy automation_notifications_insert on public.automation_notifications
   for insert with check (true);
 
+drop policy if exists automation_notifications_update on public.automation_notifications;
 create policy automation_notifications_update on public.automation_notifications
   for update using (public.is_business_member(business_id));
 
+drop policy if exists automation_notifications_delete on public.automation_notifications;
 create policy automation_notifications_delete on public.automation_notifications
   for delete using (public.is_business_manager(business_id));

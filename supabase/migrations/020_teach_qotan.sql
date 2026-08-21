@@ -92,16 +92,19 @@ create trigger knowledge_proposals_updated_at
 alter table public.knowledge_proposals enable row level security;
 
 -- Viewable by business members
+drop policy if exists "knowledge_proposals viewable to business members" on public.knowledge_proposals;
 create policy "knowledge_proposals viewable to business members"
   on public.knowledge_proposals
   for select using (public.is_business_member(business_id));
 
 -- Insertable by business members (owners, admins, staff can create proposals)
+drop policy if exists "knowledge_proposals insertable by business members" on public.knowledge_proposals;
 create policy "knowledge_proposals insertable by business members"
   on public.knowledge_proposals
   for insert with check (public.is_business_member(business_id));
 
 -- Updatable by business managers (owners and admins can confirm/reject/apply)
+drop policy if exists "knowledge_proposals manageable by owners and admins" on public.knowledge_proposals;
 create policy "knowledge_proposals manageable by owners and admins"
   on public.knowledge_proposals
   for update using (public.is_business_manager(business_id))
