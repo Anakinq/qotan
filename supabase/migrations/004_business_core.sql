@@ -224,26 +224,32 @@ create index if not exists idx_payments_order on public.payments(order_id);
 -- -----------------------------------------------------------------------------
 -- updated_at triggers for every new table
 -- -----------------------------------------------------------------------------
+drop trigger if exists categories_updated_at on public.categories;
 create trigger categories_updated_at
 before update on public.categories
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists products_updated_at on public.products;
 create trigger products_updated_at
 before update on public.products
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists inventory_updated_at on public.inventory;
 create trigger inventory_updated_at
 before update on public.inventory
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists customers_updated_at on public.customers;
 create trigger customers_updated_at
 before update on public.customers
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists orders_updated_at on public.orders;
 create trigger orders_updated_at
 before update on public.orders
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists payments_updated_at on public.payments;
 create trigger payments_updated_at
 before update on public.payments
 for each row execute procedure public.update_updated_at_column();

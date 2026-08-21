@@ -58,14 +58,17 @@ create trigger action_requests_updated_at
 
 alter table public.action_requests enable row level security;
 
+drop policy if exists "action_requests viewable to business members" on public.action_requests;
 create policy "action_requests viewable to business members"
   on public.action_requests
   for select using (public.is_business_member(business_id));
 
+drop policy if exists "action_requests insertable by business members" on public.action_requests;
 create policy "action_requests insertable by business members"
   on public.action_requests
   for insert with check (public.is_business_member(business_id));
 
+drop policy if exists "action_requests updatable by business members" on public.action_requests;
 create policy "action_requests updatable by business members"
   on public.action_requests
   for update using (public.is_business_member(business_id));

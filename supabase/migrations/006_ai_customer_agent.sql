@@ -87,10 +87,12 @@ create index if not exists idx_ai_messages_business_created
 -- -----------------------------------------------------------------------------
 -- updated_at triggers for the mutable tables (messages are append-only)
 -- -----------------------------------------------------------------------------
+drop trigger if exists ai_agent_settings_updated_at on public.ai_agent_settings;
 create trigger ai_agent_settings_updated_at
 before update on public.ai_agent_settings
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists ai_conversations_updated_at on public.ai_conversations;
 create trigger ai_conversations_updated_at
 before update on public.ai_conversations
 for each row execute procedure public.update_updated_at_column();

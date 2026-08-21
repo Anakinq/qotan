@@ -195,34 +195,42 @@ create index if not exists idx_knowledge_chunks_content_trgm on public.knowledge
 -- -----------------------------------------------------------------------------
 -- updated_at triggers for every mutable new table
 -- -----------------------------------------------------------------------------
+drop trigger if exists business_profiles_updated_at on public.business_profiles;
 create trigger business_profiles_updated_at
 before update on public.business_profiles
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_hours_updated_at on public.business_hours;
 create trigger business_hours_updated_at
 before update on public.business_hours
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_delivery_updated_at on public.business_delivery;
 create trigger business_delivery_updated_at
 before update on public.business_delivery
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_delivery_zones_updated_at on public.business_delivery_zones;
 create trigger business_delivery_zones_updated_at
 before update on public.business_delivery_zones
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_payment_info_updated_at on public.business_payment_info;
 create trigger business_payment_info_updated_at
 before update on public.business_payment_info
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_policies_updated_at on public.business_policies;
 create trigger business_policies_updated_at
 before update on public.business_policies
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_faqs_updated_at on public.business_faqs;
 create trigger business_faqs_updated_at
 before update on public.business_faqs
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists knowledge_documents_updated_at on public.knowledge_documents;
 create trigger knowledge_documents_updated_at
 before update on public.knowledge_documents
 for each row execute procedure public.update_updated_at_column();

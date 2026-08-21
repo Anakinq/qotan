@@ -61,8 +61,6 @@ alter table public.businesses alter column slug drop not null;
 --    UPDATE: owners may change roles; admins may only change staff roles.
 --    In both cases the new row can never carry role 'owner' (ownership starts at creation).
 drop policy if exists "business_members can be inserted by owners or admins" on public.business_members;
-drop policy if exists "business_members can be updated by owners or admins" on public.business_members;
-
 create policy "business_members can be inserted by owners or admins"
 on public.business_members
 for insert with check (
@@ -75,6 +73,7 @@ for insert with check (
   )
 );
 
+drop policy if exists "business_members can be updated by owners or admins" on public.business_members;
 create policy "business_members can be updated by owners or admins"
 on public.business_members
 for update using (
@@ -119,6 +118,7 @@ for each row execute function public.protect_last_business_owner();
 
 -- 5. Members list joins public.profiles; co-members of a shared business may view
 --    each other's profile (previously hidden by the owner-only profiles policy).
+drop policy if exists "profiles are viewable to business co-members" on public.profiles;
 create policy "profiles are viewable to business co-members"
 on public.profiles
 for select using (
@@ -152,6 +152,7 @@ create index if not exists idx_integration_connections_business on public.integr
 
 alter table public.integration_connections enable row level security;
 
+drop policy if exists "integration_connections viewable to business members" on public.integration_connections;
 create policy "integration_connections viewable to business members"
 on public.integration_connections
 for select using (
@@ -162,6 +163,7 @@ for select using (
   )
 );
 
+drop policy if exists "integration_connections manageable by owners and admins" on public.integration_connections;
 create policy "integration_connections manageable by owners and admins"
 on public.integration_connections
 for all using (
@@ -196,6 +198,7 @@ create index if not exists idx_integration_audit_logs_business on public.integra
 alter table public.integration_audit_logs enable row level security;
 
 -- Members may read the audit trail; writes are restricted to the service role.
+drop policy if exists "integration_audit_logs viewable to business members" on public.integration_audit_logs;
 create policy "integration_audit_logs viewable to business members"
 on public.integration_audit_logs
 for select using (

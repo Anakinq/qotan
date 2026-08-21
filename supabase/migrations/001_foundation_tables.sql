@@ -44,14 +44,17 @@ begin
 end;
 $$;
 
+drop trigger if exists businesses_updated_at on public.businesses;
 create trigger businesses_updated_at
 before update on public.businesses
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists business_members_updated_at on public.business_members;
 create trigger business_members_updated_at
 before update on public.business_members
 for each row execute procedure public.update_updated_at_column();
 
+drop trigger if exists profiles_updated_at on public.profiles;
 create trigger profiles_updated_at
 before update on public.profiles
 for each row execute procedure public.update_updated_at_column();
@@ -60,14 +63,17 @@ alter table public.profiles enable row level security;
 alter table public.businesses enable row level security;
 alter table public.business_members enable row level security;
 
+drop policy if exists "profiles are viewable by their owner" on public.profiles;
 create policy "profiles are viewable by their owner"
 on public.profiles
 for select using (auth.uid() = id);
 
+drop policy if exists "profiles can be updated by their owner" on public.profiles;
 create policy "profiles can be updated by their owner"
 on public.profiles
 for update using (auth.uid() = id);
 
+drop policy if exists "businesses are viewable to members" on public.businesses;
 create policy "businesses are viewable to members"
 on public.businesses
 for select using (
@@ -77,6 +83,7 @@ for select using (
   )
 );
 
+drop policy if exists "businesses can be updated by owners or admins" on public.businesses;
 create policy "businesses can be updated by owners or admins"
 on public.businesses
 for update using (
@@ -86,6 +93,7 @@ for update using (
   )
 );
 
+drop policy if exists "business_members are viewable to business members" on public.business_members;
 create policy "business_members are viewable to business members"
 on public.business_members
 for select using (
@@ -95,6 +103,7 @@ for select using (
   )
 );
 
+drop policy if exists "business_members can be updated by owners or admins" on public.business_members;
 create policy "business_members can be updated by owners or admins"
 on public.business_members
 for update using (

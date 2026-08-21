@@ -1,9 +1,7 @@
 -- Enhanced RLS policies for tenant isolation
 -- This migration strengthens cross-tenant access prevention
 
--- Add missing INSERT and DELETE policies for business_members
-drop policy if exists "business_members can be updated by owners or admins" on public.business_members;
-
+drop policy if exists "business_members can be inserted by owners or admins" on public.business_members;
 create policy "business_members can be inserted by owners or admins"
 on public.business_members
 for insert with check (
@@ -13,6 +11,7 @@ for insert with check (
   )
 );
 
+drop policy if exists "business_members can be updated by owners or admins" on public.business_members;
 create policy "business_members can be updated by owners or admins"
 on public.business_members
 for update using (
@@ -22,6 +21,7 @@ for update using (
   )
 );
 
+drop policy if exists "business_members can be deleted by owners" on public.business_members;
 create policy "business_members can be deleted by owners"
 on public.business_members
 for delete using (
@@ -32,11 +32,13 @@ for delete using (
 );
 
 -- Add INSERT policy for businesses (service role only via signup endpoint)
+drop policy if exists "businesses cannot be created by users directly" on public.businesses;
 create policy "businesses cannot be created by users directly"
 on public.businesses
 for insert with check (false);
 
 -- Add DELETE policy for businesses (owners only via admin client)
+drop policy if exists "businesses can be deleted by owners" on public.businesses;
 create policy "businesses can be deleted by owners"
 on public.businesses
 for delete using (
@@ -67,6 +69,7 @@ create index if not exists idx_audit_logs_created on public.audit_logs(created_a
 
 alter table public.audit_logs enable row level security;
 
+drop policy if exists "audit_logs viewable by admins and owners of business" on public.audit_logs;
 create policy "audit_logs viewable by admins and owners of business"
 on public.audit_logs
 for select using (

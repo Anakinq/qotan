@@ -47,15 +47,19 @@ create index if not exists idx_marketing_campaigns_business_created
 
 alter table public.marketing_campaigns enable row level security;
 
+drop policy if exists marketing_campaigns_select on public.marketing_campaigns;
 create policy marketing_campaigns_select on public.marketing_campaigns
   for select using (public.is_business_member(business_id));
 
+drop policy if exists marketing_campaigns_insert on public.marketing_campaigns;
 create policy marketing_campaigns_insert on public.marketing_campaigns
   for insert with check (public.is_business_manager(business_id));
 
+drop policy if exists marketing_campaigns_update on public.marketing_campaigns;
 create policy marketing_campaigns_update on public.marketing_campaigns
   for update using (public.is_business_manager(business_id));
 
+drop policy if exists marketing_campaigns_delete on public.marketing_campaigns;
 create policy marketing_campaigns_delete on public.marketing_campaigns
   for delete using (public.is_business_manager(business_id));
 
@@ -110,15 +114,19 @@ create index if not exists idx_marketing_content_scheduled
 
 alter table public.marketing_content enable row level security;
 
+drop policy if exists marketing_content_select on public.marketing_content;
 create policy marketing_content_select on public.marketing_content
   for select using (public.is_business_member(business_id));
 
+drop policy if exists marketing_content_insert on public.marketing_content;
 create policy marketing_content_insert on public.marketing_content
   for insert with check (public.is_business_manager(business_id));
 
+drop policy if exists marketing_content_update on public.marketing_content;
 create policy marketing_content_update on public.marketing_content
   for update using (public.is_business_manager(business_id));
 
+drop policy if exists marketing_content_delete on public.marketing_content;
 create policy marketing_content_delete on public.marketing_content
   for delete using (public.is_business_manager(business_id));
 
@@ -144,12 +152,15 @@ create index if not exists idx_mcp_content
 
 alter table public.marketing_content_products enable row level security;
 
+drop policy if exists mcp_select on public.marketing_content_products;
 create policy mcp_select on public.marketing_content_products
   for select using (public.is_business_member(business_id));
 
+drop policy if exists mcp_insert on public.marketing_content_products;
 create policy mcp_insert on public.marketing_content_products
   for insert with check (public.is_business_manager(business_id));
 
+drop policy if exists mcp_delete on public.marketing_content_products;
 create policy mcp_delete on public.marketing_content_products
   for delete using (public.is_business_manager(business_id));
 
@@ -196,6 +207,7 @@ create index if not exists idx_mp_status
 
 alter table public.marketing_publications enable row level security;
 
+drop policy if exists mp_select on public.marketing_publications;
 create policy mp_select on public.marketing_publications
   for select using (public.is_business_member(business_id));
 
