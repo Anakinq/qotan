@@ -10,7 +10,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { buildLikePattern } from '@/lib/knowledge/search'
+import { extractSkus } from './extract'
+import { escapeLikePattern, extractProductSearchTerms } from './matching'
 import { searchBusinessKnowledge } from '@/lib/knowledge/search'
 import type {
   BusinessDelivery,
@@ -62,24 +63,120 @@ function toRetrievedProduct(
   }
 }
 
+interface ProductCandidate {
+  row: Record<string, unknown>
+  score: number
+  matchedBy: RetrievedProduct['matchedBy']
+}
+
+/**
+ * Deterministic ranking of product candidates against the extracted search
+ * terms. Priority: exact name > full phrase > multi-term name match >
+ * partial name match > SKU match > description match. Ties break
+ * alphabetically so results are stable.
+ */
+function scoreProductCandidate(
+  row: Record<string, unknown>,
+  terms: string[],
+  skus: string[],
+): ProductCandidate {
+  const name = String(row.name ?? '').toLowerCase()
+  const sku = String(row.sku ?? '').toLowerCase()
+  const description = String(row.description ?? '').toLowerCase()
+
+  const phrase = terms.join(' ')
+  let score = 0
+  let matchedName = false
+  let matchedSku = false
+
+  if (name && phrase && name === phrase) {
+    score += 1000
+    matchedName = true
+  } else if (terms.length === 1 && name === terms[0]) {
+    score += 1000
+    matchedName = true
+  } else if (phrase && name.includes(phrase)) {
+    score += 400
+    matchedName = true
+  }
+
+  for (const term of terms) {
+    if (!term) continue
+    if (sku) {
+      if (skus.some((extracted) => sku.includes(extracted))) {
+        score += 300
+        matchedSku = true
+      } else if (sku.includes(term)) {
+        score += 50
+        matchedSku = true
+      }
+    }
+    if (name && name.includes(term)) {
+      score += 100
+      matchedName = true
+    } else if (!matchedName && description && description.includes(term)) {
+      score += 10
+    }
+  }
+
+  const matchedBy: RetrievedProduct['matchedBy'] = matchedSku ? 'sku' : matchedName ? 'name' : 'description'
+  return { row, score, matchedBy }
+}
+
 export async function searchProducts(
   supabase: Supabase,
   businessId: string,
   query: string,
   limit = 8,
 ): Promise<SearchProductsResult> {
-  const pattern = buildLikePattern(query)
+  // Deterministic term extraction. With zero meaningful identity terms there
+  // is nothing safe to match on, so no query is issued at all — wildcarding
+  // the raw sentence (the old behavior) is what starved the deterministic
+  // engine and forced AI escalation.
+  const terms = extractProductSearchTerms(query)
+  const skus = extractSkus(query)
+  if (terms.length === 0 && skus.length === 0) {
+    return { products: [], stockByProduct: {} }
+  }
+
+  const conditions: string[] = []
+  for (const term of terms) {
+    const pattern = escapeLikePattern(term)
+    conditions.push(`name.ilike.%${pattern}%`, `description.ilike.%${pattern}%`)
+  }
+  for (const sku of skus) {
+    const pattern = escapeLikePattern(sku.toLowerCase())
+    conditions.push(`name.ilike.%${pattern}%`, `sku.ilike.%${pattern}%`)
+  }
+
+  // Fetch a bounded candidate pool, then rank deterministically in-process so
+  // an alphabetically-late exact match can never lose to an early weak one.
+  const candidateLimit = Math.min(Math.max(limit * 4, 12), 32)
   const { data } = await supabase
     .from('products')
     .select('*')
     .eq('business_id', businessId)
     .eq('status', 'active')
     .eq('availability', 'available')
-    .or(`name.ilike.${pattern},sku.ilike.${pattern},description.ilike.${pattern}`)
+    .or(conditions.join(','))
     .order('name', { ascending: true })
-    .limit(limit)
+    .limit(candidateLimit)
 
-  const rows = (data ?? []) as Record<string, unknown>[]
+  const ranked = ((data ?? []) as Record<string, unknown>[])
+    .map((row) => scoreProductCandidate(row, terms, skus))
+    .sort((a, b) => b.score - a.score || String(a.row.name ?? '').localeCompare(String(b.row.name ?? '')))
+
+  // Dominance cut-off: when an exact or full-phrase match exists (score >=
+  // 400), weak partial matches (description/name-substring noise) must not
+  // turn a clear answer into a false ambiguity. Genuine ties stay intact so
+  // ambiguous questions still produce a deterministic clarification.
+  const topScore = ranked[0]?.score ?? 0
+  const candidates =
+    topScore >= 400 ? ranked.filter((candidate) => candidate.score >= Math.max(200, topScore * 0.3)) : ranked
+
+  const limited = candidates.slice(0, limit)
+  const rows = limited.map((candidate) => candidate.row)
+  const matchedByById = new Map(limited.map((candidate) => [String(candidate.row.id), candidate.matchedBy]))
   const productIds = rows.map((row) => String(row.id))
   const categoryIds = Array.from(
     new Set(
@@ -131,11 +228,7 @@ export async function searchProducts(
     const stock = stockByProductId.get(productId) ?? { quantity: null, low_stock_threshold: 5 }
     const product = toRetrievedProduct(row, stock)
     product.categoryName = categoryNameById.get(String(row.category_id ?? '')) ?? null
-
-    const upperQuery = query.toUpperCase()
-    if (product.sku && upperQuery.includes(product.sku)) product.matchedBy = 'sku'
-    else if (product.name && upperQuery.includes(product.name.toUpperCase())) product.matchedBy = 'name'
-    else product.matchedBy = 'description'
+    product.matchedBy = matchedByById.get(productId) ?? 'description'
     products.push(product)
 
     if (stock.quantity !== null && stock.quantity !== undefined) {

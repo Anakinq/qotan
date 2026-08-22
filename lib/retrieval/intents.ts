@@ -10,6 +10,7 @@ export const QUERY_INTENTS = [
   'RETURN_POLICY',
   'FAQ',
   'GENERAL_BUSINESS_INFORMATION',
+  'GREETING',
   'ORDER_STATUS',
   'ORDER_INFORMATION',
   'UNKNOWN',
@@ -47,6 +48,7 @@ export const INTENT_SOURCES: Record<QueryIntent, readonly RetrievalSourceName[]>
   RETURN_POLICY: ['policies'],
   FAQ: ['faqs', 'knowledge'],
   GENERAL_BUSINESS_INFORMATION: ['profile', 'knowledge'],
+  GREETING: [],
   ORDER_STATUS: ['customer', 'orders'],
   ORDER_INFORMATION: ['customer', 'orders'],
   UNKNOWN: [],
@@ -114,11 +116,32 @@ function matchPatterns(text: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(text))
 }
 
+/**
+ * Whole-message greeting detection. Anchored: the ENTIRE normalized message
+ * must be a greeting, so "hi, do you have jollof?" or "this is high quality"
+ * can never be swallowed. Hard-capped at 4 tokens as defense in depth.
+ */
+const GREETING_MESSAGE_PATTERN =
+  /^(?:hi+|hello+|hey+|good\s+(?:morning|afternoon|evening)|thanks|thank\s+(?:you|u)|goodbye|bye+|okay|ok)$/
+
+export function isGreetingMessage(rawQuery: string): boolean {
+  const normalized = String(rawQuery ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!normalized) return false
+  if (normalized.split(' ').length > 4) return false
+  return GREETING_MESSAGE_PATTERN.test(normalized)
+}
+
 export function classifyQuery(rawQuery: string): QueryIntent {
   const query = String(rawQuery ?? '').trim()
   if (!query) return 'UNKNOWN'
 
   const normalized = query.toLowerCase()
+
+  if (isGreetingMessage(normalized)) return 'GREETING'
 
   const hasOrderToken =
     /\b(qtn[-\s]?\d{8}[-\s]?\d{5}|order(?:[-\s]?number| id| no\.?)?)\b/.test(normalized)

@@ -92,7 +92,7 @@ describe('searchProducts', () => {
         { product_id: 'p2', quantity: 2, low_stock_threshold: 5 },
       ],
     })
-    const result = await searchProducts(supabase as never, businessId, 'x')
+    const result = await searchProducts(supabase as never, businessId, 'fresh items')
     expect(result.products[0].stock.state).toBe('out_of_stock')
     expect(result.products[1].stock.state).toBe('low_stock')
   })
@@ -102,7 +102,7 @@ describe('searchProducts', () => {
       products: [{ id: 'p1', name: 'A', status: 'active', availability: 'available' }],
       inventory: [],
     })
-    const result = await searchProducts(supabase as never, businessId, 'x')
+    const result = await searchProducts(supabase as never, businessId, 'fresh items')
     expect(result.products[0].stock.verified).toBe(false)
     expect(result.products[0].stock.state).toBe('unknown')
   })

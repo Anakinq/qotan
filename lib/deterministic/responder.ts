@@ -9,6 +9,7 @@ import {
   buildBusinessOpenStatusResponse,
   buildLocationResponse,
   buildContactInformationResponse,
+  buildGreetingResponse,
   buildProductPriceResponse,
   buildProductAvailabilityResponse,
   buildProductInformationResponse,
@@ -46,6 +47,9 @@ export async function respondDeterministically(
 
       case 'CONTACT_INFORMATION':
         return buildContactInformationResponse(context.profile)
+
+      case 'GREETING':
+        return buildGreetingResponse(message, context.businessName ?? null)
 
       case 'PRODUCT_PRICE':
         return buildProductPriceResponse(context.products, message)

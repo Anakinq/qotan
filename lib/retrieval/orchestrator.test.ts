@@ -77,10 +77,10 @@ describe('retrieveBusinessContext', () => {
     ).rejects.toThrow(NotFoundError)
   })
 
-  it('returns an empty context for an UNKNOWN intent without hitting sources', async () => {
+  it('returns an empty context for a GREETING intent without hitting sources', async () => {
     const supabase = makeSupabase({ businesses: businessRow(), tables: baseTables })
     const context = await retrieveBusinessContext({ supabase: supabase as never, businessId: business.id, query: 'hello' })
-    expect(context.intent).toBe('UNKNOWN')
+    expect(context.intent).toBe('GREETING')
     expect(context.products).toEqual([])
     expect(context.provenance).toEqual([])
   })

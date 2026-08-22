@@ -6,6 +6,7 @@ import {
   buildBusinessOpenStatusResponse,
   buildLocationResponse,
   buildContactInformationResponse,
+  buildGreetingResponse,
   buildProductPriceResponse,
   buildProductAvailabilityResponse,
   buildProductInformationResponse,
@@ -214,14 +215,17 @@ describe('Product Price Template', () => {
     expect(result.confidence).toBe('low')
   })
 
-  it('returns medium confidence when multiple products match', () => {
+  it('asks a terminal clarification when multiple products match', () => {
     const products = [
       { id: 'p-1', name: 'Spicy Suya', description: null, sku: 'SUYA-01', price: 2500, currency: 'NGN', availability: 'available', status: 'active', categoryName: null, stock: { state: 'in_stock' as const, quantity: 10, verified: true }, matchedBy: 'name' as const },
       { id: 'p-2', name: 'Chicken Suya', description: null, sku: 'SUYA-02', price: 3000, currency: 'NGN', availability: 'available', status: 'active', categoryName: null, stock: { state: 'in_stock' as const, quantity: 5, verified: true }, matchedBy: 'name' as const },
     ]
     const result = buildProductPriceResponse(products, 'How much is suya?')
-    expect(result.handled).toBe(false)
-    expect(result.confidence).toBe('medium')
+    expect(result.handled).toBe(true)
+    expect(result.confidence).toBe('high')
+    expect(result.response).toContain('Which one do you mean?')
+    expect(result.response).toContain('Spicy Suya')
+    expect(result.response).toContain('Chicken Suya')
   })
 })
 
@@ -383,6 +387,41 @@ describe('Order Status Template', () => {
 })
 
 describe('Deterministic Responder Integration', () => {
+  it('handles greetings deterministically without any retrieval', async () => {
+    const admin = createFakeSupabase({ action_requests: [] })
+
+    const input: DeterministicResponderInput = {
+      businessId: 'b-1',
+      conversationId: 'conv-1',
+      customerId: null,
+      message: 'hello',
+      intent: 'GREETING',
+      context: baseContext(),
+    }
+
+    const result = await respondDeterministically(admin, input)
+    expect(result.handled).toBe(true)
+    expect(result.confidence).toBe('high')
+    expect(result.intent).toBe('GREETING')
+    expect(result.source).toBe('greeting')
+    expect(result.response).toContain('Hello')
+  })
+
+  it('builds tailored greeting responses for thanks and farewells', () => {
+    const hello = buildGreetingResponse('hi', null)
+    expect(hello.handled).toBe(true)
+    expect(hello.response).toContain('How can I help you today?')
+
+    const thanks = buildGreetingResponse('thanks', null)
+    expect(thanks.response).toContain("You're welcome")
+
+    const bye = buildGreetingResponse('goodbye', null)
+    expect(bye.response).toContain('Goodbye')
+
+    const named = buildGreetingResponse('hi', "Mama's Kitchen")
+    expect(named.response).toContain("Mama's Kitchen")
+  })
+
   it('handles opening hours query', async () => {
     const admin = createFakeSupabase({
       businesses: [{ id: 'b-1', name: 'Test Business', slug: null, description: null }],

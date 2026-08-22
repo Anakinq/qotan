@@ -86,8 +86,41 @@ describe('classifyQuery', () => {
 
   it('classifies ambiguous or empty input as UNKNOWN', () => {
     expect(classifyQuery('')).toBe('UNKNOWN')
-    expect(classifyQuery('hello')).toBe('UNKNOWN')
-    expect(classifyQuery('thanks')).toBe('UNKNOWN')
+    expect(classifyQuery(undefined as unknown as string)).toBe('UNKNOWN')
+    expect(classifyQuery(null as unknown as string)).toBe('UNKNOWN')
+    expect(classifyQuery('qwzx vvbk')).toBe('UNKNOWN')
+  })
+
+  it('routes general-knowledge questions through the question-word FAQ catch-all', () => {
+    // Long-standing classifier design: any question word lands on FAQ. Nothing
+    // matches in retrieval, so the FAQ template returns handled:false and the
+    // turn escalates to AI — asserted end-to-end in
+    // tests/unit/deterministic-zero-ai.test.ts.
+    expect(classifyQuery('What is the capital of France?')).toBe('FAQ')
+  })
+
+  it('classifies whole-message greetings deterministically', () => {
+    expect(classifyQuery('hi')).toBe('GREETING')
+    expect(classifyQuery('hello')).toBe('GREETING')
+    expect(classifyQuery('hey')).toBe('GREETING')
+    expect(classifyQuery('good morning')).toBe('GREETING')
+    expect(classifyQuery('good afternoon')).toBe('GREETING')
+    expect(classifyQuery('good evening')).toBe('GREETING')
+    expect(classifyQuery('thanks')).toBe('GREETING')
+    expect(classifyQuery('thank you')).toBe('GREETING')
+    expect(classifyQuery('goodbye')).toBe('GREETING')
+    expect(classifyQuery('bye')).toBe('GREETING')
+    expect(classifyQuery('okay')).toBe('GREETING')
+    expect(classifyQuery('ok')).toBe('GREETING')
+  })
+
+  it('does not swallow mixed messages as greetings', () => {
+    expect(classifyQuery('hi, do you have jollof?')).not.toBe('GREETING')
+    expect(classifyQuery('this is high quality')).not.toBe('GREETING')
+    expect(classifyQuery('HIV testing')).not.toBe('GREETING')
+    expect(classifyQuery('okay, how much is jollof?')).toBe('PRODUCT_PRICE')
+    expect(classifyQuery('thanks, what are your opening hours?')).toBe('BUSINESS_HOURS')
+    expect(classifyQuery('no thanks')).not.toBe('GREETING')
   })
 
   it('handles non-string input defensively', () => {

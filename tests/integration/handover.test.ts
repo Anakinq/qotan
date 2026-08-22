@@ -199,7 +199,7 @@ describe('Phase 14 — AI handover guard', () => {
 
     const result = await runAgentTurn(
       { supabase, admin: supabase, userId: null, deps: deps(provider) },
-      { businessId: 'b-1', conversationId: 'conv-1', message: 'Hello' },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the capital of France?' },
     )
 
     expect(provider.calls).toBe(1)
@@ -513,7 +513,9 @@ describe('Phase 14 — Phase 12 deterministic behavior preserved', () => {
 
     const result = await runAgentTurn(
       { supabase, admin: supabase, userId: null, deps: deps(provider) },
-      { businessId: 'b-1', conversationId: 'conv-1', message: 'What products do you sell?' },
+      // Term-based retrieval needs product-identity terms; the old raw-sentence
+      // wildcard only "matched" here because this fake ignores .or() clauses.
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'Tell me about your Spicy Suya' },
     )
 
     // Deterministic engine should handle this

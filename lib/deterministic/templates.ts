@@ -151,6 +151,50 @@ export function buildContactInformationResponse(profile: LooseProfile | null): D
   }
 }
 
+export function buildGreetingResponse(message: string, businessName: string | null | undefined): DeterministicResponse {
+  const normalized = String(message ?? '').toLowerCase()
+  const isFarewell = /\b(bye|goodbye)\b/.test(normalized)
+  const isThanks = /\bthank/.test(normalized)
+
+  let response: string
+  if (isFarewell) {
+    response = businessName
+      ? `Thank you for visiting ${businessName}. Goodbye!`
+      : 'Goodbye! Feel free to reach out anytime.'
+  } else if (isThanks) {
+    response = "You're welcome! Is there anything else I can help you with?"
+  } else {
+    response = businessName
+      ? `Hello and welcome to ${businessName}! How can I help you today?`
+      : 'Hello! How can I help you today?'
+  }
+
+  return {
+    handled: true,
+    response,
+    intent: 'GREETING',
+    confidence: 'high',
+    source: 'greeting',
+  }
+}
+
+function buildProductClarification(products: RetrievedProduct[], intent: string, source: string): DeterministicResponse {
+  const names = products
+    .slice(0, 3)
+    .map((p) => p.name)
+    .filter(Boolean)
+    .join(', ')
+  const suffix = products.length > 3 ? ` (and ${products.length - 3} more)` : ''
+  return {
+    handled: true,
+    response: `I found ${products.length === 2 ? 'two products' : 'several products'} matching your question: ${names}${suffix}. Which one do you mean?`,
+    intent,
+    confidence: 'high',
+    source,
+    reason: `Ambiguous product match (${products.length} candidates) — asking customer to specify instead of guessing`,
+  }
+}
+
 export function buildProductPriceResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
@@ -161,13 +205,7 @@ export function buildProductPriceResponse(products: RetrievedProduct[], query: s
     }
   }
   if (products.length > 1) {
-    const names = products.slice(0, 3).map((p) => p.name).join(', ')
-    return {
-      handled: false,
-      confidence: 'medium',
-      source: 'products',
-      reason: `Multiple products match: ${names}. Please specify which product.`,
-    }
+    return buildProductClarification(products, 'PRODUCT_PRICE', 'products')
   }
   const product = products[0]
   const response = `${product.name} costs ${formatCurrency(product.price, product.currency)}.`
@@ -190,13 +228,7 @@ export function buildProductAvailabilityResponse(products: RetrievedProduct[], q
     }
   }
   if (products.length > 1) {
-    const names = products.slice(0, 3).map((p) => p.name).join(', ')
-    return {
-      handled: false,
-      confidence: 'medium',
-      source: 'products',
-      reason: `Multiple products match: ${names}. Please specify which product.`,
-    }
+    return buildProductClarification(products, 'PRODUCT_AVAILABILITY', 'products')
   }
   const product = products[0]
   const stockText = product.stock.verified
@@ -226,13 +258,7 @@ export function buildProductInformationResponse(products: RetrievedProduct[], qu
     }
   }
   if (products.length > 1) {
-    const names = products.slice(0, 3).map((p) => p.name).join(', ')
-    return {
-      handled: false,
-      confidence: 'medium',
-      source: 'products',
-      reason: `Multiple products match: ${names}. Please specify which product.`,
-    }
+    return buildProductClarification(products, 'PRODUCT_INFORMATION', 'products')
   }
   const product = products[0]
   const parts = [product.name]
