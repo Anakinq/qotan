@@ -276,23 +276,39 @@ export function buildProductInformationResponse(products: RetrievedProduct[], qu
   }
 }
 
-export function buildDeliveryAvailabilityResponse(delivery: LooseDelivery | null): DeterministicResponse {
-  if (!delivery?.delivery_available) {
-    return {
-      handled: true,
-      response: 'We do not currently offer delivery.',
-      intent: 'DELIVERY_AVAILABILITY',
-      confidence: 'high',
-      source: 'business_delivery',
+export function buildDeliveryAvailabilityResponse(delivery: LooseDelivery | null, query?: string, zones?: Array<{ name: string; is_active: boolean }>): DeterministicResponse {
+  // Zone-specific query: "Do you deliver to Ikeja?"
+  if (query && zones && zones.length > 0) {
+    const q = query.toLowerCase()
+    // Extract location after "to" if present
+    const toMatch = q.match(/\bto\s+([a-z\s]+)\??$/i)
+    if (toMatch) {
+      const loc = toMatch[1].trim().replace(/[.?!].*/, '').trim()
+      const found = zones.find((z) => z.name.toLowerCase() === loc.toLowerCase() || z.name.toLowerCase().includes(loc.toLowerCase()) || loc.toLowerCase().includes(z.name.toLowerCase()))
+      if (found) {
+        return { handled: true, response: `Yes, we deliver to ${found.name}.`, intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
+      }
+      // If zones exist but none match, answer no
+      const activeNames = zones.map((z) => z.name).join(', ')
+      return { handled: true, response: `We currently deliver to ${activeNames}. We don't deliver to ${loc.charAt(0).toUpperCase() + loc.slice(1)}.`, intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
+    }
+    // No specific location, just list zones if available
+    if (/deliver to/i.test(query)) {
+      // fall through to generic
     }
   }
-  return {
-    handled: true,
-    response: 'Yes, we offer delivery.',
-    intent: 'DELIVERY_AVAILABILITY',
-    confidence: 'high',
-    source: 'business_delivery',
+  if (zones && zones.length > 0) {
+    const names = zones.map((z) => z.name).join(', ')
+    if (!delivery?.delivery_available) {
+      // still list zones but note delivery available false — zones imply available
+      return { handled: true, response: `We deliver to ${names}.`, intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
+    }
+    return { handled: true, response: `Yes, we deliver to ${names}.`, intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
   }
+  if (!delivery?.delivery_available) {
+    return { handled: true, response: 'We do not currently offer delivery.', intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
+  }
+  return { handled: true, response: 'Yes, we offer delivery.', intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
 }
 
 export function buildDeliveryFeeResponse(delivery: LooseDelivery | null, query: string): DeterministicResponse {

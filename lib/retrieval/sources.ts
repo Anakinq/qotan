@@ -280,6 +280,16 @@ export async function getDeliveryData(supabase: Supabase, businessId: string): P
   return data ?? null
 }
 
+export async function getDeliveryZones(supabase: Supabase, businessId: string): Promise<import('@/lib/types/database').BusinessDeliveryZone[]> {
+  const { data } = await supabase
+    .from('business_delivery_zones')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('is_active', true)
+    .order('name')
+  return (data ?? []) as import('@/lib/types/database').BusinessDeliveryZone[]
+}
+
 export async function getPaymentData(supabase: Supabase, businessId: string): Promise<BusinessPaymentInfo | null> {
   const { data } = await supabase
     .from('business_payment_info')

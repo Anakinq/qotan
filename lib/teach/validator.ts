@@ -49,23 +49,28 @@ export async function validateTeachingInstruction(
       return targetResult
     }
 
-    // Store current data for conflict detection
-    instruction.target_id = target_id || targetResult.currentData?.id as string
+    // Store current data for conflict detection — handle inventory/product_id and singleton cases
+    if (targetResult.currentData) {
+      const cur = targetResult.currentData
+      instruction.target_id = target_id || (cur.id as string) || (cur._product_id as string) || (cur.product_id as string) || undefined
+    }
 
-    // Check for conflicting active proposals
-    const conflictResult = await checkConflictingProposals(
-      supabase,
-      businessId,
-      knowledge_area,
-      instruction.target_id!,
-    )
-    if (!conflictResult.ok) {
-      return conflictResult
+    // Check for conflicting active proposals (skip for null target_id bulk hours etc)
+    if (instruction.target_id) {
+      const conflictResult = await checkConflictingProposals(
+        supabase,
+        businessId,
+        knowledge_area,
+        instruction.target_id,
+      )
+      if (!conflictResult.ok) {
+        return conflictResult
+      }
     }
 
     // For update operations, validate fields are compatible with current data
-    if (operation === 'update') {
-      const fieldValidation = validateFieldsForUpdate(knowledge_area, fields, targetResult.currentData!)
+    if (operation === 'update' && targetResult.currentData) {
+      const fieldValidation = validateFieldsForUpdate(knowledge_area, fields, targetResult.currentData)
       if (!fieldValidation.ok) {
         return fieldValidation
       }
@@ -74,11 +79,18 @@ export async function validateTeachingInstruction(
     return { ok: true, currentData: targetResult.currentData }
   }
 
-  // For create operations, validate required fields
+  // For create operations, validate required fields and duplicates
   if (operation === 'create') {
     const fieldValidation = validateFieldsForCreate(knowledge_area, fields)
     if (!fieldValidation.ok) {
       return fieldValidation
+    }
+    // Duplicate product check: warn if product with same name already exists
+    if (knowledge_area === 'products' && typeof fields.name === 'string') {
+      const { data: existing } = await supabase.from('products').select('id').eq('business_id', businessId).ilike('name', fields.name).limit(1).maybeSingle()
+      if (existing) {
+        return { ok: false, error: `${fields.name} already exists — would you like me to update it instead?`, code: 'CONFLICT_DETECTED' }
+      }
     }
   }
 
@@ -87,6 +99,7 @@ export async function validateTeachingInstruction(
 
 /**
  * Validate that the target entity exists for update/delete operations.
+ * Handles singleton tables, inventory via product lookup, and fuzzy product matching.
  */
 async function validateTargetExists(
   supabase: SupabaseClient,
@@ -95,46 +108,90 @@ async function validateTargetExists(
   targetId: string | undefined,
   targetName: string,
 ): Promise<ValidationResult> {
-  // Map knowledge area to database table and lookup fields
-  const tableMap: Record<KnowledgeArea, { table: string; nameField: string }> = {
+  // Singleton tables: location/delivery/payment are 1:1 with business.
+  // Treat missing row as valid for update (applicator will upsert).
+  if (['location', 'delivery', 'payment'].includes(knowledgeArea)) {
+    const table = knowledgeArea === 'location' ? 'business_profiles' : knowledgeArea === 'delivery' ? 'business_delivery' : 'business_payment_info'
+    const { data, error } = await supabase.from(table).select('*').eq('business_id', businessId).maybeSingle()
+    if (error) {
+      logger.error('Target validation query failed', { businessId, knowledgeArea, error: error.message })
+      return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
+    }
+    if (!data) return { ok: true, currentData: null as unknown as Record<string, unknown> }
+    return { ok: true, currentData: data as Record<string, unknown> }
+  }
+
+  // Inventory: target is a product name; resolve product then fetch inventory
+  if (knowledgeArea === 'inventory') {
+    let productId = targetId || null
+    let productData: Record<string, unknown> | null = null
+    if (targetId) {
+      const { data, error } = await supabase.from('products').select('*').eq('id', targetId).eq('business_id', businessId).maybeSingle()
+      if (error) return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
+      productData = data as Record<string, unknown> | null
+      productId = (productData?.id as string) || targetId
+    } else {
+      // Fuzzy product lookup by name
+      const pattern = `%${targetName}%`
+      const { data, error } = await supabase.from('products').select('*').eq('business_id', businessId).ilike('name', pattern).limit(5)
+      if (error) return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
+      if (!data || data.length === 0) return { ok: false, error: `Product not found: ${targetName}`, code: 'TARGET_NOT_FOUND' }
+      // Prefer exact case-insensitive match, else first
+      const exact = (data as Record<string, unknown>[]).find(r => String(r.name).toLowerCase() === targetName.toLowerCase())
+      productData = exact || (data[0] as Record<string, unknown>)
+      productId = String(productData.id)
+    }
+    if (!productData) return { ok: false, error: `Product not found: ${targetName}`, code: 'TARGET_NOT_FOUND' }
+    const { data: inv, error: invErr } = await supabase.from('inventory').select('*').eq('business_id', businessId).eq('product_id', productId).maybeSingle()
+    if (invErr) return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
+    // If inventory row missing, treat as ok with product as current (applicator will create)
+    const cur = inv ? (inv as Record<string, unknown>) : { product_id: productId, quantity: 0, business_id: businessId }
+    // Store productId for applicator
+    ;(cur as Record<string, unknown>)._product_id = productId
+    ;(cur as Record<string, unknown>)._product_name = productData.name
+    return { ok: true, currentData: cur }
+  }
+
+  // Hours: allow bulk update without specific day — treat as valid without target lookup
+  if (knowledgeArea === 'hours') {
+    if (targetId) {
+      const { data, error } = await supabase.from('business_hours').select('*').eq('id', targetId).eq('business_id', businessId).maybeSingle()
+      if (error) return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
+      if (!data) return { ok: false, error: `Target not found: ${targetName}`, code: 'TARGET_NOT_FOUND' }
+      return { ok: true, currentData: data as Record<string, unknown> }
+    }
+    // Bulk hours update: fetch all hours for stale detection, but don't require single row
+    const { data, error } = await supabase.from('business_hours').select('*').eq('business_id', businessId).limit(1).maybeSingle()
+    if (error) return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
+    // If no hours yet, allow update (will create)
+    if (!data) return { ok: true, currentData: null as unknown as Record<string, unknown> }
+    return { ok: true, currentData: data as Record<string, unknown> }
+  }
+
+  // Standard tables: products, prices, faqs, policies
+  const tableMap: Record<string, { table: string; nameField: string }> = {
     products: { table: 'products', nameField: 'name' },
     prices: { table: 'products', nameField: 'name' },
-    inventory: { table: 'inventory', nameField: 'product_id' },
-    hours: { table: 'business_hours', nameField: 'day_of_week' },
-    location: { table: 'business_profiles', nameField: 'business_id' },
-    delivery: { table: 'business_delivery', nameField: 'business_id' },
-    payment: { table: 'business_payment_info', nameField: 'business_id' },
     faqs: { table: 'business_faqs', nameField: 'question' },
     policies: { table: 'business_policies', nameField: 'title' },
   }
+  const entry = tableMap[knowledgeArea]
+  if (!entry) return { ok: true }
 
-  const { table, nameField } = tableMap[knowledgeArea]
-
-  let query = supabase.from(table).select('*').eq('business_id', businessId)
-
+  let query = supabase.from(entry.table).select('*').eq('business_id', businessId)
   if (targetId) {
     query = query.eq('id', targetId)
   } else {
-    // For singleton tables (location, delivery, payment), lookup by business_id
-    if (['location', 'delivery', 'payment'].includes(knowledgeArea)) {
-      // These are 1:1 with business, no additional filter needed
-    } else {
-      // For other tables, try to find by name
-      query = query.ilike(nameField, `%${targetName}%`)
-    }
+    query = query.ilike(entry.nameField, `%${targetName}%`)
   }
-
   const { data, error } = await query.maybeSingle()
-
   if (error) {
     logger.error('Target validation query failed', { businessId, knowledgeArea, targetId, error: error.message })
     return { ok: false, error: 'Failed to validate target', code: 'TARGET_NOT_FOUND' }
   }
-
   if (!data) {
     return { ok: false, error: `Target not found: ${targetName}`, code: 'TARGET_NOT_FOUND' }
   }
-
   return { ok: true, currentData: data as Record<string, unknown> }
 }
 
@@ -211,6 +268,9 @@ function validateFieldsForUpdate(
     case 'inventory':
       if (fields.quantity !== undefined && (typeof fields.quantity !== 'number' || fields.quantity < 0)) {
         return { ok: false, error: 'Quantity must be a non-negative number', code: 'INVALID_FIELDS' }
+      }
+      if (fields.delta !== undefined && typeof fields.delta !== 'number') {
+        return { ok: false, error: 'Delta must be a number', code: 'INVALID_FIELDS' }
       }
       break
 

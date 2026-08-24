@@ -117,6 +117,7 @@ export interface BusinessContext {
   hours: RetrievedHoursDay[]
   isOpenNow: boolean | null
   delivery: BusinessDelivery | null
+  deliveryZones?: import('@/lib/types/database').BusinessDeliveryZone[]
   payment: BusinessPaymentInfo | null
   faqs: RetrievedKnowledgeItem[]
   policies: RetrievedKnowledgeItem[]

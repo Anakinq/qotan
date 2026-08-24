@@ -62,7 +62,7 @@ export async function respondDeterministically(
 
       case 'DELIVERY':
       case 'DELIVERY_AVAILABILITY':
-        return buildDeliveryAvailabilityResponse(context.delivery)
+        return buildDeliveryAvailabilityResponse(context.delivery, message, (context as unknown as { deliveryZones?: Array<{ name: string; is_active: boolean }> }).deliveryZones)
 
       case 'DELIVERY_FEE':
         return buildDeliveryFeeResponse(context.delivery, message)

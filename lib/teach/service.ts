@@ -43,14 +43,18 @@ export async function createKnowledgeProposal(
   const { createGateway } = await import('@/lib/ai/gateway')
 
   const provider = createGateway()
-  if (!provider || !provider.available) {
-    return { ok: false, error: 'AI provider not configured', code: 'INVALID_INSTRUCTION' }
-  }
-
   const modelConfig = getAiModelConfig()
 
-  // Step 1: Parse natural language instruction
-  const parseResult = await parseTeachingInstruction(message, provider, modelConfig.model)
+  // Step 1: Parse natural language instruction — try deterministic fallback even if provider not configured
+  let parseResult: Awaited<ReturnType<typeof parseTeachingInstruction>>
+  if (!provider || !provider.available) {
+    const { deterministicParseForService } = await import('./parser')
+    const fallback = deterministicParseForService(message)
+    if (fallback) parseResult = fallback
+    else return { ok: false, error: 'AI provider not configured and instruction requires AI interpretation. Please configure OPENAI_API_KEY or try a simpler command like "We sell 10kg rice for ₦18000".', code: 'INVALID_INSTRUCTION' }
+  } else {
+    parseResult = await parseTeachingInstruction(message, provider, modelConfig.model)
+  }
   if (!parseResult.ok) {
     return { ok: false, error: parseResult.error, code: parseResult.code }
   }
@@ -349,16 +353,57 @@ async function insertProposal(
 function buildConfirmationMessage(proposal: KnowledgeProposal): string {
   const { knowledge_area, operation, target_name, proposed_data, explanation } = proposal
 
+  // Natural confirmation per spec — include key fields nicely formatted
+  if (knowledge_area === 'products' && operation === 'create') {
+    const name = (proposed_data.name as string) || target_name
+    const price = proposed_data.price !== undefined ? `₦${Number(proposed_data.price).toLocaleString()}` : ''
+    let m = `I understand. You want to add:\n\nProduct: ${name}`
+    if (price) m += `\nPrice: ${price}`
+    if (proposed_data.description) m += `\nDetails: ${proposed_data.description}`
+    m += `\n\nShould I save this to your business information?`
+    return m
+  }
+  if (knowledge_area === 'prices' && operation === 'update') {
+    const price = `₦${Number(proposed_data.price).toLocaleString()}`
+    return `Got it. I'll update the price of ${target_name} to ${price}. Should I save that?`
+  }
+  if (knowledge_area === 'inventory' && operation === 'update') {
+    const qty = proposed_data.quantity
+    return `Got it — you want to set ${target_name} stock to ${qty}. Should I save that?`
+  }
+  if (knowledge_area === 'products' && operation === 'delete') {
+    return `You want to remove ${target_name} from your catalog. Should I save that?`
+  }
+  if (knowledge_area === 'hours') {
+    const when = proposed_data.close_time ? `closing time to ${proposed_data.close_time}` : proposed_data.open_time ? `opening time to ${proposed_data.open_time}` : 'business hours'
+    return `Got it. I'll update your ${when}. Should I save that?`
+  }
+  if (knowledge_area === 'location') {
+    const addr = (proposed_data.address as string) || target_name
+    return `I understand. You want to update your address to ${addr}. Should I save that?`
+  }
+  if (knowledge_area === 'delivery') {
+    if (Array.isArray(proposed_data.zones)) {
+      return `You want to enable delivery to ${(proposed_data.zones as string[]).join(', ')}. Should I save that?`
+    }
+    if (proposed_data.delivery_fee !== undefined) return `Got it. I'll update your delivery fee to ₦${Number(proposed_data.delivery_fee).toLocaleString()}. Should I save that?`
+    return `I understand. You want to update delivery settings. Should I save that?`
+  }
+  if (knowledge_area === 'payment') {
+    const methods = Array.isArray(proposed_data.accepted_methods) ? (proposed_data.accepted_methods as string[]).join(', ') : ''
+    return `You want to update accepted payment methods to ${methods}. Should I save that?`
+  }
+  if (knowledge_area === 'faqs' || knowledge_area === 'policies') {
+    return `I understand. You want to add:\n\n${target_name}\n\n${explanation}\n\nShould I save this?`
+  }
+
   let message = `I've created a proposal to ${operation} the ${knowledge_area} "${target_name}".\n\n`
   message += `Proposed changes:\n`
-
   for (const [key, value] of Object.entries(proposed_data)) {
     message += `- ${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}\n`
   }
-
   message += `\nExplanation: ${explanation}\n\n`
   message += `To confirm this change, reply "yes" or "confirm".`
   message += `\nTo reject this change, reply "no" or "reject".`
-
   return message
 }

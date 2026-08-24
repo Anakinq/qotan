@@ -164,19 +164,27 @@ export function formatBusinessContext(context: BusinessContext): string {
     lines.push('')
   }
 
-  if (context.delivery) {
+  if (context.delivery || (context.deliveryZones && context.deliveryZones.length > 0)) {
     const delivery = context.delivery
     const bits: string[] = []
-    if (!delivery.delivery_available) {
-      bits.push('Delivery is not available.')
-    } else {
-      if (delivery.delivery_fee > 0) bits.push(`delivery fee: ${formatMoney(delivery.delivery_fee, context.profile?.currency ?? 'NGN')}`)
-      else bits.push('delivery fee: free')
-      if (delivery.free_delivery_threshold != null)
-        bits.push(`free delivery above ${formatMoney(delivery.free_delivery_threshold, context.profile?.currency ?? 'NGN')}`)
-      if (delivery.estimated_minutes != null) bits.push(`estimated delivery time: ${delivery.estimated_minutes} minutes`)
+    const zones = (context as unknown as { deliveryZones?: Array<{ name: string; is_active: boolean }> }).deliveryZones ?? []
+    if (zones.length > 0) {
+      bits.push(`delivery zones: ${zones.map((z) => z.name).join(', ')}`)
     }
-    if (delivery.notes) bits.push(`notes: ${delivery.notes}`)
+    if (delivery) {
+      if (!delivery.delivery_available) {
+        if (zones.length === 0) bits.push('Delivery is not available.')
+      } else {
+        if (delivery.delivery_fee > 0) bits.push(`delivery fee: ${formatMoney(delivery.delivery_fee, context.profile?.currency ?? 'NGN')}`)
+        else bits.push('delivery fee: free')
+        if (delivery.free_delivery_threshold != null)
+          bits.push(`free delivery above ${formatMoney(delivery.free_delivery_threshold, context.profile?.currency ?? 'NGN')}`)
+        if (delivery.estimated_minutes != null) bits.push(`estimated delivery time: ${delivery.estimated_minutes} minutes`)
+      }
+      if (delivery.notes) bits.push(`notes: ${delivery.notes}`)
+    } else if (zones.length === 0) {
+      bits.push('No delivery information available.')
+    }
     lines.push(section('Delivery', bits.join('\n')))
     lines.push('')
   }

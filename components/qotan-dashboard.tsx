@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Bot,
   ChevronDown,
   Home,
   Inbox,
@@ -40,6 +41,7 @@ import { MarketingPanel } from '@/components/marketing-panel'
 import { AnalyticsPanel } from '@/components/analytics-panel'
 import { AutomationsPanel } from '@/components/automations-panel'
 import { AiDiagnosticsPanel } from '@/components/ai-diagnostics-panel'
+import { AiChatPanel } from '@/components/ai-chat-panel'
 import { QotanActivation, useOnboardingState } from '@/components/onboarding/qotan-activation'
 import { QotanUiContextProvider, useQotanUiContext } from '@/lib/qotan/ui-context-provider'
 import { SECTION_TO_UI } from '@/lib/qotan/ui-context'
@@ -83,6 +85,7 @@ type Section =
   | 'Integrations'
   | 'Connectors'
   | 'Diagnostics'
+  | 'AI'
 
 const NAV_GROUPS: { label: string; items: { label: Section; icon: typeof Home }[] }[] = [
   {
@@ -101,6 +104,7 @@ const NAV_GROUPS: { label: string; items: { label: Section; icon: typeof Home }[
       { label: 'Knowledge', icon: BookOpen },
       { label: 'Marketing', icon: Megaphone },
       { label: 'Automations', icon: Waypoints },
+      { label: 'AI', icon: Bot },
     ],
   },
   {
@@ -121,6 +125,7 @@ const NAV_GROUPS: { label: string; items: { label: Section; icon: typeof Home }[
 const MOBILE_TABS: { label: Section; icon: typeof Home }[] = [
   { label: 'Home', icon: Home },
   { label: 'Conversations', icon: Inbox },
+  { label: 'AI', icon: Bot },
   { label: 'Orders', icon: ShoppingBag },
   { label: 'Customers', icon: Users },
 ]
@@ -139,6 +144,7 @@ const SECTION_META: Record<Section, { kicker: string }> = {
   Integrations: { kicker: 'System · Channels & payments' },
   Connectors: { kicker: 'System · Data import' },
   Diagnostics: { kicker: 'System · AI Health' },
+  AI: { kicker: 'Grow · Intelligence' },
 }
 
 function UiSectionSync({ active }: { active: Section }) {
@@ -295,7 +301,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
   }
 
   function goTo(section: Section | string) {
-    if ((['Home','Products','Knowledge','Orders','Customers','Marketing','Analytics','Automations','Settings','Integrations','Connectors','Diagnostics'] as string[]).includes(section as string)) {
+    if ((['Home','Products','Knowledge','Orders','Customers','Conversations','Marketing','Analytics','Automations','Settings','Integrations','Connectors','Diagnostics','AI'] as string[]).includes(section as string)) {
       setActive(section as Section)
     }
     setNavSheetOpen(false)
@@ -426,6 +432,13 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
             <span className="text-sm font-semibold tracking-[0.08em]">QOTAN</span>
           </div>
           <div className="flex items-center gap-1">
+            <button
+              onClick={() => setCommandOpen(true)}
+              aria-label="Ask QOTAN"
+              className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary transition-colors hover:bg-primary/15"
+            >
+              <Sparkles className="size-4" />
+            </button>
             <NotificationBell
               unread={unreadCount}
               open={notifOpen}
@@ -486,6 +499,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
             {active === 'Conversations' && activeBusiness && (
               <InboxPanel businessId={activeBusiness.id} role={activeBusiness.role} userId={user.id} />
             )}
+            {active === 'AI' && activeBusiness && <AiChatPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
             {active === 'Settings' && activeBusiness && <SystemSettings business={activeBusiness} />}
             {active === 'Integrations' && activeBusiness && (
               <IntegrationsPanel businessId={activeBusiness.id} role={activeBusiness.role} />
@@ -517,7 +531,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
         <button
           onClick={() => setNavSheetOpen(true)}
           className={`flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium ${
-            ['Products', 'Knowledge', 'Marketing', 'Analytics', 'Automations', 'Settings', 'Integrations', 'Connectors'].includes(active)
+            ['Products', 'Knowledge', 'Marketing', 'Analytics', 'Automations', 'Settings', 'Integrations', 'Connectors', 'Diagnostics'].includes(active)
               ? 'text-primary'
               : 'text-muted-foreground'
           }`}
@@ -526,6 +540,15 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
           More
         </button>
       </nav>
+
+      {/* ── Mobile FAB: Ask QOTAN ─────────────────────────────────────── */}
+      <button
+        onClick={() => setCommandOpen(true)}
+        aria-label="Ask QOTAN"
+        className="fixed bottom-20 right-4 z-30 grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-xl shadow-black/20 transition-transform hover:scale-105 active:scale-95 lg:hidden"
+      >
+        <Sparkles className="size-6" />
+      </button>
 
       {/* ── Mobile nav sheet ─────────────────────────────────────────── */}
       {navSheetOpen && (
@@ -539,6 +562,21 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
               </div>
               <button onClick={() => setNavSheetOpen(false)} aria-label="Close menu" className="grid size-8 place-items-center rounded-lg text-muted-foreground">
                 <X className="size-4" />
+              </button>
+            </div>
+            <div className="px-3 pt-4">
+              <button
+                onClick={() => {
+                  setNavSheetOpen(false)
+                  setCommandOpen(true)
+                }}
+                className="flex w-full items-center justify-between rounded-lg border border-primary/30 bg-primary/10 px-3 py-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/15"
+              >
+                <span className="flex items-center gap-2">
+                  <Sparkles className="size-3.5" />
+                  Ask QOTAN
+                </span>
+                <kbd className="rounded border border-primary/20 bg-card px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Full">

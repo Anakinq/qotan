@@ -24,6 +24,7 @@ import {
   getCustomerData,
   getCustomerOrders,
   getDeliveryData,
+  getDeliveryZones,
   getHoursData,
   getIsOpen,
   getOrderByNumber,
@@ -83,6 +84,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     hours,
     openStatus,
     delivery,
+    deliveryZones,
     payment,
     knowledgeBundle,
     customer,
@@ -92,6 +94,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     sources.includes('hours') ? getHoursData(supabase, businessId) : null,
     sources.includes('hours') ? getIsOpen(supabase, businessId) : null,
     sources.includes('delivery') ? getDeliveryData(supabase, businessId) : null,
+    sources.includes('delivery') ? getDeliveryZones(supabase, businessId) : null,
     sources.includes('payment') ? getPaymentData(supabase, businessId) : null,
     sources.includes('faqs') || sources.includes('policies') || sources.includes('knowledge')
       ? searchKnowledgeBundle(supabase, businessId, query)
@@ -155,6 +158,9 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
 
   if (delivery) provenance.push(provenanceEntry('delivery', 'verified', delivery.id))
   else if (sources.includes('delivery')) provenance.push(provenanceEntry('delivery', 'unavailable', businessId))
+  if (deliveryZones && deliveryZones.length > 0) {
+    for (const z of deliveryZones) provenance.push(provenanceEntry('delivery', 'verified', z.id, z.name))
+  }
 
   if (payment) provenance.push(provenanceEntry('payment', 'verified', payment.id))
   else if (sources.includes('payment')) provenance.push(provenanceEntry('payment', 'unavailable', businessId))
@@ -228,6 +234,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     hours: hours ?? [],
     isOpenNow: openStatus?.open ?? null,
     delivery,
+    deliveryZones: deliveryZones ?? [],
     payment,
     faqs: knowledgeBundle?.faqs ?? [],
     policies: knowledgeBundle?.policies ?? [],

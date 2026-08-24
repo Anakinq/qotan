@@ -252,24 +252,53 @@ function logAiRequestSummary(
 /**
  * Detect if a message is a vendor teaching instruction.
  * Uses pattern matching to identify common teaching patterns.
+ * Must distinguish owner teaching ("We now sell...") from customer query ("Do you sell...").
+ * We use declarative first-person and price/stock signals.
  */
 function isTeachingInstruction(message: string): boolean {
   const normalized = message.toLowerCase().trim()
+  // Ignore questions that start with interrogative — owners teaching are declarative
+  if (/^\s*(do you|does it|is there|are there|can you|what|how|when|where|who|why)\b/i.test(normalized)) return false
+  // Explicit correction signals always teaching
+  if (/\b(actually|correction|revised|not \d|change to|changed to)\b/i.test(normalized) && /\b(₦|price|rice|deliver|hours|address|policy)\b/i.test(normalized)) return true
 
-  // Teaching patterns: "we now...", "change...", "update...", "add...", "remove..."
   const teachingPatterns = [
-    /\b(we (now |also )?(open|close|accept|deliver|charge|offer|have|don'?t|no longer))/i,
-    /\b(change|update|set|modify|adjust)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|answer|question)/i,
-    /\b(add|create|new|insert)\b.*\b(product|item|faq|policy|rule|method|payment|delivery)/i,
-    /\b(remove|delete|deactivate|stop)\b.*\b(product|item|faq|policy|rule|method|payment|delivery)/i,
-    /\b(our|the)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|address|phone|email|location)\b.*\b(is|are|was|will be|should be|now)/i,
-    /\b(accept|accepts|accepting)\b.*\b(cash|card|transfer|pos|payment)/i,
-    /\b(deliver|delivery)\b.*\b(fee|cost|charge|free|threshold)/i,
-    /\b(return|refund|cancellation)\b.*\b(policy|period|days|hours)/i,
-    /\b(open|close|opening|closing)\b.*\b(hours|time|at|from|to)/i,
-    /\b(phone|email|address|website|location|branch)\b.*\b(is|are|was|will be|now|changed|updated|new)/i,
+    // We-sell / we-offer / we-stock / we no longer sell
+    /\bwe\b.*\b(now|also|currently|have|has|started|no longer|don'?t|don’t|stopped|begun|selling|sell|sells|offer|offering|stock|carries|have)\b/i,
+    // We-sell specific: "we now sell 10kg rice", "we have started selling bottled water"
+    /\b(sell|selling|sells|offer|offering)\b.*\b(product|item|rice|water|spaghetti|bags?|bottles?|kg)\b/i,
+    // Add / create product: "Add Golden Penny rice to our products" "We have started selling bottled water"
+    /\b(add|create|new|insert|introduce|started selling|now sell|now selling|now offer)\b.*\b(product|item|rice|water|spaghetti|bottled|bags?|inventory)/i,
+    // Remove / stop selling
+    /\b(remove|delete|deactivate|stop|no longer|don'?t sell|we are out of|out of stock).*?\b(product|item|spaghetti|rice|water|bags?|inventory)?\b/i,
+    // Price updates: "10kg rice is now ₦18,000", "Change price of ... to ₦9500", "rice is ₦19,000 not ₦18,000"
+    /\b(price|cost|fee|₦|naira)\b.*\b(now|is|are|was|to|changed?|updated?|set to|->)\b/i,
+    /\b(₦\s*[\d,]+|naira|\b\d{3,}\b).*\b(now|price|rice|bags?)\b/i,
+    /\b(change|update|set|modify|adjust|changed)\b.*\b(price|fee|cost|rice|bags?|product)/i,
+    // Inventory quantities: "We have 35 bags", "Add 100 bottles", "out of", "in stock"
+    /\b(have|has|add|stock|quantity|bags?|bottles?|in stock|low stock|out of)\b.*\b(\d+\s*(bags?|bottles?|kg|units?)|have \d+|stock)/i,
+    /\b(out of|out-of-stock|currently have|we are out|add \d+|stock threshold)\b/i,
+    // Business hours: "We are now open until 10pm", "We close at 9pm now"
+    /\b(open|close|closing|closed|hours|until|till|from .*to|pm|am)\b.*\b(now|is|changed|until|at \d|open until|close at)\b/i,
+    // Location
+    /\b(address|located|location|branch|avenue|street|road|area|city|country)\b.*\b(is|new|now|changed|updated|at \d)/i,
+    // Delivery zones / fees
+    /\b(deliver|delivery|delivers|delivering)\b.*\b(to|in|fee|available|now|areas?|zones?|ikeja|lekki|free)\b/i,
+    // Payment
+    /\b(accept|accepts|accepting|payment|transfer|pos|cash|card|bank)\b.*\b(now|also|method|methods|includes|via)?\b/i,
+    // Policies
+    /\b(return|refund|cancellation|policy|policies)\b.*\b(now|is|are|days|hours|no longer|not accept)\b/i,
+    // FAQs / knowledge
+    /\b(faq|customers should know|orders placed|should know that|know that)\b/i,
+    // Generic our/the ... is now patterns (legacy)
+    /\b(our|the)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|address|phone|email|location)\b.*\b(is|are|was|will be|should be|now)\b/i,
   ]
-
+  // Also catch declarative price line without we/our: "10kg rice is now ₦18,000"
+  if (/\b(₦|naira)\s*[\d,]+/.test(normalized) && /\b(rice|bags?|bottles?|product|price|fee|delivery)\b/.test(normalized)) return true
+  if (/^\s*(we|our|our new|we now|add|change|update|we have|we are|we accept|we deliver|correction|actually)/i.test(normalized)) {
+    // Starts declaratively — check if any substantive noun present
+    if (/\b(rice|bags?|product|price|stock|inventory|hours|open|close|address|deliver|delivery|payment|policy|faq|transfer|pos|cash|spaghetti|water|bottled)\b/i.test(normalized)) return true
+  }
   return teachingPatterns.some(pattern => pattern.test(normalized))
 }
 
@@ -616,19 +645,27 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     if (pendingProposal && isConfirmation(input.message)) {
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await confirmKnowledgeProposal(teachCtx, pendingProposal.id)
-      response = { text: result.ok ? result.message : `Failed to confirm proposal: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
+      let text: string
+      if (result.ok) {
+        // Spec requires success feedback: Done. I've added ... — proposal message already includes success, but enrich
+        text = `Done. I've saved that to your business information. ${result.message}`
+      } else {
+        logger.error('Teach confirm failed', { businessId: input.businessId, conversationId: input.conversationId, error: result.error, code: result.code })
+        text = `I understood the change, but I couldn't save it right now. Nothing was changed. (${result.error})`
+      }
+      response = { text, model: 'teach-engine', usage: null, latencyMs: 0 }
       queryType = 'teach.confirm'
       sources = ['knowledge_proposals']
     } else if (pendingProposal && isDecline(input.message)) {
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await rejectKnowledgeProposal(teachCtx, pendingProposal.id)
-      response = { text: result.ok ? result.message : `Failed to reject proposal: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
+      response = { text: result.ok ? `Okay, I won't save that. ${result.message}` : `Failed to reject proposal: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
       queryType = 'teach.reject'
       sources = ['knowledge_proposals']
     } else if (isTeachingInstruction(input.message)) {
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await createKnowledgeProposal(teachCtx, input.message)
-      response = { text: result.ok ? result.message : `I couldn't understand that teaching instruction: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
+      response = { text: result.ok ? result.message : result.error, model: 'teach-engine', usage: null, latencyMs: 0 }
       queryType = result.ok ? 'teach.create' : 'teach.error'
       sources = result.ok ? ['knowledge_proposals'] : []
     } else {
@@ -850,7 +887,12 @@ export async function* streamAgentTurn(
     if (pendingProposal && isConfirmation(input.message)) {
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await confirmKnowledgeProposal(teachCtx, pendingProposal.id)
-      const text = result.ok ? result.message : `Failed to confirm proposal: ${result.error}`
+      let text: string
+      if (result.ok) text = `Done. I've saved that to your business information. ${result.message}`
+      else {
+        logger.error('Teach confirm failed (stream)', { businessId: input.businessId, conversationId: input.conversationId, error: result.error })
+        text = `I understood the change, but I couldn't save it right now. Nothing was changed. (${result.error})`
+      }
       const assistantInsert = await admin.from('ai_messages').insert({
         conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
         metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: 'teach.confirm', sources: ['knowledge_proposals'], retrieval_latency_ms: 0, deterministic: false },
@@ -863,7 +905,7 @@ export async function* streamAgentTurn(
     if (pendingProposal && isDecline(input.message)) {
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await rejectKnowledgeProposal(teachCtx, pendingProposal.id)
-      const text = result.ok ? result.message : `Failed to reject proposal: ${result.error}`
+      const text = result.ok ? `Okay, I won't save that. ${result.message}` : `Failed to reject proposal: ${result.error}`
       const assistantInsert = await admin.from('ai_messages').insert({
         conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
         metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: 'teach.reject', sources: ['knowledge_proposals'], retrieval_latency_ms: 0, deterministic: false },
@@ -876,7 +918,7 @@ export async function* streamAgentTurn(
     if (isTeachingInstruction(input.message)) {
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await createKnowledgeProposal(teachCtx, input.message)
-      const text = result.ok ? result.message : `I couldn't understand that teaching instruction: ${result.error}`
+      const text = result.ok ? result.message : result.error
       const assistantInsert = await admin.from('ai_messages').insert({
         conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
         metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: result.ok ? 'teach.create' : 'teach.error', sources: result.ok ? ['knowledge_proposals'] : [], retrieval_latency_ms: 0, deterministic: false },

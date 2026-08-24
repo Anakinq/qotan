@@ -17,6 +17,7 @@ export type QotanUiSection =
   | 'settings'
   | 'integrations'
   | 'diagnostics'
+  | 'ai'
   | 'unknown'
 
 export interface QotanUiContext {
@@ -41,6 +42,7 @@ export const SECTION_TO_UI: Record<string, QotanUiSection> = {
   Settings: 'settings',
   Integrations: 'integrations',
   Diagnostics: 'diagnostics',
+  AI: 'ai',
 }
 
 // Canonical per-section knowledge — only real capabilities
@@ -109,6 +111,11 @@ export const QOTAN_SECTION_CONTEXT: Record<QotanUiSection, { name: string; purpo
     name: 'AI Health',
     purpose: 'Monitor recent AI requests, provider health and latency.',
     capabilities: ['View AI request history', 'Test AI connection', 'See routing and latency'],
+  },
+  ai: {
+    name: 'QOTAN AI',
+    purpose: 'Chat with QOTAN — the AI assistant trained on your business memory.',
+    capabilities: ['Start conversations', 'Ask questions', 'Test AI responses', 'Use business knowledge', 'Manage AI settings'],
   },
   unknown: {
     name: 'QOTAN',

@@ -207,21 +207,57 @@ async function applyInventoryMutation(
   targetId: string | null,
   data: Record<string, unknown>,
 ): Promise<MutationResult> {
-  if (!targetId) {
+  // targetId may be product name fallback via _product_id; resolve product id if needed
+  let productId = targetId
+  if (!productId) {
     return { success: false, error: { code: 'TARGET_REQUIRED', message: 'Target product ID is required for inventory updates' } }
   }
+  // If targetId looks like a name (not uuid), lookup product
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  if (!uuidRe.test(productId)) {
+    const { data: prod } = await admin.from('products').select('id').eq('business_id', businessId).ilike('name', `%${productId}%`).maybeSingle()
+    if (!prod) return { success: false, error: { code: 'TARGET_NOT_FOUND', message: `Product not found: ${productId}` } }
+    productId = prod.id as string
+  }
 
-  const updateData: Record<string, unknown> = {}
-  if (data.quantity !== undefined) updateData.quantity = data.quantity
-  if (data.low_stock_threshold !== undefined) updateData.low_stock_threshold = data.low_stock_threshold
+  // Support both absolute quantity and delta
+  let newQty: number | null = null
+  let delta: number | null = null
+  if (data.delta !== undefined) delta = Number(data.delta)
+  else if (data.quantity !== undefined) newQty = Number(data.quantity)
+  else if (data.low_stock_threshold === undefined) return { success: false, error: { code: 'INVALID_FIELDS', message: 'No fields to update' } }
+
+  const { data: existing } = await admin.from('inventory').select('product_id, quantity').eq('product_id', productId).eq('business_id', businessId).maybeSingle()
+  const prevQty = (existing as { quantity?: number })?.quantity ?? 0
+  if (delta !== null) {
+    newQty = prevQty + delta
+    if (newQty < 0) newQty = 0
+  }
+  if (newQty !== null && newQty < 0) return { success: false, error: { code: 'INVALID_FIELDS', message: 'Quantity cannot be negative' } }
+
+  const upsertPayload: Record<string, unknown> = { business_id: businessId, product_id: productId }
+  if (newQty !== null) upsertPayload.quantity = newQty
+  else upsertPayload.quantity = prevQty
+  upsertPayload.low_stock_threshold = (data.low_stock_threshold as number) ?? 5
+  if (newQty === null && data.low_stock_threshold === undefined) return { success: false, error: { code: 'INVALID_FIELDS', message: 'No fields to update' } }
 
   const { error } = await admin
     .from('inventory')
-    .update(updateData)
-    .eq('product_id', targetId)
-    .eq('business_id', businessId)
-
+    .upsert(upsertPayload, { onConflict: 'product_id' })
   if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+  // Record movement
+  const finalQty = (newQty !== null ? newQty : prevQty) as number
+  try {
+    await admin.from('inventory_movements').insert({
+      business_id: businessId,
+      product_id: productId,
+      previous_quantity: prevQty,
+      new_quantity: finalQty,
+      change: finalQty - prevQty,
+      type: delta !== null ? (delta > 0 ? 'RESTOCK' : 'SALE') : 'CORRECTION',
+      reason: 'teach_inventory_update',
+    })
+  } catch { /* non-fatal */ }
   return { success: true }
 }
 
@@ -233,6 +269,23 @@ async function applyHoursMutation(
   data: Record<string, unknown>,
 ): Promise<MutationResult> {
   if (operation === 'create') {
+    // If day_of_week missing but we have close_time, treat as bulk create for all weekdays 1-6
+    if (data.day_of_week === undefined && (data.close_time || data.open_time)) {
+      const openTime = (data.open_time as string) || '08:00'
+      const closeTime = (data.close_time as string) || '22:00'
+      for (let dow = 1; dow <= 6; dow++) {
+        const { error } = await admin.from('business_hours').upsert({
+          business_id: businessId,
+          day_of_week: dow,
+          open_time: openTime,
+          close_time: closeTime,
+          is_closed: false,
+        }, { onConflict: 'business_id,day_of_week,open_time,close_time' })
+        if (error) return { success: false, error: { code: 'INSERT_FAILED', message: error.message } }
+      }
+      // Ensure Sunday closed or keep existing
+      return { success: true }
+    }
     const { error } = await admin.from('business_hours').insert({
       business_id: businessId,
       day_of_week: data.day_of_week,
@@ -244,18 +297,48 @@ async function applyHoursMutation(
     return { success: true }
   }
 
-  if (operation === 'update' && targetId) {
+  if (operation === 'update') {
     const updateData: Record<string, unknown> = {}
     if (data.day_of_week !== undefined) updateData.day_of_week = data.day_of_week
     if (data.open_time !== undefined) updateData.open_time = data.open_time
     if (data.close_time !== undefined) updateData.close_time = data.close_time
     if (data.is_closed !== undefined) updateData.is_closed = data.is_closed
+    if (Object.keys(updateData).length === 0) return { success: false, error: { code: 'INVALID_FIELDS', message: 'No fields to update' } }
 
-    const { error } = await admin
-      .from('business_hours')
-      .update(updateData)
-      .eq('id', targetId)
-      .eq('business_id', businessId)
+    // Bulk update: if no targetId and only close_time/open_time supplied, update all open days
+    if (!targetId && (data.close_time || data.open_time)) {
+      const { error } = await admin
+        .from('business_hours')
+        .update(updateData)
+        .eq('business_id', businessId)
+        .eq('is_closed', false)
+      if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+      // If no rows updated, create default hours for weekdays
+      const { count } = await admin.from('business_hours').select('id', { count: 'exact', head: true }).eq('business_id', businessId)
+      if (!count || count === 0) {
+        for (let dow = 1; dow <= 6; dow++) {
+          await admin.from('business_hours').insert({
+            business_id: businessId,
+            day_of_week: dow,
+            open_time: (updateData.open_time as string) || '08:00',
+            close_time: (updateData.close_time as string) || '22:00',
+            is_closed: false,
+          })
+        }
+      }
+      return { success: true }
+    }
+    if (targetId) {
+      const { error } = await admin
+        .from('business_hours')
+        .update(updateData)
+        .eq('id', targetId)
+        .eq('business_id', businessId)
+      if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+      return { success: true }
+    }
+    // Fallback: update all
+    const { error } = await admin.from('business_hours').update(updateData).eq('business_id', businessId)
     if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
     return { success: true }
   }
@@ -285,7 +368,15 @@ async function applyLocationMutation(
   if (data.phone !== undefined) updateData.phone = data.phone
   if (data.email !== undefined) updateData.email = data.email
   if (data.website !== undefined) updateData.website = data.website
+  if (Object.keys(updateData).length === 0) return { success: false, error: { code: 'INVALID_FIELDS', message: 'No fields to update' } }
 
+  // Upsert: if row missing, insert; otherwise update
+  const { data: existing } = await admin.from('business_profiles').select('business_id').eq('business_id', businessId).maybeSingle()
+  if (!existing) {
+    const { error } = await admin.from('business_profiles').insert({ business_id: businessId, ...updateData })
+    if (error) return { success: false, error: { code: 'INSERT_FAILED', message: error.message } }
+    return { success: true }
+  }
   const { error } = await admin
     .from('business_profiles')
     .update(updateData)
@@ -305,13 +396,47 @@ async function applyDeliveryMutation(
   if (data.delivery_fee !== undefined) updateData.delivery_fee = data.delivery_fee
   if (data.free_delivery_threshold !== undefined) updateData.free_delivery_threshold = data.free_delivery_threshold
   if (data.estimated_minutes !== undefined) updateData.estimated_minutes = data.estimated_minutes
+  // Extract zones if present (array of zone names)
+  const zones = Array.isArray(data.zones) ? (data.zones as string[]) : null
+  if (Object.keys(updateData).length === 0 && !zones) return { success: false, error: { code: 'INVALID_FIELDS', message: 'No fields to update' } }
 
-  const { error } = await admin
-    .from('business_delivery')
-    .update(updateData)
-    .eq('business_id', businessId)
+  const { data: existing } = await admin.from('business_delivery').select('business_id').eq('business_id', businessId).maybeSingle()
+  if (!existing) {
+    const { error } = await admin.from('business_delivery').insert({ business_id: businessId, delivery_available: true, ...updateData })
+    if (error) return { success: false, error: { code: 'INSERT_FAILED', message: error.message } }
+  } else if (Object.keys(updateData).length > 0) {
+    // Ensure delivery_available true when fee is set
+    if (data.delivery_fee !== undefined) (updateData as Record<string, unknown>).delivery_available = true
+    const { error } = await admin
+      .from('business_delivery')
+      .update(updateData)
+      .eq('business_id', businessId)
+    if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+  }
 
-  if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+  // Handle delivery zones when provided (e.g., "We now deliver to Ikeja and Lekki")
+  if (zones && zones.length > 0) {
+    for (const zoneName of zones) {
+      const name = zoneName.trim().slice(0, 120)
+      if (!name) continue
+      const { error } = await admin.from('business_delivery_zones').upsert(
+        { business_id: businessId, name, is_active: true, fee: 0 },
+        { onConflict: 'business_id,name' }
+      )
+      if (error) return { success: false, error: { code: 'INSERT_FAILED', message: error.message } }
+    }
+    // Enable delivery overall when zones added
+    await admin.from('business_delivery').upsert({ business_id: businessId, delivery_available: true }, { onConflict: 'business_id' })
+  }
+  // Handle removal of zones
+  const removeZones = Array.isArray(data.remove_zones) ? (data.remove_zones as string[]) : null
+  if (removeZones && removeZones.length > 0) {
+    for (const zoneName of removeZones) {
+      const name = zoneName.trim()
+      const { error } = await admin.from('business_delivery_zones').update({ is_active: false }).eq('business_id', businessId).ilike('name', name)
+      if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+    }
+  }
   return { success: true }
 }
 
@@ -320,10 +445,27 @@ async function applyPaymentMutation(
   businessId: string,
   data: Record<string, unknown>,
 ): Promise<MutationResult> {
+  // Handle removal: fetch existing, filter
+  if (Array.isArray(data.remove_methods)) {
+    const { data: existing } = await admin.from('business_payment_info').select('accepted_methods').eq('business_id', businessId).maybeSingle()
+    const current = ((existing as { accepted_methods?: string[] } | null)?.accepted_methods ?? []) as string[]
+    const toRemove = (data.remove_methods as string[]).map((s) => s.toLowerCase())
+    const next = current.filter((m) => !toRemove.includes(m.toLowerCase()))
+    const { error } = await admin.from('business_payment_info').upsert({ business_id: businessId, accepted_methods: next }, { onConflict: 'business_id' })
+    if (error) return { success: false, error: { code: 'UPDATE_FAILED', message: error.message } }
+    return { success: true }
+  }
   const updateData: Record<string, unknown> = {}
   if (data.accepted_methods !== undefined) updateData.accepted_methods = data.accepted_methods
   if (data.payment_instructions !== undefined) updateData.payment_instructions = data.payment_instructions
+  if (Object.keys(updateData).length === 0) return { success: false, error: { code: 'INVALID_FIELDS', message: 'No fields to update' } }
 
+  const { data: existing } = await admin.from('business_payment_info').select('business_id').eq('business_id', businessId).maybeSingle()
+  if (!existing) {
+    const { error } = await admin.from('business_payment_info').insert({ business_id: businessId, ...updateData })
+    if (error) return { success: false, error: { code: 'INSERT_FAILED', message: error.message } }
+    return { success: true }
+  }
   const { error } = await admin
     .from('business_payment_info')
     .update(updateData)
