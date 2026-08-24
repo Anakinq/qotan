@@ -10,17 +10,21 @@
 import OpenAI from 'openai'
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions'
 
-import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
+import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult, type AiStreamChunk } from '@/lib/ai/types'
 import type { AiModelConfig } from '@/lib/ai/config'
 
 export class OpenAiProvider implements AiProvider {
-  readonly name = 'openai'
+  readonly name: string
 
   private readonly client: OpenAI
   private readonly defaults: { temperature: number; maxTokens: number; timeoutMs: number; retryCount: number }
 
-  constructor(options: { apiKey: string; config: AiModelConfig }) {
-    this.client = new OpenAI({ apiKey: options.apiKey })
+  constructor(options: { apiKey: string; config: AiModelConfig; baseUrl?: string; name?: string }) {
+    this.name = options.name ?? 'openai'
+    this.client = new OpenAI({
+      apiKey: options.apiKey,
+      ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
+    })
     this.defaults = {
       temperature: options.config.temperature,
       maxTokens: options.config.maxTokens,
@@ -60,6 +64,34 @@ export class OpenAiProvider implements AiProvider {
           : null,
         latencyMs,
       }
+    } catch (error) {
+      throw mapOpenAiError(error)
+    }
+  }
+
+  async *generateStream(request: AiGenerateRequest, signal?: AbortSignal): AsyncGenerator<AiStreamChunk> {
+    try {
+      const stream = await this.client.chat.completions.create(
+        {
+          model: request.model,
+          messages: request.messages as ChatCompletionMessageParam[],
+          temperature: request.temperature ?? this.defaults.temperature,
+          max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens,
+          stream: true,
+        },
+        {
+          timeout: request.timeoutMs ?? this.defaults.timeoutMs,
+          maxRetries: this.defaults.retryCount,
+          signal,
+        },
+      )
+
+      for await (const chunk of stream) {
+        if (signal?.aborted) break
+        const text = chunk.choices[0]?.delta?.content ?? ''
+        if (text) yield { text, done: false }
+      }
+      yield { text: '', done: true }
     } catch (error) {
       throw mapOpenAiError(error)
     }

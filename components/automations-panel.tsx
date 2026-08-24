@@ -153,23 +153,20 @@ export function AutomationsPanel({ businessId, role }: Props) {
 
   return (
     <section>
-      <div className="mb-7 flex items-center justify-between">
-        <div>
-          <h2 className="text-[25px] font-semibold tracking-[-.04em]">Automations</h2>
-          <p className="mt-1 text-[13px] text-[#898a96]">Automate business workflows with trigger-based rules.</p>
-        </div>
-        {isManager && (
+      {isManager && (
+        <div className="mb-5 flex justify-end">
           <button
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 rounded-lg bg-[#4f4bc9] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#4341b0]"
+            data-tour-id="new-rule"
+            className="flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-[13px] font-medium text-white hover:bg-primary/80"
           >
             <Plus className="size-4" /> New Rule
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Tabs */}
-      <div className="mb-5 flex gap-1 rounded-lg border border-[#e8e8ee] bg-[#f7f7fa] p-1">
+      <div className="mb-5 flex gap-1 rounded-lg border border-border bg-muted/60 p-1">
         {(['rules', 'runs', 'notifications'] as const).map((t) => (
           <button
             key={t}
@@ -178,7 +175,7 @@ export function AutomationsPanel({ businessId, role }: Props) {
               if (t === 'notifications') markNotificationsRead()
             }}
             className={`flex items-center gap-2 rounded-md px-4 py-2 text-[13px] font-medium transition-colors ${
-              tab === t ? 'bg-white text-[#4f4bc9] shadow-sm' : 'text-[#747681] hover:text-[#4f4bc9]'
+              tab === t ? 'bg-card text-primary shadow-sm' : 'text-foreground/75 hover:text-primary'
             }`}
           >
             {t === 'rules' && <Bot className="size-4" />}
@@ -187,7 +184,7 @@ export function AutomationsPanel({ businessId, role }: Props) {
               <span className="relative">
                 <Bell className="size-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -right-2 -top-2 flex size-4 items-center justify-center rounded-full bg-[#e04f3f] text-[9px] font-bold text-white">
+                  <span className="absolute -right-2 -top-2 flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-white">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -199,48 +196,48 @@ export function AutomationsPanel({ businessId, role }: Props) {
       </div>
 
       {error && (
-        <div className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">{error}</div>
+        <div className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-[13px] text-destructive">{error}</div>
       )}
 
       {/* Rules tab */}
       {tab === 'rules' && (
         loading ? (
-          <div className="py-16 text-center text-[13px] text-[#898a96]">Loading automations...</div>
+          <div className="py-16 text-center text-[13px] text-muted-foreground">Loading automations...</div>
         ) : rules.length === 0 ? (
           <div className="py-16 text-center">
-            <Bot className="mx-auto mb-3 size-10 text-[#d0d0d8]" />
-            <p className="text-[13px] text-[#898a96]">No automation rules yet.</p>
+            <Bot className="mx-auto mb-3 size-10 text-muted-foreground/50" />
+            <p className="text-[13px] text-muted-foreground">No automation rules yet.</p>
             {isManager && (
-              <button onClick={() => setShowCreateModal(true)} className="mt-3 text-[13px] font-medium text-[#4f4bc9] hover:underline">
+              <button onClick={() => setShowCreateModal(true)} className="mt-3 text-[13px] font-medium text-primary hover:underline">
                 Create your first rule
               </button>
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
             <table className="w-full text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#e8e8ee] bg-[#fafafa]">
-                  <th className="px-4 py-3 font-medium text-[#747681]">Name</th>
-                  <th className="px-4 py-3 font-medium text-[#747681]">Trigger</th>
-                  <th className="px-4 py-3 font-medium text-[#747681]">Actions</th>
-                  <th className="px-4 py-3 font-medium text-[#747681]">Status</th>
-                  <th className="px-4 py-3 font-medium text-[#747681]">Runs</th>
-                  <th className="px-4 py-3 font-medium text-[#747681]"></th>
+                <tr className="border-b border-border bg-muted/50">
+                  <th className="px-4 py-3 font-medium text-foreground/75">Name</th>
+                  <th className="px-4 py-3 font-medium text-foreground/75">Trigger</th>
+                  <th className="px-4 py-3 font-medium text-foreground/75">Actions</th>
+                  <th className="px-4 py-3 font-medium text-foreground/75">Status</th>
+                  <th className="px-4 py-3 font-medium text-foreground/75">Runs</th>
+                  <th className="px-4 py-3 font-medium text-foreground/75"></th>
                 </tr>
               </thead>
               <tbody>
                 {rules.map((rule) => (
-                  <tr key={rule.id} className="border-b border-[#f0f0f5] last:border-0 hover:bg-[#fafafa]">
-                    <td className="px-4 py-3 font-medium text-[#1a1a2e]">{rule.name}</td>
-                    <td className="px-4 py-3 text-[#747681]">{rule.trigger_type}</td>
-                    <td className="px-4 py-3 text-[#747681]">{rule.actions.length}</td>
+                  <tr key={rule.id} className="border-b border-border last:border-0 hover:bg-muted/50">
+                    <td className="px-4 py-3 font-medium text-foreground">{rule.name}</td>
+                    <td className="px-4 py-3 text-foreground/75">{rule.trigger_type}</td>
+                    <td className="px-4 py-3 text-foreground/75">{rule.actions.length}</td>
                     <td className="px-4 py-3"><StatusBadge status={rule.status} /></td>
-                    <td className="px-4 py-3 text-[#747681]">{rule.run_count}</td>
+                    <td className="px-4 py-3 text-foreground/75">{rule.run_count}</td>
                     <td className="px-4 py-3">
                       <button
                         onClick={() => { setSelectedRule(rule); setShowDetailModal(true); fetchRuns(rule.id) }}
-                        className="text-[#747681] hover:text-[#4f4bc9]"
+                        className="text-foreground/75 hover:text-primary"
                       >
                         <ChevronRight className="size-4" />
                       </button>
@@ -257,14 +254,14 @@ export function AutomationsPanel({ businessId, role }: Props) {
       {tab === 'rules' && isManager && (
         <div className="mt-6">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-[14px] font-medium text-[#1a1a2e]">
-              <Sparkles className="mr-1 inline size-4 text-[#4f4bc9]" />
+            <h3 className="text-[14px] font-medium text-foreground">
+              <Sparkles className="mr-1 inline size-4 text-primary" />
               AI Suggestions
             </h3>
             <button
               onClick={fetchSuggestions}
               disabled={loadingSuggestions}
-              className="text-[12px] font-medium text-[#4f4bc9] hover:underline disabled:opacity-50"
+              className="inline-flex min-h-9 items-center text-[12px] font-medium text-primary hover:underline disabled:opacity-50"
             >
               {loadingSuggestions ? 'Generating...' : suggestions.length > 0 ? 'Refresh' : 'Get Suggestions'}
             </button>
@@ -272,37 +269,37 @@ export function AutomationsPanel({ businessId, role }: Props) {
           {suggestions.length > 0 ? (
             <div className="space-y-3">
               {suggestions.map((s, i) => (
-                <div key={i} className="rounded-lg border border-[#e8e8ee] bg-white p-4">
+                <div key={i} className="rounded-lg border border-border bg-card p-4">
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="text-[13px] font-medium text-[#1a1a2e]">{s.name}</p>
-                      <p className="mt-1 text-[12px] text-[#747681]">{s.description}</p>
+                      <p className="text-[13px] font-medium text-foreground">{s.name}</p>
+                      <p className="mt-1 text-[12px] text-foreground/75">{s.description}</p>
                     </div>
                     <button
                       onClick={() => {
                         setCreateFromSuggestion(s)
                         setShowCreateModal(true)
                       }}
-                      className="rounded-md bg-[#4f4bc9] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#4341b0]"
+                      className="rounded-md bg-primary px-3 py-1 text-[11px] font-medium text-white hover:bg-primary/80"
                     >
                       Use This
                     </button>
                   </div>
-                  <p className="mt-2 text-[11px] text-[#9a9ba7]">
+                  <p className="mt-2 text-[11px] text-muted-foreground/80">
                     <span className="font-medium">Trigger:</span> {s.triggerType} · <span className="font-medium">Why:</span> {s.reason}
                   </p>
                 </div>
               ))}
             </div>
           ) : loadingSuggestions ? (
-            <div className="py-6 text-center text-[12px] text-[#898a96]">Analyzing your business data...</div>
+            <div className="py-6 text-center text-[12px] text-muted-foreground">Analyzing your business data...</div>
           ) : null}
         </div>
       )}
 
       {/* Runs tab */}
       {tab === 'runs' && (
-        <div className="py-16 text-center text-[13px] text-[#898a96]">
+        <div className="py-16 text-center text-[13px] text-muted-foreground">
           Select a rule from the Rules tab to view its run history.
         </div>
       )}
@@ -311,24 +308,24 @@ export function AutomationsPanel({ businessId, role }: Props) {
       {tab === 'notifications' && (
         notifications.length === 0 ? (
           <div className="py-16 text-center">
-            <Bell className="mx-auto mb-3 size-10 text-[#d0d0d8]" />
-            <p className="text-[13px] text-[#898a96]">No notifications yet.</p>
+            <Bell className="mx-auto mb-3 size-10 text-muted-foreground/50" />
+            <p className="text-[13px] text-muted-foreground">No notifications yet.</p>
           </div>
         ) : (
           <div className="space-y-2">
             {notifications.map((n) => (
               <div
                 key={n.id}
-                className={`rounded-lg border p-4 ${n.read ? 'border-[#e8e8ee] bg-white' : 'border-[#d0d0e8] bg-[#f8f8ff]'}`}
+                className={`rounded-lg border p-4 ${n.read ? 'border-border bg-card' : 'border-primary/30 bg-muted/50'}`}
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-[13px] font-medium text-[#1a1a2e]">{n.title}</p>
-                    <p className="mt-1 text-[12px] text-[#747681]">{n.message}</p>
+                    <p className="text-[13px] font-medium text-foreground">{n.title}</p>
+                    <p className="mt-1 text-[12px] text-foreground/75">{n.message}</p>
                   </div>
-                  {!n.read && <span className="size-2 rounded-full bg-[#4f4bc9]" />}
+                  {!n.read && <span className="size-2 rounded-full bg-primary" />}
                 </div>
-                <p className="mt-2 text-[11px] text-[#9a9ba7]">{new Date(n.created_at).toLocaleString()}</p>
+                <p className="mt-2 text-[11px] text-muted-foreground/80">{new Date(n.created_at).toLocaleString()}</p>
               </div>
             ))}
           </div>
@@ -366,13 +363,13 @@ export function AutomationsPanel({ businessId, role }: Props) {
 
 function StatusBadge({ status }: { status: AutomationStatus }) {
   const styles: Record<AutomationStatus, string> = {
-    draft: 'bg-[#f0f0f5] text-[#747681]',
-    pending_approval: 'bg-amber-50 text-amber-700',
-    approved: 'bg-blue-50 text-blue-700',
-    active: 'bg-emerald-50 text-emerald-700',
-    paused: 'bg-yellow-50 text-yellow-700',
-    disabled: 'bg-red-50 text-red-700',
-    archived: 'bg-[#f0f0f5] text-[#9a9ba7]',
+    draft: 'bg-muted/60 text-foreground/75',
+    pending_approval: 'bg-warning/12 text-warning',
+    approved: 'bg-info/12 text-info',
+    active: 'bg-success/12 text-success',
+    paused: 'bg-warning/14 text-warning',
+    disabled: 'bg-destructive/10 text-destructive',
+    archived: 'bg-muted/60 text-muted-foreground/80',
   }
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${styles[status]}`}>
@@ -383,14 +380,14 @@ function StatusBadge({ status }: { status: AutomationStatus }) {
 
 function RunStatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    queued: 'bg-[#f0f0f5] text-[#747681]',
-    processing: 'bg-blue-50 text-blue-700',
-    succeeded: 'bg-emerald-50 text-emerald-700',
-    failed: 'bg-red-50 text-red-700',
-    skipped: 'bg-yellow-50 text-yellow-700',
+    queued: 'bg-muted/60 text-foreground/75',
+    processing: 'bg-info/12 text-info',
+    succeeded: 'bg-success/12 text-success',
+    failed: 'bg-destructive/10 text-destructive',
+    skipped: 'bg-warning/12 text-warning',
   }
   return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${styles[status] ?? 'bg-[#f0f0f5] text-[#747681]'}`}>
+    <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${styles[status] ?? 'bg-muted/60 text-foreground/75'}`}>
       {status}
     </span>
   )
@@ -413,37 +410,37 @@ function RuleDetailModal({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
-      <div className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-2xl bg-card p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-[18px] font-semibold text-[#1a1a2e]">{rule.name}</h3>
-          <button onClick={onClose} className="text-[#747681] hover:text-[#1a1a2e]">&times;</button>
+          <h3 className="text-[18px] font-semibold text-foreground">{rule.name}</h3>
+          <button onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-lg text-lg leading-none text-foreground/75 hover:bg-muted hover:text-foreground">&times;</button>
         </div>
 
         <div className="mb-4 grid grid-cols-2 gap-4 text-[13px]">
           <div>
-            <span className="text-[#747681]">Trigger:</span>{' '}
-            <span className="font-medium text-[#1a1a2e]">{rule.trigger_type}</span>
+            <span className="text-foreground/75">Trigger:</span>{' '}
+            <span className="font-medium text-foreground">{rule.trigger_type}</span>
           </div>
           <div>
-            <span className="text-[#747681]">Status:</span>{' '}
+            <span className="text-foreground/75">Status:</span>{' '}
             <StatusBadge status={rule.status} />
           </div>
           <div>
-            <span className="text-[#747681]">Conditions:</span>{' '}
-            <span className="font-medium text-[#1a1a2e]">{rule.conditions.length}</span>
+            <span className="text-foreground/75">Conditions:</span>{' '}
+            <span className="font-medium text-foreground">{rule.conditions.length}</span>
           </div>
           <div>
-            <span className="text-[#747681]">Actions:</span>{' '}
-            <span className="font-medium text-[#1a1a2e]">{rule.actions.length}</span>
+            <span className="text-foreground/75">Actions:</span>{' '}
+            <span className="font-medium text-foreground">{rule.actions.length}</span>
           </div>
           <div>
-            <span className="text-[#747681]">Total runs:</span>{' '}
-            <span className="font-medium text-[#1a1a2e]">{rule.run_count}</span>
+            <span className="text-foreground/75">Total runs:</span>{' '}
+            <span className="font-medium text-foreground">{rule.run_count}</span>
           </div>
           {rule.description && (
             <div className="col-span-2">
-              <span className="text-[#747681]">Description:</span>{' '}
-              <span className="text-[#1a1a2e]">{rule.description}</span>
+              <span className="text-foreground/75">Description:</span>{' '}
+              <span className="text-foreground">{rule.description}</span>
             </div>
           )}
         </div>
@@ -452,32 +449,32 @@ function RuleDetailModal({
         {isManager && (
           <div className="mb-4 flex flex-wrap gap-2">
             {rule.status === 'draft' && (
-              <button onClick={() => onTransition(rule.id, 'pending_approval')} className="rounded-lg bg-[#4f4bc9] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#4341b0]">
+              <button onClick={() => onTransition(rule.id, 'pending_approval')} className="rounded-lg bg-primary px-3 py-1.5 text-[12px] font-medium text-white hover:bg-primary/80">
                 Submit for Approval
               </button>
             )}
             {rule.status === 'pending_approval' && (
               <>
-                <button onClick={() => onTransition(rule.id, 'approved')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-emerald-700">
+                <button onClick={() => onTransition(rule.id, 'approved')} className="rounded-lg bg-success px-3 py-1.5 text-[12px] font-medium text-background hover:opacity-90">
                   <CheckCircle className="mr-1 inline size-3" /> Approve
                 </button>
-                <button onClick={() => onTransition(rule.id, 'draft', { rejectionReason: 'Needs revision' })} className="rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-red-700">
+                <button onClick={() => onTransition(rule.id, 'draft', { rejectionReason: 'Needs revision' })} className="rounded-lg bg-destructive px-3 py-1.5 text-[12px] font-medium text-white hover:opacity-90">
                   <XCircle className="mr-1 inline size-3" /> Reject
                 </button>
               </>
             )}
             {rule.status === 'active' && (
-              <button onClick={() => onTransition(rule.id, 'paused')} className="rounded-lg bg-yellow-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-yellow-700">
+              <button onClick={() => onTransition(rule.id, 'paused')} className="rounded-lg bg-warning px-3 py-1.5 text-[12px] font-medium text-background hover:opacity-90">
                 <Pause className="mr-1 inline size-3" /> Pause
               </button>
             )}
             {rule.status === 'paused' && (
-              <button onClick={() => onTransition(rule.id, 'active')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-emerald-700">
+              <button onClick={() => onTransition(rule.id, 'active')} className="rounded-lg bg-success px-3 py-1.5 text-[12px] font-medium text-background hover:opacity-90">
                 <Play className="mr-1 inline size-3" /> Resume
               </button>
             )}
             {rule.status !== 'archived' && (
-              <button onClick={() => onTransition(rule.id, 'archived')} className="rounded-lg border border-[#e8e8ee] px-3 py-1.5 text-[12px] font-medium text-[#747681] hover:bg-[#f7f7fa]">
+              <button onClick={() => onTransition(rule.id, 'archived')} className="rounded-lg border border-border px-3 py-1.5 text-[12px] font-medium text-foreground/75 hover:bg-muted/60">
                 <Trash2 className="mr-1 inline size-3" /> Archive
               </button>
             )}
@@ -487,29 +484,29 @@ function RuleDetailModal({
         {/* Run history */}
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
-            <h4 className="text-[14px] font-medium text-[#1a1a2e]">Recent Runs</h4>
-            <button onClick={onRefreshRuns} className="text-[12px] text-[#4f4bc9] hover:underline">
+            <h4 className="text-[14px] font-medium text-foreground">Recent Runs</h4>
+            <button onClick={onRefreshRuns} className="inline-flex min-h-9 items-center text-[12px] text-primary hover:underline">
               <RotateCcw className="mr-1 inline size-3" /> Refresh
             </button>
           </div>
           {runs.length === 0 ? (
-            <p className="py-4 text-center text-[12px] text-[#898a96]">No runs yet.</p>
+            <p className="py-4 text-center text-[12px] text-muted-foreground">No runs yet.</p>
           ) : (
-            <div className="overflow-hidden rounded-lg border border-[#e8e8ee]">
+            <div className="overflow-hidden rounded-lg border border-border">
               <table className="w-full text-left text-[12px]">
                 <thead>
-                  <tr className="border-b border-[#e8e8ee] bg-[#fafafa]">
-                    <th className="px-3 py-2 font-medium text-[#747681]">Status</th>
-                    <th className="px-3 py-2 font-medium text-[#747681]">Source</th>
-                    <th className="px-3 py-2 font-medium text-[#747681]">Created</th>
+                  <tr className="border-b border-border bg-muted/50">
+                    <th className="px-3 py-2 font-medium text-foreground/75">Status</th>
+                    <th className="px-3 py-2 font-medium text-foreground/75">Source</th>
+                    <th className="px-3 py-2 font-medium text-foreground/75">Created</th>
                   </tr>
                 </thead>
                 <tbody>
                   {runs.slice(0, 20).map((run) => (
-                    <tr key={run.id} className="border-b border-[#f0f0f5] last:border-0">
+                    <tr key={run.id} className="border-b border-border last:border-0">
                       <td className="px-3 py-2"><RunStatusBadge status={run.status} /></td>
-                      <td className="px-3 py-2 text-[#747681]">{run.source}</td>
-                      <td className="px-3 py-2 text-[#747681]">{new Date(run.created_at).toLocaleString()}</td>
+                      <td className="px-3 py-2 text-foreground/75">{run.source}</td>
+                      <td className="px-3 py-2 text-foreground/75">{new Date(run.created_at).toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -582,52 +579,52 @@ function CreateRuleModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h3 className="mb-4 text-[18px] font-semibold text-[#1a1a2e]">New Automation Rule</h3>
+      <div className="w-full max-w-lg rounded-2xl bg-card p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h3 className="mb-4 text-[18px] font-semibold text-foreground">New Automation Rule</h3>
 
-        {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">{error}</div>}
+        {error && <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-[13px] text-destructive">{error}</div>}
 
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-[#747681]">Name *</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px]" placeholder="e.g. Welcome new customers" />
+            <label className="mb-1 block text-[12px] font-medium text-foreground/75">Name *</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-border px-3 py-2 text-[13px]" placeholder="e.g. Welcome new customers" />
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-[#747681]">Description</label>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px]" rows={2} />
+            <label className="mb-1 block text-[12px] font-medium text-foreground/75">Description</label>
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-lg border border-border px-3 py-2 text-[13px]" rows={2} />
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-[#747681]">Trigger *</label>
-            <select value={triggerType} onChange={(e) => setTriggerType(e.target.value as TriggerType)} className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px]">
+            <label className="mb-1 block text-[12px] font-medium text-foreground/75">Trigger *</label>
+            <select value={triggerType} onChange={(e) => setTriggerType(e.target.value as TriggerType)} className="w-full rounded-lg border border-border px-3 py-2 text-[13px]">
               {TRIGGER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-[12px] font-medium text-[#747681]">Action *</label>
-            <select value={actionType} onChange={(e) => setActionType(e.target.value as AutomationActionType)} className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px]">
+            <label className="mb-1 block text-[12px] font-medium text-foreground/75">Action *</label>
+            <select value={actionType} onChange={(e) => setActionType(e.target.value as AutomationActionType)} className="w-full rounded-lg border border-border px-3 py-2 text-[13px]">
               {AUTOMATION_ACTION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
           {(actionType === 'notify_staff' || actionType === 'send_message') && (
             <>
               <div>
-                <label className="mb-1 block text-[12px] font-medium text-[#747681]">Title *</label>
-                <input value={actionTitle} onChange={(e) => setActionTitle(e.target.value)} className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px]" placeholder="Notification title" />
+                <label className="mb-1 block text-[12px] font-medium text-foreground/75">Title *</label>
+                <input value={actionTitle} onChange={(e) => setActionTitle(e.target.value)} className="w-full rounded-lg border border-border px-3 py-2 text-[13px]" placeholder="Notification title" />
               </div>
               <div>
-                <label className="mb-1 block text-[12px] font-medium text-[#747681]">Message *</label>
-                <textarea value={actionMessage} onChange={(e) => setActionMessage(e.target.value)} className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px]" rows={3} placeholder="Use {{field}} for template variables" />
+                <label className="mb-1 block text-[12px] font-medium text-foreground/75">Message *</label>
+                <textarea value={actionMessage} onChange={(e) => setActionMessage(e.target.value)} className="w-full rounded-lg border border-border px-3 py-2 text-[13px]" rows={3} placeholder="Use {{field}} for template variables" />
               </div>
             </>
           )}
         </div>
 
         <div className="mt-6 flex justify-end gap-3">
-          <button onClick={onClose} className="rounded-lg border border-[#e8e8ee] px-4 py-2 text-[13px] font-medium text-[#747681] hover:bg-[#f7f7fa]">Cancel</button>
+          <button onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-[13px] font-medium text-foreground/75 hover:bg-muted/60">Cancel</button>
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className="rounded-lg bg-[#4f4bc9] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#4341b0] disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-white hover:bg-primary/80 disabled:opacity-50"
           >
             {submitting ? 'Creating...' : 'Create Rule'}
           </button>

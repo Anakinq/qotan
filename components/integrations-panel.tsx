@@ -251,44 +251,44 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
   const isBusy = (label: string) => busyAction === label
 
   return (
-    <section className="mt-6 rounded-xl border border-[#e8e8ee] bg-white p-5 sm:p-6">
+    <section className="mt-6 rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <PlugZap className="size-4 text-[#5956d6]" />
+            <PlugZap className="size-4 text-primary" />
             <h3 className="text-sm font-semibold">Channels</h3>
           </div>
-          <p className="mt-1 max-w-xl text-xs leading-5 text-[#898a96]">
+          <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">
             Connect the channels Qotan can talk to customers through. Secrets are stored encrypted in Supabase Vault and
             never returned to the browser. Connect → verify → run a health check → register the webhook to go live.
           </p>
         </div>
-        <div className="hidden items-center gap-1.5 rounded-full bg-[#effaf6] px-2.5 py-1 text-[10px] font-semibold text-[#4b9b81] sm:flex">
+        <div className="hidden items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-1 text-[10px] font-semibold text-success sm:flex">
           <ShieldCheck className="size-3.5" />
           Vault protected
         </div>
       </div>
 
-      {loadError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{loadError}</div>}
-      {actionError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{actionError}</div>}
+      {loadError && <div className="mt-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{loadError}</div>}
+      {actionError && <div className="mt-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{actionError}</div>}
 
       {channels.length === 0 ? (
-        <p className="mt-6 text-xs text-[#898a96]">No channels connected yet.</p>
+        <p className="mt-6 text-xs text-muted-foreground">No channels connected yet.</p>
       ) : (
         <div className="mt-6 flex flex-col gap-3">
           {channels.map((channel) => (
-            <div key={channel.id} className="rounded-lg border border-[#eeeef2]">
+            <div key={channel.id} className="rounded-lg border border-border">
               <div className="flex items-center justify-between gap-4 px-4 py-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <p className="text-xs font-semibold">{CHANNEL_LABELS[channel.channel] ?? channel.channel}</p>
                   {channel.displayName && channel.displayName !== channel.channel && (
-                    <p className="truncate text-xs text-[#898a96]">{channel.displayName}</p>
+                    <p className="truncate text-xs text-muted-foreground">{channel.displayName}</p>
                   )}
                   {channel.externalAccountId && (
-                    <p className="hidden truncate text-[10px] text-[#b3b4bd] sm:block">{channel.externalAccountId}</p>
+                    <p className="hidden truncate text-[10px] text-muted-foreground/70 sm:block">{channel.externalAccountId}</p>
                   )}
                   {channel.lastError && channel.status === 'error' && (
-                    <p className="hidden max-w-[180px] truncate text-[10px] text-[#b4553f] sm:block" title={channel.lastError}>
+                    <p className="hidden max-w-[180px] truncate text-[10px] text-destructive sm:block" title={channel.lastError}>
                       {channel.lastError}
                     </p>
                   )}
@@ -303,7 +303,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                         setWebhookResult(null)
                         setActionError(null)
                       }}
-                      className="rounded-md border border-[#e6e6ec] px-2 py-1 text-[10px] font-semibold text-[#5956d6] hover:border-[#5956d6]"
+                      className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-[11px] font-semibold text-primary hover:border-ring"
                     >
                       {expanded === channel.id ? 'Close' : 'Manage'}
                     </button>
@@ -313,13 +313,13 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                       onClick={() => toggleChannel(channel)}
                       disabled={isBusy(`toggle:${channel.id}`)}
                       className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                        channel.enabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                        channel.enabled ? 'bg-success' : 'bg-muted-foreground/30'
                       }`}
                       aria-pressed={channel.enabled}
                       aria-label={`${channel.enabled ? 'Disable' : 'Enable'} ${channel.channel} channel`}
                     >
                       <span
-                        className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                        className={`absolute top-0.5 size-4 rounded-full bg-card shadow transition-transform ${
                           channel.enabled ? 'translate-x-4' : 'translate-x-0.5'
                         }`}
                       />
@@ -329,15 +329,15 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
               </div>
 
               {expanded === channel.id && canManage && (
-                <div className="flex flex-col gap-4 border-t border-[#eeeef2] px-4 py-4">
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-[#898a96]">
+                <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-muted-foreground">
                     <span>
                       Inbound secret:{' '}
-                      <span className="font-semibold text-[#4b9b81]">{channel.webhookSecretId ? 'stored' : 'not set'}</span>
+                      <span className="font-semibold text-success">{channel.webhookSecretId ? 'stored' : 'not set'}</span>
                     </span>
                     <span>
                       Outbound credential:{' '}
-                      <span className="font-semibold text-[#4b9b81]">
+                      <span className="font-semibold text-success">
                         {channel.outboundSecretId ? 'stored' : 'not set'}
                       </span>
                     </span>
@@ -349,23 +349,23 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
 
                   <div className="flex flex-col gap-2">
                     <p className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Activity className="size-3.5 text-[#5956d6]" />
+                      <Activity className="size-3.5 text-primary" />
                       Delivery
                     </p>
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[10px] text-[#898a96]">
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[10px] text-muted-foreground">
                       <label className="flex items-center gap-2">
                         Inbound
                         <button
                           onClick={() => toggleDirection(channel, 'inbound')}
                           disabled={isBusy(`direction:inbound:${channel.id}`)}
                           className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                            channel.inboundEnabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                            channel.inboundEnabled ? 'bg-success' : 'bg-muted-foreground/30'
                           }`}
                           aria-pressed={channel.inboundEnabled}
                           aria-label={`${channel.inboundEnabled ? 'Disable' : 'Enable'} inbound delivery for ${channel.channel}`}
                         >
                           <span
-                            className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                            className={`absolute top-0.5 size-4 rounded-full bg-card shadow transition-transform ${
                               channel.inboundEnabled ? 'translate-x-4' : 'translate-x-0.5'
                             }`}
                           />
@@ -377,13 +377,13 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                           onClick={() => toggleDirection(channel, 'outbound')}
                           disabled={isBusy(`direction:outbound:${channel.id}`)}
                           className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                            channel.outboundEnabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                            channel.outboundEnabled ? 'bg-success' : 'bg-muted-foreground/30'
                           }`}
                           aria-pressed={channel.outboundEnabled}
                           aria-label={`${channel.outboundEnabled ? 'Disable' : 'Enable'} outbound delivery for ${channel.channel}`}
                         >
                           <span
-                            className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                            className={`absolute top-0.5 size-4 rounded-full bg-card shadow transition-transform ${
                               channel.outboundEnabled ? 'translate-x-4' : 'translate-x-0.5'
                             }`}
                           />
@@ -392,7 +392,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                       <button
                         onClick={() => runHealthCheck(channel.id)}
                         disabled={isBusy(`health:${channel.id}`)}
-                        className="flex items-center gap-1.5 rounded-md border border-[#e6e6ec] px-3 py-2 text-xs font-semibold text-[#5956d6] hover:border-[#5956d6] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-xs font-semibold text-primary hover:border-ring disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Activity className="size-3.5" />
                         {isBusy(`health:${channel.id}`) ? 'Checking…' : 'Run health check'}
@@ -402,7 +402,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
 
                   <div className="flex flex-col gap-2">
                     <p className="flex items-center gap-1.5 text-xs font-semibold">
-                      <KeyRound className="size-3.5 text-[#5956d6]" />
+                      <KeyRound className="size-3.5 text-primary" />
                       Credentials
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -412,7 +412,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                         onChange={(e) => setInboundSecret(e.target.value)}
                         placeholder="Webhook secret (verifies inbound delivery)"
                         autoComplete="new-password"
-                        className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                        className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
                       />
                       <input
                         type="password"
@@ -420,21 +420,21 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                         onChange={(e) => setOutboundSecret(e.target.value)}
                         placeholder={channel.channel === 'telegram' ? 'Bot token (outbound credential)' : 'Access token (outbound credential)'}
                         autoComplete="new-password"
-                        className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                        className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => storeSecrets(channel.id)}
                         disabled={isBusy(`secrets:${channel.id}`)}
-                        className="rounded-md bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isBusy(`secrets:${channel.id}`) ? 'Storing…' : 'Store secrets'}
                       </button>
                       <button
                         onClick={() => verifyChannel(channel.id)}
                         disabled={isBusy(`verify:${channel.id}`)}
-                        className="flex items-center gap-1.5 rounded-md bg-[#37a987] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-md bg-success px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RefreshCw className="size-3.5" />
                         {isBusy(`verify:${channel.id}`) ? 'Verifying…' : 'Verify connection'}
@@ -444,40 +444,40 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                       value={externalAccountId}
                       onChange={(e) => setExternalAccountId(e.target.value)}
                       placeholder={channel.channel === 'telegram' ? 'Telegram bot id (optional — checked against the token)' : 'Account id (required to verify — checked against the token)'}
-                      className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                      className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
                     />
                   </div>
 
                   <div className="flex flex-col gap-2">
                     <p className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Webhook className="size-3.5 text-[#5956d6]" />
+                      <Webhook className="size-3.5 text-primary" />
                       Webhook
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => registerWebhook(channel.id)}
                         disabled={isBusy(`webhook:${channel.id}`)}
-                        className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs font-semibold text-[#5956d6] hover:border-[#5956d6] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-primary hover:border-ring disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isBusy(`webhook:${channel.id}`) ? 'Registering…' : 'Register webhook'}
                       </button>
                       <button
                         onClick={() => disconnectChannel(channel.id)}
                         disabled={isBusy(`disconnect:${channel.id}`)}
-                        className="flex items-center gap-1.5 rounded-md border border-[#f3d4cd] px-3 py-2 text-xs font-semibold text-[#b4553f] hover:bg-[#fff3f0] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-md border border-destructive/35 px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <ShieldX className="size-3.5" />
                         {isBusy(`disconnect:${channel.id}`) ? 'Disconnecting…' : 'Disconnect'}
                       </button>
                     </div>
                     {webhookResult && (
-                      <div className="rounded-md border border-[#e8e8ee] bg-[#fafafe] px-3 py-2.5 text-[11px] leading-5 text-[#55565f]">
+                      <div className="rounded-md border border-border bg-muted/50 px-3 py-2.5 text-[11px] leading-5 text-foreground/75">
                         <p>
                           {webhookResult.registered ? 'Webhook registered with the provider.' : 'No provider API — configure in the dashboard.'}
                         </p>
-                        <p className="mt-1 break-all text-[#898a96]">{webhookResult.webhookUrl}</p>
-                        {webhookResult.details && <p className="mt-1 text-[#898a96]">{webhookResult.details}</p>}
-                        <p className="mt-1 text-[#4b9b81]">
+                        <p className="mt-1 break-all text-muted-foreground">{webhookResult.webhookUrl}</p>
+                        {webhookResult.details && <p className="mt-1 text-muted-foreground">{webhookResult.details}</p>}
+                        <p className="mt-1 text-success">
                           Verify token {webhookResult.secretConfigured ? 'configured (Vault secret).' : 'missing — store an inbound secret first.'}
                         </p>
                       </div>
@@ -491,12 +491,12 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
       )}
 
       {canManage && (
-        <div className="mt-6 flex flex-col gap-3 rounded-lg border border-[#eeeef2] p-4 sm:flex-row sm:items-center">
+        <div className="mt-6 flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center">
           <div className="flex flex-1 flex-col gap-3 sm:flex-row">
             <select
               value={newChannel}
               onChange={(e) => setNewChannel(e.target.value as ChannelType)}
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+              className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
             >
               {Object.entries(CHANNEL_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -508,13 +508,13 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
               value={newDisplayName}
               onChange={(e) => setNewDisplayName(e.target.value)}
               placeholder="Display name (optional)"
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+              className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
             />
           </div>
           <button
             onClick={createChannel}
             disabled={isBusy('create')}
-            className="flex items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="size-3.5" />
             {isBusy('create') ? 'Adding…' : 'Add channel'}
@@ -534,7 +534,7 @@ function formatWhen(value: string): string {
 function StatusBadge({ status }: { status: ChannelRow['status'] }) {
   if (status === 'connected') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#ecf8f3] px-2 py-1 text-[10px] font-semibold text-[#4e9e83]">
+      <span className="flex items-center gap-1.5 rounded-md bg-success/12 px-2 py-1 text-[10px] font-semibold text-success">
         <CheckCircle2 className="size-3" />
         Connected
       </span>
@@ -543,7 +543,7 @@ function StatusBadge({ status }: { status: ChannelRow['status'] }) {
 
   if (status === 'error') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#fff3f0] px-2 py-1 text-[10px] font-semibold text-[#b4553f]">
+      <span className="flex items-center gap-1.5 rounded-md bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive">
         <CircleAlert className="size-3" />
         Error
       </span>
@@ -552,20 +552,20 @@ function StatusBadge({ status }: { status: ChannelRow['status'] }) {
 
   if (status === 'configuring' || status === 'disconnecting') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">
+      <span className="flex items-center gap-1.5 rounded-md bg-warning/12 px-2 py-1 text-[10px] font-semibold text-warning">
         <RefreshCw className={`size-3 ${status === 'configuring' ? 'animate-spin' : ''}`} />
         {status === 'configuring' ? 'Configuring' : 'Disconnecting'}
       </span>
     )
   }
 
-  return <span className="rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">Not connected</span>
+  return <span className="rounded-md bg-warning/12 px-2 py-1 text-[10px] font-semibold text-warning">Not connected</span>
 }
 
 function HealthBadge({ status }: { status: ChannelRow['healthStatus'] }) {
   if (status === 'healthy') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#effaf6] px-2 py-1 text-[10px] font-semibold text-[#4b9b81]">
+      <span className="flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-[10px] font-semibold text-success">
         <CheckCircle2 className="size-3" />
         Healthy
       </span>
@@ -574,7 +574,7 @@ function HealthBadge({ status }: { status: ChannelRow['healthStatus'] }) {
 
   if (status === 'degraded') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">
+      <span className="flex items-center gap-1.5 rounded-md bg-warning/12 px-2 py-1 text-[10px] font-semibold text-warning">
         <Activity className="size-3" />
         Degraded
       </span>
@@ -583,7 +583,7 @@ function HealthBadge({ status }: { status: ChannelRow['healthStatus'] }) {
 
   if (status === 'error') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#fff3f0] px-2 py-1 text-[10px] font-semibold text-[#b4553f]">
+      <span className="flex items-center gap-1.5 rounded-md bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive">
         <CircleAlert className="size-3" />
         Unhealthy
       </span>
@@ -591,7 +591,7 @@ function HealthBadge({ status }: { status: ChannelRow['healthStatus'] }) {
   }
 
   return (
-    <span className="flex items-center gap-1.5 rounded-md bg-[#f2f2f6] px-2 py-1 text-[10px] font-semibold text-[#898a96]">
+    <span className="flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-[10px] font-semibold text-muted-foreground">
       <Activity className="size-3" />
       Not verified
     </span>

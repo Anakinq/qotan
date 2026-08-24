@@ -104,17 +104,17 @@ const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
 }
 
 const DELIVERY_STATUS_STYLE: Record<DeliveryStatus, string> = {
-  pending: 'bg-[#fff6e5] text-[#9a6b1f] border-[#f3dfb6]',
-  sent: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
-  failed: 'bg-[#fff0ed] text-[#b4553f] border-[#f3d4cd]',
+  pending: 'bg-warning/12 text-warning border-warning/30',
+  sent: 'bg-success/12 text-success border-success/30',
+  failed: 'bg-destructive/10 text-destructive border-destructive/35',
 }
 
 const CONNECTION_STATUS_STYLE: Record<string, string> = {
-  connected: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
-  disconnected: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
-  error: 'bg-[#fff0ed] text-[#b4553f] border-[#f3d4cd]',
-  configuring: 'bg-[#fff6e5] text-[#9a6b1f] border-[#f3dfb6]',
-  disconnecting: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
+  connected: 'bg-success/12 text-success border-success/30',
+  disconnected: 'bg-muted text-foreground/75 border-border',
+  error: 'bg-destructive/10 text-destructive border-destructive/35',
+  configuring: 'bg-warning/12 text-warning border-warning/30',
+  disconnecting: 'bg-muted text-foreground/75 border-border',
 }
 
 const STATUS_LABELS: Record<ConversationStatus, string> = {
@@ -127,12 +127,12 @@ const STATUS_LABELS: Record<ConversationStatus, string> = {
 }
 
 const STATUS_STYLE: Record<ConversationStatus, string> = {
-  open: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
-  closed: 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]',
-  waiting_for_customer: 'bg-[#fff6e5] text-[#9a6b1f] border-[#f3dfb6]',
-  waiting_for_business: 'bg-[#eeefff] text-[#4f4bc9] border-[#d5d5f0]',
-  escalated: 'bg-[#fff0ed] text-[#b4553f] border-[#f3d4cd]',
-  resolved: 'bg-[#e9f7ef] text-[#1f7a44] border-[#c6e9d5]',
+  open: 'bg-success/12 text-success border-success/30',
+  closed: 'bg-muted text-foreground/75 border-border',
+  waiting_for_customer: 'bg-warning/12 text-warning border-warning/30',
+  waiting_for_business: 'bg-primary/12 text-primary border-primary/30',
+  escalated: 'bg-destructive/10 text-destructive border-destructive/35',
+  resolved: 'bg-success/12 text-success border-success/30',
 }
 
 const STATUS_OPTIONS: ConversationStatus[] = [
@@ -376,7 +376,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9a9ba7]" />
+          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/80" />
           <input
             value={search}
             onChange={(e) => {
@@ -384,7 +384,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
               setPage(1)
             }}
             placeholder="Search conversations…"
-            className="w-56 rounded-lg border border-[#e5e5eb] bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-[#5956d6]"
+            className="w-56 rounded-lg border border-input bg-card py-2 pl-9 pr-3 text-xs outline-none focus:border-ring"
           />
         </div>
         <select
@@ -393,7 +393,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             setChannel(e.target.value as ChannelType | 'all')
             setPage(1)
           }}
-          className="rounded-lg border border-[#e5e5eb] bg-white px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+          className="rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:border-ring"
         >
           <option value="all">All channels</option>
           {Object.entries(CHANNEL_LABELS)
@@ -410,7 +410,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             setStatusFilter(e.target.value as ConversationStatus | 'all')
             setPage(1)
           }}
-          className="rounded-lg border border-[#e5e5eb] bg-white px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+          className="rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:border-ring"
         >
           <option value="all">All statuses</option>
           {STATUS_OPTIONS.map((s) => (
@@ -425,7 +425,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             setUnread(e.target.value as 'all' | 'unread' | 'read')
             setPage(1)
           }}
-          className="rounded-lg border border-[#e5e5eb] bg-white px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+          className="rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:border-ring"
         >
           <option value="all">All conversations</option>
           <option value="unread">Unread only</option>
@@ -434,26 +434,26 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
         <button
           onClick={loadList}
           disabled={listLoading}
-          className="ml-auto grid size-9 place-items-center rounded-lg border border-[#e5e5eb] bg-white text-[#656671] hover:bg-[#f7f7fa] disabled:opacity-50"
+          className="ml-auto grid size-9 place-items-center rounded-lg border border-input bg-card text-foreground/75 hover:bg-muted/60 disabled:opacity-50"
           title="Refresh"
         >
           <RefreshCw className={`size-3.5 ${listLoading ? 'animate-spin' : ''}`} />
         </button>
       </div>
 
-      {listError && <div className="mb-5 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{listError}</div>}
+      {listError && <div className="mb-5 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{listError}</div>}
 
       <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
-        <div className="flex max-h-[640px] flex-col overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
-          <div className="flex items-center justify-between border-b border-[#eeeef2] px-4 py-3">
+        <div className="flex max-h-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <h3 className="text-xs font-semibold">Conversations</h3>
-            <span className="rounded-md bg-[#f1f1f5] px-2 py-0.5 text-[10px] font-medium text-[#656671]">{total}</span>
+            <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground/75">{total}</span>
           </div>
           <div className="flex-1 overflow-y-auto">
             {listLoading && items.length === 0 ? (
-              <p className="p-4 text-xs text-[#9a9ba7]">Loading conversations…</p>
+              <p className="p-4 text-xs text-muted-foreground/80">Loading conversations…</p>
             ) : items.length === 0 ? (
-              <p className="p-4 text-xs leading-5 text-[#9a9ba7]">
+              <p className="p-4 text-xs leading-5 text-muted-foreground/80">
                 No conversations yet. When customers message your connected channels, they appear here.
               </p>
             ) : (
@@ -461,34 +461,34 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                 <button
                   key={item.conversationId}
                   onClick={() => openConversation(item.conversationId)}
-                  className={`flex w-full items-start gap-3 border-b border-[#f2f2f6] px-4 py-3 text-left transition-colors ${
-                    detail?.conversationId === item.conversationId ? 'bg-[#eeefff]' : 'hover:bg-[#f7f7fa]'
+                  className={`flex w-full items-start gap-3 border-b border-border px-4 py-3 text-left transition-colors ${
+                    detail?.conversationId === item.conversationId ? 'bg-primary/12' : 'hover:bg-muted/60'
                   }`}
                 >
-                  <div className="relative grid size-9 shrink-0 place-items-center rounded-full bg-[#eeefff] text-[10px] font-bold text-[#5956d6]">
+                  <div className="relative grid size-9 shrink-0 place-items-center rounded-full bg-primary/12 text-[11px] font-bold text-primary">
                     {initials(item.contact.displayName || item.contact.customerName || item.channel)}
-                    {item.unread && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-white bg-[#e04f3f]" />}
+                    {item.unread && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-white bg-destructive" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <p className={`truncate text-xs ${item.unread ? 'font-semibold text-[#202127]' : 'font-medium text-[#4a4b55]'}`}>
+                      <p className={`truncate text-xs ${item.unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/75'}`}>
                         {item.contact.displayName || item.contact.customerName || 'Unknown contact'}
                       </p>
-                      <span className="rounded border border-[#e0e0e6] px-1 py-0.5 text-[9px] font-medium uppercase text-[#9a9ba7]">
+                      <span className="rounded border border-border px-1 py-0.5 text-[10px] font-medium uppercase text-muted-foreground/80">
                         {CHANNEL_LABELS[item.channel] ?? item.channel}
                       </span>
                     </div>
-                    <p className={`mt-0.5 truncate text-[11px] ${item.unread ? 'text-[#202127]' : 'text-[#9a9ba7]'}`}>
+                    <p className={`mt-0.5 truncate text-[11px] ${item.unread ? 'text-foreground' : 'text-muted-foreground/80'}`}>
                       {item.latestMessage?.text ?? (item.title || 'No messages yet')}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[#9a9ba7]">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground/80">
                       {item.status === 'escalated' && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#fff0ed] px-1.5 py-0.5 text-[9px] font-semibold text-[#b4553f]">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
                           <AlertTriangle className="size-2.5" />
                           Escalated
                         </span>
                       )}
-                      <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${STATUS_STYLE[item.status as ConversationStatus] ?? 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]'}`}>
+                      <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${STATUS_STYLE[item.status as ConversationStatus] ?? 'bg-muted text-foreground/75 border-border'}`}>
                         {STATUS_LABELS[item.status as ConversationStatus] ?? item.status}
                       </span>
                       <span>{formatTime(item.lastActivityAt)}</span>
@@ -497,9 +497,9 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                           {DELIVERY_STATUS_LABEL[item.latestMessage.deliveryStatus]}
                         </span>
                       )}
-                      {item.unread && <span className="font-semibold text-[#e04f3f]">{item.unreadCount} new</span>}
+                      {item.unread && <span className="font-semibold text-destructive">{item.unreadCount} new</span>}
                       {item.assignedTo && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eeefff] px-1.5 py-0.5 text-[9px] font-medium text-[#4f4bc9]">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                           <Shield className="size-2.5" />
                           Assigned
                         </span>
@@ -511,21 +511,21 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             )}
           </div>
           {total > pageSize && (
-            <div className="flex items-center justify-between border-t border-[#eeeef2] px-4 py-2.5">
+            <div className="flex items-center justify-between border-t border-border px-4 py-2.5">
               <button
                 onClick={() => setPage((current) => Math.max(1, current - 1))}
                 disabled={page === 1}
-                className="text-[11px] font-semibold text-[#5956d6] disabled:text-[#c3c3cc]"
+                className="text-[11px] font-semibold text-primary disabled:text-muted-foreground/60"
               >
                 Previous
               </button>
-              <span className="text-[10px] text-[#9a9ba7]">
+              <span className="text-[11px] text-muted-foreground/80">
                 Page {page} of {Math.max(1, Math.ceil(total / pageSize))}
               </span>
               <button
                 onClick={() => setPage((current) => current + 1)}
                 disabled={page * pageSize >= total}
-                className="text-[11px] font-semibold text-[#5956d6] disabled:text-[#c3c3cc]"
+                className="text-[11px] font-semibold text-primary disabled:text-muted-foreground/60"
               >
                 Next
               </button>
@@ -533,38 +533,38 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
           )}
         </div>
 
-        <div className="flex min-h-[560px] flex-col overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
+        <div className="flex min-h-[560px] flex-col overflow-hidden rounded-xl border border-border bg-card">
           {detailLoading ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-xs text-[#9a9ba7]">
+            <div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground/80">
               <Loader2 className="size-4 animate-spin" /> Loading conversation…
             </div>
           ) : !detail ? (
             <div className="flex flex-1 flex-col items-center justify-center text-center">
-              <MessageSquare className="size-8 text-[#d6d6de]" />
-              <p className="mt-3 max-w-xs text-xs leading-5 text-[#9a9ba7]">
+              <MessageSquare className="size-8 text-muted-foreground/45" />
+              <p className="mt-3 max-w-xs text-xs leading-5 text-muted-foreground/80">
                 Select a conversation to read the full thread, see delivery status, and reply to your customers.
               </p>
             </div>
           ) : (
             <>
-              <div className="border-b border-[#eeeef2] px-5 py-4">
+              <div className="border-b border-border px-5 py-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold">
                       {detail.contact.displayName || detail.contact.customerName || 'Unknown contact'}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#9a9ba7]">
-                      <span className="rounded border border-[#e0e0e6] px-1.5 py-0.5 text-[10px] font-medium uppercase">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground/80">
+                      <span className="rounded border border-border px-1.5 py-0.5 text-[11px] font-medium uppercase">
                         {CHANNEL_LABELS[detail.channel] ?? detail.channel}
                       </span>
                       <span className={`rounded-full border px-1.5 py-0.5 ${CONNECTION_STATUS_STYLE[detail.channelState.connectionStatus] ?? CONNECTION_STATUS_STYLE.disconnected}`}>
                         {detail.channelState.connectionStatus}
                       </span>
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${STATUS_STYLE[detail.status as ConversationStatus] ?? 'bg-[#f1f1f5] text-[#656671] border-[#e0e0e6]'}`}>
+                      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detail.status as ConversationStatus] ?? 'bg-muted text-foreground/75 border-border'}`}>
                         {STATUS_LABELS[detail.status as ConversationStatus] ?? detail.status}
                       </span>
                       {detail.assignedTo && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eeefff] px-1.5 py-0.5 text-[10px] font-medium text-[#4f4bc9]">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/12 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                           <Shield className="size-2.5" />
                           Assigned to staff
                         </span>
@@ -578,7 +578,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                         <button
                           onClick={handBack}
                           disabled={handoverLoading}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#c6e9d5] bg-[#e9f7ef] px-3 py-1.5 text-[11px] font-semibold text-[#1f7a44] hover:bg-[#d4f0df] disabled:opacity-50"
+                          className="flex items-center gap-1.5 rounded-lg border border-success/30 bg-success/12 px-3 py-1.5 text-[11px] font-semibold text-success hover:bg-success/18 disabled:opacity-50"
                           title="Hand back to AI"
                         >
                           <Bot className="size-3.5" />
@@ -588,7 +588,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                         <button
                           onClick={takeOver}
                           disabled={handoverLoading}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#f3d4cd] bg-[#fff0ed] px-3 py-1.5 text-[11px] font-semibold text-[#b4553f] hover:bg-[#ffe5de] disabled:opacity-50"
+                          className="flex items-center gap-1.5 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-1.5 text-[11px] font-semibold text-destructive hover:bg-destructive/22 disabled:opacity-50"
                           title="Take over conversation"
                         >
                           <Shield className="size-3.5" />
@@ -597,7 +597,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                       ) : null}
                       <button
                         onClick={markUnread}
-                        className="flex items-center gap-1.5 rounded-lg border border-[#e5e5eb] px-3 py-1.5 text-[11px] font-semibold text-[#656671] hover:bg-[#f7f7fa]"
+                        className="flex items-center gap-1.5 rounded-lg border border-input px-3 py-1.5 text-[11px] font-semibold text-foreground/75 hover:bg-muted/60"
                       >
                         <CornerUpLeft className="size-3.5" />
                         Mark unread
@@ -607,12 +607,12 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                 </div>
                 {isManager && (
                   <div className="mt-3 flex items-center gap-2">
-                    <span className="text-[10px] font-medium text-[#9a9ba7]">Status:</span>
+                    <span className="text-[11px] font-medium text-muted-foreground/80">Status:</span>
                     <select
                       value={detail.status}
                       onChange={(e) => changeStatus(e.target.value as ConversationStatus)}
                       disabled={statusUpdating}
-                      className="rounded-lg border border-[#e5e5eb] bg-white px-2 py-1 text-[11px] outline-none focus:border-[#5956d6] disabled:opacity-50"
+                      className="rounded-lg border border-input bg-card px-2 py-1 text-[11px] outline-none focus:border-ring disabled:opacity-50"
                     >
                       {STATUS_OPTIONS.map((s) => (
                         <option key={s} value={s}>
@@ -620,39 +620,39 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                         </option>
                       ))}
                     </select>
-                    {statusUpdating && <Loader2 className="size-3 animate-spin text-[#9a9ba7]" />}
-                    <span className="text-[10px] text-[#9a9ba7]">
+                    {statusUpdating && <Loader2 className="size-3 animate-spin text-muted-foreground/80" />}
+                    <span className="text-[11px] text-muted-foreground/80">
                       {detail.assignedAt ? `Assigned ${formatTime(detail.assignedAt)}` : 'Unassigned'}
                     </span>
                   </div>
                 )}
                 {actionError && (
-                  <div className="mt-3 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2 text-[11px] text-[#b4553f]">{actionError}</div>
+                  <div className="mt-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">{actionError}</div>
                 )}
               </div>
 
               <div ref={threadRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-5">
                 {detail.messages.length === 0 && (
-                  <p className="text-xs text-[#9a9ba7]">No messages in this conversation yet.</p>
+                  <p className="text-xs text-muted-foreground/80">No messages in this conversation yet.</p>
                 )}
                 {detail.messages.map((message) => (
                   <div key={message.messageId} className={`flex ${message.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
                     <div className={`max-w-[75%] rounded-xl px-3.5 py-2.5 text-xs leading-5 ${
-                      message.direction === 'outbound' ? 'bg-[#5956d6] text-white' : 'bg-[#f1f1f5] text-[#202127]'
+                      message.direction === 'outbound' ? 'bg-primary text-white' : 'bg-muted text-foreground'
                     }`}>
                       <p className="whitespace-pre-wrap">{message.text}</p>
-                      <div className="mt-1.5 flex items-center justify-end gap-2 text-[10px]">
-                        <span className={message.direction === 'outbound' ? 'text-[#cfcdf1]' : 'text-[#9a9ba7]'}>
+                      <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px]">
+                        <span className={message.direction === 'outbound' ? 'text-primary/70' : 'text-muted-foreground/80'}>
                           {message.sender || (message.source === 'operator' ? 'Your team' : message.source === 'assistant' ? 'AI assistant' : null) || ''} · {formatTime(message.createdAt)}
                         </span>
                         {message.direction === 'outbound' && message.deliveryStatus && (
-                          <span className={message.direction === 'outbound' ? 'text-[#cfcdf1]' : 'text-[#9a9ba7]'}>
+                          <span className={message.direction === 'outbound' ? 'text-primary/70' : 'text-muted-foreground/80'}>
                             <CheckCheck className="inline size-3" /> {DELIVERY_STATUS_LABEL[message.deliveryStatus]}
                           </span>
                         )}
                       </div>
                       {message.deliveryError && (
-                        <div className="mt-2 rounded-lg bg-[#fff0ed] px-2.5 py-1.5 text-[10px] text-[#b4553f]">
+                        <div className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
                           {message.deliveryError}
                         </div>
                       )}
@@ -662,15 +662,15 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
               </div>
 
               {sendError && (
-                <div className="mx-5 mb-3 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{sendError}</div>
+                <div className="mx-5 mb-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{sendError}</div>
               )}
 
               <form
                 onSubmit={sendMessage}
-                className="border-t border-[#eeeef2] px-5 py-4"
+                className="border-t border-border px-5 py-4"
               >
                 {composerDisabledReason && (
-                  <p className="mb-3 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-[11px] text-[#b4553f]">
+                  <p className="mb-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-[11px] text-destructive">
                     Replies are disabled: {composerDisabledReason}
                   </p>
                 )}
@@ -687,19 +687,19 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                     rows={1}
                     placeholder="Reply to this customer…"
                     disabled={!isManager || sending || !!composerDisabledReason}
-                    className="flex-1 resize-none rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6] disabled:cursor-not-allowed disabled:bg-[#f7f7fa]"
+                    className="flex-1 resize-none rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring disabled:cursor-not-allowed disabled:bg-muted/60"
                   />
                   <button
                     type="submit"
                     disabled={!isManager || sending || !!composerDisabledReason || !draft.trim()}
-                    className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#5956d6] text-white disabled:cursor-not-allowed disabled:opacity-40"
+                    className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-white disabled:cursor-not-allowed disabled:opacity-40"
                     title={isManager ? 'Send' : 'Managers only'}
                   >
                     <Send className="size-4" />
                   </button>
                 </div>
                 {!isManager && (
-                  <p className="mt-2 text-[10px] text-[#9a9ba7]">Only managers can reply to customers from the inbox.</p>
+                  <p className="mt-2 text-[11px] text-muted-foreground/80">Only managers can reply to customers from the inbox.</p>
                 )}
               </form>
             </>
@@ -712,24 +712,19 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
 
 function InboxModeHeader({ mode, onModeChange }: { mode: 'inbox' | 'ai'; onModeChange: (mode: 'inbox' | 'ai') => void }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h2 className="text-[25px] font-semibold tracking-[-.04em]">Conversations</h2>
-        <p className="mt-1 text-[13px] text-[#898a96]">
-          Your unified inbox across connected channels, with the AI test console alongside.
-        </p>
-      </div>
-      <div className="flex rounded-lg border border-[#e5e5eb] bg-white p-1">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <p className="q-label">Unified inbox · AI test console</p>
+      <div className="flex rounded-lg border border-input bg-card p-1">
         <button
           onClick={() => onModeChange('inbox')}
-          className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${mode === 'inbox' ? 'bg-[#eeefff] text-[#4f4bc9]' : 'text-[#747681]'}`}
+          className={`flex min-h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold ${mode === 'inbox' ? 'bg-primary/12 text-primary' : 'text-foreground/75'}`}
         >
           <CheckCheck className="size-3.5" />
           Inbox
         </button>
         <button
           onClick={() => onModeChange('ai')}
-          className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${mode === 'ai' ? 'bg-[#eeefff] text-[#4f4bc9]' : 'text-[#747681]'}`}
+          className={`flex min-h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold ${mode === 'ai' ? 'bg-primary/12 text-primary' : 'text-foreground/75'}`}
         >
           <Bot className="size-3.5" />
           AI console

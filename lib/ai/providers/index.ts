@@ -6,25 +6,40 @@
  * The gateway consults this registry to select the active provider.
  */
 
-import { getAiApiKey, getAiModelConfig, type AiEnv } from '@/lib/ai/config'
+import { getAiApiKey, getAiModelConfig, getApiKeyForProvider, type AiEnv } from '@/lib/ai/config'
+import { OpenAiProvider } from '@/lib/ai/providers/openai'
 import type { AiProvider } from '@/lib/ai/types'
 
 export type ProviderFactory = (env: AiEnv) => AiProvider | null
 
 const registry = new Map<string, ProviderFactory>()
 
+/** OpenRouter exposes an OpenAI-compatible API at this base URL. */
+export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
+
 function registerOpenAi(): void {
   registry.set('openai', (env: AiEnv) => {
     const apiKey = getAiApiKey(env)
     if (!apiKey) return null
-    // Lazy import — only loads the OpenAI SDK when the provider is actually
-    // selected, keeping startup fast when using a different provider.
-    const { OpenAiProvider } = require('@/lib/ai/providers/openai') as typeof import('@/lib/ai/providers/openai')
     return new OpenAiProvider({ apiKey, config: getAiModelConfig(env) })
   })
 }
 
+function registerOpenRouter(): void {
+  registry.set('openrouter', (env: AiEnv) => {
+    const apiKey = getApiKeyForProvider('openrouter', env)
+    if (!apiKey) return null
+    return new OpenAiProvider({
+      apiKey,
+      config: getAiModelConfig(env),
+      baseUrl: OPENROUTER_BASE_URL,
+      name: 'openrouter',
+    })
+  })
+}
+
 registerOpenAi()
+registerOpenRouter()
 
 /**
  * List all registered provider names.

@@ -103,16 +103,16 @@ export function AnalyticsPanel({ businessId, role }: AnalyticsPanelProps) {
   if (loading && !snapshot) {
     return (
       <div className="flex items-center justify-center py-20">
-        <div className="text-[13px] text-[#9a9ba7]">Loading analytics...</div>
+        <div className="text-[13px] text-muted-foreground/80">Loading analytics...</div>
       </div>
     )
   }
 
   if (error && !snapshot) {
     return (
-      <div className="rounded-xl border border-[#fce8e8] bg-[#fef8f8] p-6 text-center">
-        <p className="text-[13px] text-[#cf222e]">{error}</p>
-        <button onClick={fetchSnapshot} className="mt-3 text-[12px] text-[#5956d6] hover:underline">
+      <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-6 text-center">
+        <p className="text-[13px] text-destructive">{error}</p>
+        <button onClick={fetchSnapshot} className="mt-3 text-[12px] text-primary hover:underline">
           Try again
         </button>
       </div>
@@ -125,22 +125,16 @@ export function AnalyticsPanel({ businessId, role }: AnalyticsPanelProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-[25px] font-semibold tracking-[-.04em]">Business Analytics</h2>
-          <p className="mt-1 text-[13px] text-[#898a96]">
-            Revenue, profit, sales, inventory, customer, and marketing analytics.
-          </p>
-        </div>
+      <div className="flex justify-end">
         <div className="flex items-center gap-2">
           {PERIODS.map((p) => (
             <button
               key={p.key}
               onClick={() => setPeriod(p.key)}
-              className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
+              className={`inline-flex min-h-9 items-center rounded-lg px-3 text-[11px] font-medium transition-colors ${
                 period === p.key
-                  ? 'bg-[#5956d6] text-white'
-                  : 'bg-[#f7f7fa] text-[#656671] hover:bg-[#eeefff]'
+                  ? 'bg-primary text-white'
+                  : 'bg-muted/60 text-foreground/75 hover:bg-primary/12'
               }`}
             >
               {p.label}
@@ -149,7 +143,7 @@ export function AnalyticsPanel({ businessId, role }: AnalyticsPanelProps) {
           {activeTab !== 'advisor' && (
             <button
               onClick={handleExport}
-              className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-[#e8e8ee] bg-white px-3 py-1.5 text-[11px] font-medium text-[#656671] hover:bg-[#f7f7fa]"
+              className="ml-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-[11px] font-medium text-foreground/75 hover:bg-muted/60"
             >
               <Download className="size-3" />
               Export
@@ -158,15 +152,15 @@ export function AnalyticsPanel({ businessId, role }: AnalyticsPanelProps) {
         </div>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-[#e8e8ee] pb-px">
+      <div className="flex gap-1 overflow-x-auto border-b border-border pb-px">
         {visibleTabs.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-1.5 whitespace-nowrap rounded-t-lg px-3 py-2 text-[12px] font-medium transition-colors ${
               activeTab === tab.key
-                ? 'border-b-2 border-[#5956d6] bg-[#eeefff] text-[#4f4bc9]'
-                : 'text-[#747681] hover:bg-[#f7f7fa]'
+                ? 'border-b-2 border-ring bg-primary/12 text-primary'
+                : 'text-foreground/75 hover:bg-muted/60'
             }`}
           >
             <tab.icon className="size-3.5" />
@@ -326,8 +320,8 @@ function ProfitTab({ snapshot, currency }: { snapshot: AnalyticsSnapshot; curren
   const profit = snapshot.profit
   if (!profit) {
     return (
-      <div className="rounded-xl border border-[#e8e8ee] bg-white p-6 text-center">
-        <p className="text-[13px] text-[#9a9ba7]">Profit data is not available.</p>
+      <div className="rounded-xl border border-border bg-card p-6 text-center">
+        <p className="text-[13px] text-muted-foreground/80">Profit data is not available.</p>
       </div>
     )
   }

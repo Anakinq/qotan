@@ -58,18 +58,18 @@ interface Props {
 // ---------------------------------------------------------------------------
 
 const STATUS_COLORS: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-600',
-  pending_approval: 'bg-yellow-100 text-yellow-700',
-  approved: 'bg-blue-100 text-blue-700',
-  scheduled: 'bg-purple-100 text-purple-700',
-  publishing: 'bg-orange-100 text-orange-700',
-  published: 'bg-green-100 text-green-700',
-  partially_published: 'bg-amber-100 text-amber-700',
-  failed: 'bg-red-100 text-red-700',
-  cancelled: 'bg-gray-100 text-gray-500',
-  queued: 'bg-gray-100 text-gray-600',
-  processing: 'bg-blue-100 text-blue-700',
-  sent: 'bg-green-100 text-green-700',
+  draft: 'bg-muted/60 text-muted-foreground',
+  pending_approval: 'bg-warning/12 text-warning',
+  approved: 'bg-info/12 text-info',
+  scheduled: 'bg-chart-3/12 text-chart-3',
+  publishing: 'bg-warning/14 text-warning',
+  published: 'bg-success/12 text-success',
+  partially_published: 'bg-success/10 text-success',
+  failed: 'bg-destructive/10 text-destructive',
+  cancelled: 'bg-muted/50 text-muted-foreground/80',
+  queued: 'bg-muted/60 text-muted-foreground',
+  processing: 'bg-info/12 text-info',
+  sent: 'bg-success/12 text-success',
 }
 
 const STATUS_ICONS: Record<string, typeof Megaphone> = {
@@ -119,16 +119,10 @@ export function MarketingPanel({ businessId, role }: Props) {
 
   return (
     <section>
-      <div className="mb-7 flex items-center justify-between">
-        <div>
-          <h2 className="text-[25px] font-semibold tracking-[-.04em]">Marketing</h2>
-          <p className="mt-1 text-[13px] text-[#898a96]">
-            Create campaigns, generate content with AI, and publish to your connected channels.
-          </p>
-        </div>
+      <div className="mb-7 flex justify-end">
         <button
           onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 rounded-lg bg-[#5956d6] px-4 py-2 text-[13px] font-medium text-white shadow-sm hover:bg-[#4f4bc9]"
+          className="flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-[13px] font-medium text-white shadow-sm hover:bg-primary"
         >
           <Plus className="size-4" />
           New Campaign
@@ -136,18 +130,18 @@ export function MarketingPanel({ businessId, role }: Props) {
       </div>
 
       {error && (
-        <div className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">{error}</div>
+        <div className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-[13px] text-destructive">{error}</div>
       )}
 
       {loading ? (
-        <div className="py-16 text-center text-[13px] text-[#898a96]">Loading campaigns...</div>
+        <div className="py-16 text-center text-[13px] text-muted-foreground">Loading campaigns...</div>
       ) : campaigns.length === 0 ? (
         <EmptyState onCreate={() => setShowCreateModal(true)} />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
           <table className="w-full text-left text-[13px]">
             <thead>
-              <tr className="border-b border-[#eeeef2] bg-[#fafafa] text-[11px] font-semibold uppercase tracking-[.1em] text-[#9a9ba7]">
+              <tr className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-[.1em] text-muted-foreground/80">
                 <th className="px-4 py-3">Campaign</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Segment</th>
@@ -161,13 +155,13 @@ export function MarketingPanel({ businessId, role }: Props) {
                 return (
                   <tr
                     key={campaign.id}
-                    className="cursor-pointer border-b border-[#f4f4f7] hover:bg-[#fafaff]"
+                    className="cursor-pointer border-b border-border hover:bg-muted/50"
                     onClick={() => setSelectedCampaign(campaign)}
                   >
                     <td className="px-4 py-3.5">
-                      <div className="font-medium text-[#202127]">{campaign.name}</div>
+                      <div className="font-medium text-foreground">{campaign.name}</div>
                       {campaign.objective && (
-                        <div className="mt-0.5 text-[12px] text-[#898a96] line-clamp-1">{campaign.objective}</div>
+                        <div className="mt-0.5 text-[12px] text-muted-foreground line-clamp-1">{campaign.objective}</div>
                       )}
                     </td>
                     <td className="px-4 py-3.5">
@@ -176,14 +170,14 @@ export function MarketingPanel({ businessId, role }: Props) {
                         {campaign.status.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-[12px] text-[#898a96]">
+                    <td className="px-4 py-3.5 text-[12px] text-muted-foreground">
                       {campaign.target_segment?.replace(/_/g, ' ') ?? 'All'}
                     </td>
-                    <td className="px-4 py-3.5 text-[12px] text-[#898a96]">
+                    <td className="px-4 py-3.5 text-[12px] text-muted-foreground">
                       {new Date(campaign.created_at).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-3.5">
-                      <ChevronRight className="size-4 text-[#c4c5cf]" />
+                      <ChevronRight className="size-4 text-muted-foreground/60" />
                     </td>
                   </tr>
                 )
@@ -226,13 +220,13 @@ export function MarketingPanel({ businessId, role }: Props) {
 
 function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d4d5dd] bg-[#fafafa] py-20">
-      <Megaphone className="mb-4 size-10 text-[#c4c5cf]" />
-      <p className="text-[14px] font-medium text-[#202127]">No campaigns yet</p>
-      <p className="mt-1 text-[13px] text-[#898a96]">Create your first campaign to start marketing to your customers.</p>
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/50 py-20">
+      <Megaphone className="mb-4 size-10 text-muted-foreground/60" />
+      <p className="text-[14px] font-medium text-foreground">No campaigns yet</p>
+      <p className="mt-1 text-[13px] text-muted-foreground">Create your first campaign to start marketing to your customers.</p>
       <button
         onClick={onCreate}
-        className="mt-5 flex items-center gap-2 rounded-lg bg-[#5956d6] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#4f4bc9]"
+        className="mt-5 flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-white hover:bg-primary"
       >
         <Plus className="size-4" />
         New Campaign
@@ -290,45 +284,45 @@ function CreateCampaignModal({
       <h3 className="text-[16px] font-semibold">New Campaign</h3>
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-[#656671]">Name *</label>
+          <label className="mb-1 block text-[12px] font-medium text-foreground/75">Name *</label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px] outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-border px-3 py-2 text-[13px] outline-none focus:border-ring"
             placeholder="e.g. Summer Sale 2026"
             autoFocus
           />
         </div>
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-[#656671]">Objective</label>
+          <label className="mb-1 block text-[12px] font-medium text-foreground/75">Objective</label>
           <textarea
             value={objective}
             onChange={(e) => setObjective(e.target.value)}
-            className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px] outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-border px-3 py-2 text-[13px] outline-none focus:border-ring"
             placeholder="What's the goal of this campaign?"
             rows={2}
           />
         </div>
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-[#656671]">Description</label>
+          <label className="mb-1 block text-[12px] font-medium text-foreground/75">Description</label>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px] outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-border px-3 py-2 text-[13px] outline-none focus:border-ring"
             placeholder="Internal notes about this campaign"
             rows={2}
           />
         </div>
-        {error && <div className="rounded-lg bg-red-50 p-2 text-[12px] text-red-600">{error}</div>}
+        {error && <div className="rounded-lg bg-destructive/10 p-2 text-[12px] text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-[#e8e8ee] px-4 py-2 text-[13px] font-medium text-[#656671] hover:bg-[#f7f7fa]">
+          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-[13px] font-medium text-foreground/75 hover:bg-muted/60">
             Cancel
           </button>
           <button
             type="submit"
             disabled={!name.trim() || submitting}
-            className="rounded-lg bg-[#5956d6] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#4f4bc9] disabled:opacity-50"
+            className="rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-white hover:bg-primary disabled:opacity-50"
           >
             {submitting ? 'Creating...' : 'Create'}
           </button>
@@ -396,7 +390,7 @@ function CampaignDetailModal({
       <div className="flex items-start justify-between">
         <div>
           <h3 className="text-[16px] font-semibold">{campaign.name}</h3>
-          {campaign.objective && <p className="mt-1 text-[13px] text-[#898a96]">{campaign.objective}</p>}
+          {campaign.objective && <p className="mt-1 text-[13px] text-muted-foreground">{campaign.objective}</p>}
         </div>
         <StatusBadge status={campaign.status} />
       </div>
@@ -421,7 +415,7 @@ function CampaignDetailModal({
         {canPublish && (
           <button
             onClick={() => setShowGenerateModal(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#4f4bc9]"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-medium text-white hover:bg-primary"
           >
             <Sparkles className="size-3.5" />
             Generate Content
@@ -438,11 +432,11 @@ function CampaignDetailModal({
       </div>
 
       <div className="mt-6">
-        <h4 className="mb-3 text-[13px] font-semibold text-[#202127]">Content ({contents.length})</h4>
+        <h4 className="mb-3 text-[13px] font-semibold text-foreground">Content ({contents.length})</h4>
         {loadingContent ? (
-          <p className="text-[12px] text-[#898a96]">Loading content...</p>
+          <p className="text-[12px] text-muted-foreground">Loading content...</p>
         ) : contents.length === 0 ? (
-          <p className="text-[12px] text-[#898a96]">No content items yet. Use AI generation or create manually.</p>
+          <p className="text-[12px] text-muted-foreground">No content items yet. Use AI generation or create manually.</p>
         ) : (
           <div className="space-y-2">
             {contents.map((item) => (
@@ -545,11 +539,11 @@ function GenerateContentModal({
       <h3 className="text-[16px] font-semibold">Generate Content</h3>
       <div className="mt-4 space-y-4">
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-[#656671]">Channel</label>
+          <label className="mb-1 block text-[12px] font-medium text-foreground/75">Channel</label>
           <select
             value={channel}
             onChange={(e) => setChannel(e.target.value as MarketingChannel)}
-            className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px] outline-none"
+            className="w-full rounded-lg border border-border px-3 py-2 text-[13px] outline-none"
           >
             {PUBLISHABLE_CHANNELS.map((ch) => (
               <option key={ch} value={ch}>{ch.charAt(0).toUpperCase() + ch.slice(1)}</option>
@@ -557,11 +551,11 @@ function GenerateContentModal({
           </select>
         </div>
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-[#656671]">Hints (optional)</label>
+          <label className="mb-1 block text-[12px] font-medium text-foreground/75">Hints (optional)</label>
           <textarea
             value={hints}
             onChange={(e) => setHints(e.target.value)}
-            className="w-full rounded-lg border border-[#e8e8ee] px-3 py-2 text-[13px] outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-border px-3 py-2 text-[13px] outline-none focus:border-ring"
             placeholder="Any guidance for the AI (e.g. 'focus on new arrivals')"
             rows={2}
           />
@@ -571,7 +565,7 @@ function GenerateContentModal({
           <button
             onClick={handleGenerate}
             disabled={generating}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-4 py-2.5 text-[13px] font-medium text-white hover:bg-[#4f4bc9] disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-[13px] font-medium text-white hover:bg-primary disabled:opacity-50"
           >
             <Sparkles className="size-4" />
             {generating ? 'Generating...' : 'Generate with AI'}
@@ -579,29 +573,29 @@ function GenerateContentModal({
         )}
 
         {result && (
-          <div className="rounded-lg border border-[#e8e8ee] bg-[#fafafa] p-3">
+          <div className="rounded-lg border border-border bg-muted/50 p-3">
             {result.subject && (
-              <div className="mb-2 text-[12px] font-medium text-[#656671]">Subject: {result.subject}</div>
+              <div className="mb-2 text-[12px] font-medium text-foreground/75">Subject: {result.subject}</div>
             )}
-            <div className="whitespace-pre-wrap text-[13px] text-[#202127]">{result.body}</div>
+            <div className="whitespace-pre-wrap text-[13px] text-foreground">{result.body}</div>
           </div>
         )}
 
-        {error && <div className="rounded-lg bg-red-50 p-2 text-[12px] text-red-600">{error}</div>}
+        {error && <div className="rounded-lg bg-destructive/10 p-2 text-[12px] text-destructive">{error}</div>}
 
         {result && (
           <div className="flex justify-end gap-2">
             <button
               onClick={handleGenerate}
               disabled={generating}
-              className="rounded-lg border border-[#e8e8ee] px-4 py-2 text-[13px] font-medium text-[#656671] hover:bg-[#f7f7fa]"
+              className="rounded-lg border border-border px-4 py-2 text-[13px] font-medium text-foreground/75 hover:bg-muted/60"
             >
               Regenerate
             </button>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="rounded-lg bg-[#5956d6] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#4f4bc9] disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-white hover:bg-primary disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save Content'}
             </button>
@@ -619,7 +613,7 @@ function GenerateContentModal({
 function StatusBadge({ status }: { status: string }) {
   const StatusIcon = STATUS_ICONS[status] ?? Clock
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${STATUS_COLORS[status] ?? 'bg-gray-100 text-gray-600'}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${STATUS_COLORS[status] ?? 'bg-muted/60 text-muted-foreground'}`}>
       <StatusIcon className="size-3" />
       {status.replace(/_/g, ' ')}
     </span>
@@ -629,19 +623,19 @@ function StatusBadge({ status }: { status: string }) {
 function ContentListItem({ item }: { item: ContentItem }) {
   const channelLabel = item.channel.charAt(0).toUpperCase() + item.channel.slice(1)
   return (
-    <div className="flex items-center justify-between rounded-lg border border-[#f0f0f4] bg-[#fafafa] px-3 py-2.5">
+    <div className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="text-[12px] font-medium text-[#202127]">{channelLabel}</span>
-          <span className="text-[11px] text-[#c4c5cf]">/</span>
-          <span className="text-[12px] text-[#898a96]">{item.content_type}</span>
+          <span className="text-[12px] font-medium text-foreground">{channelLabel}</span>
+          <span className="text-[11px] text-muted-foreground/60">/</span>
+          <span className="text-[12px] text-muted-foreground">{item.content_type}</span>
           {item.source === 'ai_generated' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-medium text-purple-600">
+            <span className="inline-flex items-center gap-1 rounded-full bg-chart-3/12 px-1.5 py-0.5 text-[10px] font-medium text-chart-3">
               <Sparkles className="size-2.5" /> AI
             </span>
           )}
         </div>
-        <p className="mt-0.5 line-clamp-1 text-[12px] text-[#898a96]">{item.body}</p>
+        <p className="mt-0.5 line-clamp-1 text-[12px] text-muted-foreground">{item.body}</p>
       </div>
       <StatusBadge status={item.status} />
     </div>
@@ -660,9 +654,9 @@ function ActionButton({
   color: 'blue' | 'green' | 'red'
 }) {
   const colors = {
-    blue: 'bg-blue-600 hover:bg-blue-700 text-white',
-    green: 'bg-green-600 hover:bg-green-700 text-white',
-    red: 'bg-white border border-red-200 text-red-600 hover:bg-red-50',
+    blue: 'bg-primary hover:opacity-90 text-white',
+    green: 'bg-success hover:opacity-90 text-background',
+    red: 'bg-card border border-destructive/30 text-destructive hover:bg-destructive/10',
   }
   return (
     <button
@@ -679,7 +673,7 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose: () =
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
       <div
-        className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
+        className="w-full max-w-lg rounded-2xl bg-card p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {children}

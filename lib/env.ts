@@ -8,6 +8,8 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
   OPENAI_API_KEY: z.string().min(1).optional(),
+  OPENROUTER_API_KEY: z.string().min(1).optional(),
+  AI_PROVIDER: z.string().min(1).optional(),
 })
 
 const parsed = envSchema.safeParse(process.env)

@@ -23,6 +23,7 @@ import {
 import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/normalize'
 import { createProviderByName } from '@/lib/ai/providers'
 import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
+import { logger } from '@/lib/logger'
 
 // ---------------------------------------------------------------------------
 // Gateway (implements AiProvider for seamless drop-in)
@@ -49,6 +50,20 @@ export class AiGateway implements AiProvider {
       throw new AiProviderError('configuration', `AI provider '${this.name}' is not configured`, { retryable: false })
     }
     return this.inner.generateResponse(request)
+  }
+
+  async *generateStream(request: AiGenerateRequest, signal?: AbortSignal): AsyncGenerator<{ text: string; done: boolean }> {
+    if (!this.inner) {
+      throw new AiProviderError('configuration', `AI provider '${this.name}' is not configured`, { retryable: false })
+    }
+    if (!this.inner.generateStream) {
+      // Fallback: single chunk
+      const result = await this.inner.generateResponse(request)
+      yield { text: result.text, done: false }
+      yield { text: '', done: true }
+      return
+    }
+    yield* this.inner.generateStream(request, signal)
   }
 }
 
@@ -81,6 +96,24 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+interface ProviderCallTimings {
+  attempt: number
+  startedAt: number
+  firstResponseAt?: number
+  completedAt?: number
+}
+
+function logProviderCallStage(providerName: string, requestId: string | undefined, timings: ProviderCallTimings, stage: string): void {
+  const elapsed = Date.now() - timings.startedAt
+  logger.debug('AI_PROVIDER_CALL', {
+    provider: providerName,
+    requestId,
+    attempt: timings.attempt,
+    stage,
+    elapsedMs: elapsed,
+  })
+}
+
 /**
  * Call the provider with exponential backoff on retryable errors.
  * Max attempts = retryCount + 1 (one initial attempt + retries).
@@ -89,16 +122,36 @@ export async function callProviderWithRetry(
   provider: AiProvider,
   request: AiGenerateRequest,
   maxAttempts: number,
+  requestId?: string,
 ): Promise<AiProviderResult> {
   let attempt = 0
   for (;;) {
+    const timings: ProviderCallTimings = {
+      attempt: attempt + 1,
+      startedAt: Date.now(),
+    }
+    logProviderCallStage(provider.name, requestId, timings, 'attempt_started')
+    
     try {
-      return await provider.generateResponse(request)
+      const result = await provider.generateResponse(request)
+      timings.completedAt = Date.now()
+      logProviderCallStage(provider.name, requestId, timings, 'attempt_completed')
+      return result
     } catch (error) {
+      timings.completedAt = Date.now()
+      logProviderCallStage(provider.name, requestId, timings, 'attempt_failed')
       const retryable = error instanceof AiProviderError && error.retryable
       attempt += 1
       if (!retryable || attempt >= maxAttempts) throw error
-      await sleep(250 * Math.pow(2, attempt - 1))
+      const delay = 250 * Math.pow(2, attempt - 1)
+      logger.debug('AI_PROVIDER_RETRY', {
+        provider: provider.name,
+        requestId,
+        attempt,
+        delayMs: delay,
+        error: error instanceof Error ? error.message : 'Unknown',
+      })
+      await sleep(delay)
     }
   }
 }

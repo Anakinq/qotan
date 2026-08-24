@@ -6,10 +6,10 @@ import { BookOpen, Download, Pencil, Plus, Search, Trash2, Upload } from 'lucide
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 const STATUS_BADGE: Record<string, { label: string; className: string }> = {
-  ready: { label: 'Ready', className: 'bg-[#ecf8f3] text-[#4e9e83]' },
-  processing: { label: 'Processing', className: 'bg-[#fdf3e1] text-[#b9892e]' },
-  uploaded: { label: 'Uploaded', className: 'bg-[#f1f1f5] text-[#656671]' },
-  failed: { label: 'Failed', className: 'bg-[#f6ebf3] text-[#b4558a]' },
+  ready: { label: 'Ready', className: 'bg-success/12 text-success' },
+  processing: { label: 'Processing', className: 'bg-warning/12 text-warning' },
+  uploaded: { label: 'Uploaded', className: 'bg-muted text-foreground/75' },
+  failed: { label: 'Failed', className: 'bg-chart-3/12 text-chart-3' },
 }
 
 const POLICY_TYPES = ['return', 'refund', 'cancellation', 'delivery', 'payment', 'privacy', 'customer_service', 'other'] as const
@@ -36,22 +36,13 @@ export function KnowledgePanel({ businessId }: { businessId: string }) {
 
   return (
     <section>
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h2 className="text-[25px] font-semibold tracking-[-.04em]">Knowledge base</h2>
-          <p className="mt-1 text-[13px] text-[#898a96]">
-            Business information, FAQs, policies, and documents that power your AI assistant and customer service.
-          </p>
-        </div>
-      </div>
-
-      <div className="mb-6 flex flex-wrap items-center gap-1 border-b border-[#e8e8ee]">
+      <div className="mb-6 flex flex-wrap items-center gap-1 border-b border-border">
         {TABS.map((item) => (
           <button
             key={item.id}
             onClick={() => setTab(item.id)}
             className={`-mb-px border-b-2 px-3 py-2.5 text-xs font-semibold ${
-              tab === item.id ? 'border-[#5956d6] text-[#4f4bc9]' : 'border-transparent text-[#747681] hover:text-[#202127]'
+              tab === item.id ? 'border-ring text-primary' : 'border-transparent text-foreground/75 hover:text-foreground'
             }`}
           >
             {item.label}
@@ -73,15 +64,15 @@ export function KnowledgePanel({ businessId }: { businessId: string }) {
 
 function ErrorBanner({ message }: { message: string | null }) {
   if (!message) return null
-  return <div className="mb-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{message}</div>
+  return <div className="mb-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{message}</div>
 }
 
 function SuccessBanner({ message }: { message: string | null }) {
   if (!message) return null
-  return <div className="mb-4 rounded-lg border border-[#cdebe0] bg-[#f0faf6] px-3 py-2.5 text-xs text-[#3c9578]">{message}</div>
+  return <div className="mb-4 rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-xs text-success">{message}</div>
 }
 
-const inputClass = 'mt-2 w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]'
+const inputClass = 'mt-2 w-full rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring'
 
 // ---------------------------------------------------------------------------
 // Business info
@@ -172,67 +163,67 @@ function ProfileTab({ businessId }: { businessId: string }) {
   }
 
   return (
-    <div className="max-w-3xl rounded-xl border border-[#e8e8ee] bg-white p-5">
+    <div className="max-w-3xl rounded-xl border border-border bg-card p-5">
       <ErrorBanner message={error} />
       <SuccessBanner message={message} />
       {!loaded && !error ? (
-        <p className="text-xs text-[#999aa5]">Loading…</p>
+        <p className="text-xs text-muted-foreground/80">Loading…</p>
       ) : (
         <div className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Phone
               <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Email
               <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputClass} />
             </label>
           </div>
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Website
             <input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://…" className={inputClass} />
           </label>
           <div className="grid gap-4 sm:grid-cols-3">
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Address
               <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               City
               <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               State / Region
               <input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className={inputClass} />
             </label>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Country
               <input value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value.toUpperCase() })} maxLength={2} placeholder="NG" className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Timezone
               <input value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} placeholder="Africa/Lagos" className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Currency
               <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} maxLength={3} placeholder="NGN" className={inputClass} />
             </label>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Industry
               <input value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Support email
               <input type="email" value={form.supportEmail} onChange={(e) => setForm({ ...form, supportEmail: e.target.value })} className={inputClass} />
             </label>
           </div>
           <div className="flex justify-end">
-            <button onClick={handleSubmit} disabled={busy} className="rounded-lg bg-[#5956d6] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+            <button onClick={handleSubmit} disabled={busy} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
               {busy ? 'Saving…' : 'Save profile'}
             </button>
           </div>
@@ -310,23 +301,23 @@ function HoursTab({ businessId }: { businessId: string }) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-      <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
+      <div className="rounded-xl border border-border bg-card p-5">
         <ErrorBanner message={error} />
         <h3 className="text-sm font-semibold">Weekly schedule</h3>
-        <p className="mt-1 text-xs text-[#999aa5]">Multiple periods per day are supported.</p>
+        <p className="mt-1 text-xs text-muted-foreground/80">Multiple periods per day are supported.</p>
         <div className="mt-4 flex flex-col gap-2">
           {Array.from({ length: 7 }, (_, i) => i + 1).map((day) => {
             const rows = hours.filter((h) => h.day_of_week === day)
             return (
-              <div key={day} className="flex items-start gap-3 rounded-lg border border-[#f1f1f5] px-3 py-2.5">
-                <span className="w-24 shrink-0 pt-0.5 text-xs font-semibold text-[#202127]">{DAY_NAMES[day - 1]}</span>
+              <div key={day} className="flex items-start gap-3 rounded-lg border border-border px-3 py-2.5">
+                <span className="w-24 shrink-0 pt-0.5 text-xs font-semibold text-foreground">{DAY_NAMES[day - 1]}</span>
                 <div className="flex flex-1 flex-wrap gap-1.5">
-                  {rows.length === 0 && <span className="text-xs text-[#9b9ca6]">No hours set</span>}
+                  {rows.length === 0 && <span className="text-xs text-muted-foreground/80">No hours set</span>}
                   {rows.map((row) => (
-                    <span key={row.id} className="inline-flex items-center gap-1.5 rounded-md bg-[#f4f4f8] px-2 py-1 text-[11px] font-medium text-[#656671]">
+                    <span key={row.id} className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-[11px] font-medium text-foreground/75">
                       {row.is_closed ? 'Closed' : `${row.open_time}–${row.close_time}`}
-                      {row.label && <span className="text-[#9b9ca6]">· {row.label}</span>}
-                      <button onClick={() => removePeriod(row.id)} title="Remove period" className="text-[#9b9ca6] hover:text-[#b4553f]">
+                      {row.label && <span className="text-muted-foreground/80">· {row.label}</span>}
+                      <button onClick={() => removePeriod(row.id)} title="Remove period" className="text-muted-foreground/80 hover:text-destructive">
                         <Trash2 className="size-3" />
                       </button>
                     </span>
@@ -338,10 +329,10 @@ function HoursTab({ businessId }: { businessId: string }) {
         </div>
       </div>
 
-      <div className="h-fit rounded-xl border border-[#e8e8ee] bg-white p-5">
+      <div className="h-fit rounded-xl border border-border bg-card p-5">
         <h3 className="text-sm font-semibold">Add opening period</h3>
         <div className="mt-4 grid gap-4">
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Day
             <select value={newDay} onChange={(e) => setNewDay(Number(e.target.value))} className={inputClass}>
               {DAY_NAMES.map((name, i) => (
@@ -352,20 +343,20 @@ function HoursTab({ businessId }: { businessId: string }) {
             </select>
           </label>
           <div className="grid grid-cols-2 gap-4">
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Opens
               <input type="time" value={newOpen} onChange={(e) => setNewOpen(e.target.value)} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Closes
               <input type="time" value={newClose} onChange={(e) => setNewClose(e.target.value)} className={inputClass} />
             </label>
           </div>
-          <label className="text-xs font-medium text-[#656671]">
-            Label <span className="font-normal text-[#9a9ba7]">(optional)</span>
+          <label className="text-xs font-medium text-foreground/75">
+            Label <span className="font-normal text-muted-foreground/80">(optional)</span>
             <input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="e.g. Lunch break" className={inputClass} />
           </label>
-          <button onClick={addPeriod} disabled={busy} className="flex items-center justify-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+          <button onClick={addPeriod} disabled={busy} className="flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
             <Plus className="size-3.5" />
             {busy ? 'Adding…' : 'Add period'}
           </button>
@@ -501,85 +492,85 @@ function DeliveryTab({ businessId }: { businessId: string }) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
+      <div className="rounded-xl border border-border bg-card p-5">
         <ErrorBanner message={error} />
         <SuccessBanner message={message} />
         <h3 className="text-sm font-semibold">Delivery configuration</h3>
-        <p className="mt-1 text-xs text-[#999aa5]">Defaults used when a customer is outside a named zone.</p>
+        <p className="mt-1 text-xs text-muted-foreground/80">Defaults used when a customer is outside a named zone.</p>
         {!loaded && !error ? (
-          <p className="mt-4 text-xs text-[#999aa5]">Loading…</p>
+          <p className="mt-4 text-xs text-muted-foreground/80">Loading…</p>
         ) : (
           <div className="mt-4 grid gap-4">
-            <label className="flex items-center gap-2 text-xs font-medium text-[#656671]">
+            <label className="flex items-center gap-2 text-xs font-medium text-foreground/75">
               <input
                 type="checkbox"
                 checked={config.deliveryAvailable}
                 onChange={(e) => setConfig({ ...config, deliveryAvailable: e.target.checked })}
-                className="size-4 rounded border-[#e5e5eb] accent-[#5956d6]"
+                className="size-4 rounded border-input accent-primary"
               />
               Delivery available
             </label>
             <div className="grid grid-cols-2 gap-4">
-              <label className="text-xs font-medium text-[#656671]">
+              <label className="text-xs font-medium text-foreground/75">
                 Delivery fee
                 <input value={config.deliveryFee} onChange={(e) => setConfig({ ...config, deliveryFee: e.target.value })} type="number" min="0" step="0.01" className={inputClass} />
               </label>
-              <label className="text-xs font-medium text-[#656671]">
+              <label className="text-xs font-medium text-foreground/75">
                 Free delivery over
                 <input value={config.freeDeliveryThreshold} onChange={(e) => setConfig({ ...config, freeDeliveryThreshold: e.target.value })} type="number" min="0" step="0.01" className={inputClass} />
               </label>
             </div>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Estimated delivery (minutes)
               <input value={config.estimatedMinutes} onChange={(e) => setConfig({ ...config, estimatedMinutes: e.target.value })} type="number" min="1" className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Notes
               <textarea value={config.notes} onChange={(e) => setConfig({ ...config, notes: e.target.value })} rows={3} className={`resize-none ${inputClass}`} />
             </label>
-            <button onClick={saveConfig} disabled={busy} className="w-fit rounded-lg bg-[#5956d6] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+            <button onClick={saveConfig} disabled={busy} className="w-fit rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
               {busy ? 'Saving…' : 'Save configuration'}
             </button>
           </div>
         )}
       </div>
 
-      <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
+      <div className="rounded-xl border border-border bg-card p-5">
         <h3 className="text-sm font-semibold">Delivery zones</h3>
-        <p className="mt-1 text-xs text-[#999aa5]">Named zones override the default fee.</p>
+        <p className="mt-1 text-xs text-muted-foreground/80">Named zones override the default fee.</p>
         <div className="mt-4 flex flex-col gap-2">
-          {zones.length === 0 && <p className="text-xs text-[#999aa5]">No zones yet.</p>}
+          {zones.length === 0 && <p className="text-xs text-muted-foreground/80">No zones yet.</p>}
           {zones.map((zone) => (
-            <div key={zone.id} className="flex items-center gap-3 rounded-lg border border-[#f1f1f5] px-3 py-2.5">
+            <div key={zone.id} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#202127]">{zone.name}</p>
-                <p className="mt-0.5 text-[10px] text-[#9b9ca6]">
+                <p className="truncate text-xs font-semibold text-foreground">{zone.name}</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground/80">
                   Fee {zone.fee} · {zone.estimated_minutes ? `${zone.estimated_minutes} min` : 'no ETA'}
                   {zone.free_delivery_threshold != null && ` · free over ${zone.free_delivery_threshold}`}
                 </p>
               </div>
               <button
                 onClick={() => toggleZone(zone)}
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${zone.is_active ? 'bg-[#ecf8f3] text-[#4e9e83]' : 'bg-[#f1f1f5] text-[#9a9ba7]'}`}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${zone.is_active ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground/80'}`}
               >
                 {zone.is_active ? 'Active' : 'Inactive'}
               </button>
-              <button onClick={() => removeZone(zone.id)} title="Delete zone" className="rounded-md p-1.5 text-[#656671] hover:bg-[#fff3f0] hover:text-[#b4553f]">
+              <button onClick={() => removeZone(zone.id)} title="Delete zone" className="rounded-md p-1.5 text-foreground/75 hover:bg-destructive/10 hover:text-destructive">
                 <Trash2 className="size-3.5" />
               </button>
             </div>
           ))}
         </div>
         <div className="mt-4 flex items-end gap-2">
-          <label className="flex-1 text-xs font-medium text-[#656671]">
+          <label className="flex-1 text-xs font-medium text-foreground/75">
             Zone name
             <input value={zoneName} onChange={(e) => setZoneName(e.target.value)} placeholder="e.g. Surulere" className={inputClass} />
           </label>
-          <label className="w-24 text-xs font-medium text-[#656671]">
+          <label className="w-24 text-xs font-medium text-foreground/75">
             Fee
             <input value={zoneFee} onChange={(e) => setZoneFee(e.target.value)} type="number" min="0" step="0.01" className={inputClass} />
           </label>
-          <button onClick={addZone} disabled={busy || !zoneName.trim() || !zoneFee} className="rounded-lg bg-[#5956d6] px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+          <button onClick={addZone} disabled={busy || !zoneName.trim() || !zoneFee} className="rounded-lg bg-primary px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
             Add
           </button>
         </div>
@@ -656,41 +647,41 @@ function PaymentTab({ businessId }: { businessId: string }) {
   }
 
   return (
-    <div className="max-w-3xl rounded-xl border border-[#e8e8ee] bg-white p-5">
+    <div className="max-w-3xl rounded-xl border border-border bg-card p-5">
       <ErrorBanner message={error} />
       <SuccessBanner message={message} />
       <h3 className="text-sm font-semibold">How customers pay you</h3>
-      <p className="mt-1 text-xs text-[#999aa5]">
+      <p className="mt-1 text-xs text-muted-foreground/80">
         Used by the AI assistant to explain payment methods. Never store API keys or passwords here — use Integrations.
       </p>
       {!loaded && !error ? (
-        <p className="mt-4 text-xs text-[#999aa5]">Loading…</p>
+        <p className="mt-4 text-xs text-muted-foreground/80">Loading…</p>
       ) : (
         <div className="mt-4 grid gap-4">
-          <label className="text-xs font-medium text-[#656671]">
-            Accepted methods <span className="font-normal text-[#9a9ba7]">(comma separated)</span>
+          <label className="text-xs font-medium text-foreground/75">
+            Accepted methods <span className="font-normal text-muted-foreground/80">(comma separated)</span>
             <input value={form.acceptedMethods} onChange={(e) => setForm({ ...form, acceptedMethods: e.target.value })} placeholder="Bank transfer, Cash on delivery, Card" className={inputClass} />
           </label>
           <div className="grid gap-4 sm:grid-cols-3">
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Bank name
               <input value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Account name
               <input value={form.accountName} onChange={(e) => setForm({ ...form, accountName: e.target.value })} className={inputClass} />
             </label>
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Account number
               <input value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} inputMode="numeric" className={inputClass} />
             </label>
           </div>
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Payment instructions
             <textarea value={form.paymentInstructions} onChange={(e) => setForm({ ...form, paymentInstructions: e.target.value })} rows={4} className={`resize-none ${inputClass}`} />
           </label>
           <div className="flex justify-end">
-            <button onClick={handleSubmit} disabled={busy} className="rounded-lg bg-[#5956d6] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+            <button onClick={handleSubmit} disabled={busy} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
               {busy ? 'Saving…' : 'Save payment information'}
             </button>
           </div>
@@ -759,36 +750,36 @@ function FaqsTab({ businessId }: { businessId: string }) {
     <div>
       <ErrorBanner message={error} />
       <div className="mb-4 flex justify-end">
-        <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2 text-xs font-semibold text-white">
+        <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white">
           <Plus className="size-3.5" />
           Add FAQ
         </button>
       </div>
-      <div className="overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         {faqs.length === 0 ? (
-          <p className="p-6 text-xs text-[#999aa5]">No FAQs yet. Add common questions your customers ask.</p>
+          <p className="p-6 text-xs text-muted-foreground/80">No FAQs yet. Add common questions your customers ask.</p>
         ) : (
-          <div className="divide-y divide-[#f4f4f8]">
+          <div className="divide-y divide-border">
             {faqs.map((faq) => (
               <div key={faq.id} className="flex items-start gap-3 px-4 py-3.5">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-semibold text-[#202127]">{faq.question}</p>
-                    {faq.category && <span className="rounded-full bg-[#f1f1f5] px-2 py-0.5 text-[10px] font-medium text-[#656671]">{faq.category}</span>}
+                    <p className="text-xs font-semibold text-foreground">{faq.question}</p>
+                    {faq.category && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-foreground/75">{faq.category}</span>}
                     <button
                       onClick={() => toggleActive(faq)}
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${faq.is_active ? 'bg-[#ecf8f3] text-[#4e9e83]' : 'bg-[#f1f1f5] text-[#9a9ba7]'}`}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${faq.is_active ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground/80'}`}
                     >
                       {faq.is_active ? 'Active' : 'Inactive'}
                     </button>
                   </div>
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-[#898a96]">{faq.answer}</p>
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{faq.answer}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <button onClick={() => setEditing(faq)} title="Edit FAQ" className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]">
+                  <button onClick={() => setEditing(faq)} title="Edit FAQ" className="rounded-md p-1.5 text-foreground/75 hover:bg-primary/12 hover:text-primary">
                     <Pencil className="size-3.5" />
                   </button>
-                  <button onClick={() => removeFaq(faq)} title="Delete FAQ" className="rounded-md p-1.5 text-[#656671] hover:bg-[#fff3f0] hover:text-[#b4553f]">
+                  <button onClick={() => removeFaq(faq)} title="Delete FAQ" className="rounded-md p-1.5 text-foreground/75 hover:bg-destructive/10 hover:text-destructive">
                     <Trash2 className="size-3.5" />
                   </button>
                 </div>
@@ -848,24 +839,24 @@ function FaqModal({
   return (
     <Modal title={faq ? 'Edit FAQ' : 'Add FAQ'} onClose={onClose}>
       <div className="grid gap-4">
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Question *
           <input value={question} onChange={(e) => setQuestion(e.target.value)} className={inputClass} />
         </label>
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Answer *
           <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={5} className={`resize-none ${inputClass}`} />
         </label>
-        <label className="text-xs font-medium text-[#656671]">
-          Category <span className="font-normal text-[#9a9ba7]">(optional)</span>
+        <label className="text-xs font-medium text-foreground/75">
+          Category <span className="font-normal text-muted-foreground/80">(optional)</span>
           <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. Shipping" className={inputClass} />
         </label>
-        {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg border border-[#e5e5eb] px-4 py-2 text-xs font-semibold text-[#656671]">
+          <button onClick={onClose} className="rounded-lg border border-input px-4 py-2 text-xs font-semibold text-foreground/75">
             Cancel
           </button>
-          <button onClick={handleSubmit} disabled={busy || !question.trim() || !answer.trim()} className="rounded-lg bg-[#5956d6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
+          <button onClick={handleSubmit} disabled={busy || !question.trim() || !answer.trim()} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
             {busy ? 'Saving…' : 'Save FAQ'}
           </button>
         </div>
@@ -934,43 +925,43 @@ function PoliciesTab({ businessId }: { businessId: string }) {
     <div>
       <ErrorBanner message={error} />
       <div className="mb-4 flex justify-end">
-        <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2 text-xs font-semibold text-white">
+        <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white">
           <Plus className="size-3.5" />
           Add policy
         </button>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         {policies.length === 0 && (
-          <div className="rounded-xl border border-[#e8e8ee] bg-white p-6 text-xs text-[#999aa5]">
+          <div className="rounded-xl border border-border bg-card p-6 text-xs text-muted-foreground/80">
             No policies yet. Add refund, return, delivery, and other policies your customers ask about.
           </div>
         )}
         {policies.map((policy) => (
-          <div key={policy.id} className="rounded-xl border border-[#e8e8ee] bg-white p-4">
+          <div key={policy.id} className="rounded-xl border border-border bg-card p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#eeefff] px-2 py-0.5 text-[10px] font-semibold capitalize text-[#4f4bc9]">{policy.type}</span>
+                  <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold capitalize text-primary">{policy.type}</span>
                   <button
                     onClick={() => toggleActive(policy)}
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${policy.is_active ? 'bg-[#ecf8f3] text-[#4e9e83]' : 'bg-[#f1f1f5] text-[#9a9ba7]'}`}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${policy.is_active ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground/80'}`}
                   >
                     {policy.is_active ? 'Active' : 'Inactive'}
                   </button>
                 </div>
-                <p className="mt-2 text-xs font-semibold text-[#202127]">{policy.title}</p>
-                <p className="mt-0.5 text-[10px] text-[#9b9ca6]">v{policy.version}</p>
+                <p className="mt-2 text-xs font-semibold text-foreground">{policy.title}</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground/80">v{policy.version}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <button onClick={() => setEditing(policy)} title="Edit policy" className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]">
+                <button onClick={() => setEditing(policy)} title="Edit policy" className="rounded-md p-1.5 text-foreground/75 hover:bg-primary/12 hover:text-primary">
                   <Pencil className="size-3.5" />
                 </button>
-                <button onClick={() => removePolicy(policy)} title="Delete policy" className="rounded-md p-1.5 text-[#656671] hover:bg-[#fff3f0] hover:text-[#b4553f]">
+                <button onClick={() => removePolicy(policy)} title="Delete policy" className="rounded-md p-1.5 text-foreground/75 hover:bg-destructive/10 hover:text-destructive">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
             </div>
-            <p className="mt-3 line-clamp-3 text-[11px] leading-5 text-[#898a96]">{policy.content}</p>
+            <p className="mt-3 line-clamp-3 text-[11px] leading-5 text-muted-foreground">{policy.content}</p>
           </div>
         ))}
       </div>
@@ -1025,7 +1016,7 @@ function PolicyModal({
   return (
     <Modal title={policy ? 'Edit policy' : 'Add policy'} onClose={onClose}>
       <div className="grid gap-4">
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Type
           <select value={type} onChange={(e) => setType(e.target.value)} className={inputClass}>
             {POLICY_TYPES.map((t) => (
@@ -1035,23 +1026,23 @@ function PolicyModal({
             ))}
           </select>
         </label>
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Title *
           <input value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
         </label>
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Content *
           <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={8} className={`resize-none ${inputClass}`} />
         </label>
-        <p className="text-[10px] leading-4 text-[#9b9ca6]">
+        <p className="text-[10px] leading-4 text-muted-foreground/80">
           Only one policy per type can be active. Creating or activating a policy automatically deactivates the previous one for this type.
         </p>
-        {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg border border-[#e5e5eb] px-4 py-2 text-xs font-semibold text-[#656671]">
+          <button onClick={onClose} className="rounded-lg border border-input px-4 py-2 text-xs font-semibold text-foreground/75">
             Cancel
           </button>
-          <button onClick={handleSubmit} disabled={busy || !title.trim() || !content.trim()} className="rounded-lg bg-[#5956d6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
+          <button onClick={handleSubmit} disabled={busy || !title.trim() || !content.trim()} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
             {busy ? 'Saving…' : 'Save policy'}
           </button>
         </div>
@@ -1141,34 +1132,34 @@ function DocumentsTab({ businessId }: { businessId: string }) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-      <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
+      <div className="rounded-xl border border-border bg-card p-5">
         <ErrorBanner message={error} />
         <h3 className="text-sm font-semibold">Uploaded documents</h3>
-        <p className="mt-1 text-xs text-[#999aa5]">TXT, CSV, Markdown, HTML, JSON, PDF, DOC, DOCX up to 10 MB.</p>
+        <p className="mt-1 text-xs text-muted-foreground/80">TXT, CSV, Markdown, HTML, JSON, PDF, DOC, DOCX up to 10 MB.</p>
         <div className="mt-4 flex flex-col gap-2">
-          {documents.length === 0 && <p className="text-xs text-[#999aa5]">No documents yet. Upload manuals, price lists, or FAQs to make them searchable.</p>}
+          {documents.length === 0 && <p className="text-xs text-muted-foreground/80">No documents yet. Upload manuals, price lists, or FAQs to make them searchable.</p>}
           {documents.map((doc) => (
-            <div key={doc.id} className="flex items-center gap-3 rounded-lg border border-[#f1f1f5] px-3 py-2.5">
-              <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f1f1f5]">
-                <BookOpen className="size-3.5 text-[#9a9ba7]" />
+            <div key={doc.id} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+              <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted">
+                <BookOpen className="size-3.5 text-muted-foreground/80" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#202127]">{doc.file_name}</p>
-                <p className="mt-0.5 text-[10px] text-[#9b9ca6]">
+                <p className="truncate text-xs font-semibold text-foreground">{doc.file_name}</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground/80">
                   {(doc.size_bytes / 1024).toFixed(0)} KB · {doc.chunk_count} chunks
                   {doc.status_message && ` · ${doc.status_message}`}
                 </p>
               </div>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[doc.status]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[doc.status]?.className ?? 'bg-muted text-foreground/75'}`}>
                 {STATUS_BADGE[doc.status]?.label ?? doc.status}
               </span>
               <div className="flex shrink-0 items-center gap-1">
                 {doc.status === 'ready' && (
-                  <button onClick={() => download(doc)} title="Download" className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]">
+                  <button onClick={() => download(doc)} title="Download" className="rounded-md p-1.5 text-foreground/75 hover:bg-primary/12 hover:text-primary">
                     <Download className="size-3.5" />
                   </button>
                 )}
-                <button onClick={() => removeDocument(doc)} title="Delete document" className="rounded-md p-1.5 text-[#656671] hover:bg-[#fff3f0] hover:text-[#b4553f]">
+                <button onClick={() => removeDocument(doc)} title="Delete document" className="rounded-md p-1.5 text-foreground/75 hover:bg-destructive/10 hover:text-destructive">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -1177,28 +1168,28 @@ function DocumentsTab({ businessId }: { businessId: string }) {
         </div>
       </div>
 
-      <div className="h-fit rounded-xl border border-[#e8e8ee] bg-white p-5">
+      <div className="h-fit rounded-xl border border-border bg-card p-5">
         <h3 className="text-sm font-semibold">Upload a document</h3>
         <div className="mt-4 grid gap-4">
-          <label className="text-xs font-medium text-[#656671]">
-            Title <span className="font-normal text-[#9a9ba7]">(optional)</span>
+          <label className="text-xs font-medium text-foreground/75">
+            Title <span className="font-normal text-muted-foreground/80">(optional)</span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Size guide" className={inputClass} />
           </label>
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             File
             <input
               ref={fileInputRef}
               type="file"
               accept=".txt,.csv,.md,.html,.htm,.xml,.json,.pdf,.doc,.docx,text/plain,text/csv,text/markdown,text/html,text/xml,application/json,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="mt-2 block w-full text-xs text-[#656671] file:mr-3 file:rounded-lg file:border-0 file:bg-[#eeefff] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#4f4bc9]"
+              className="mt-2 block w-full text-xs text-foreground/75 file:mr-3 file:rounded-lg file:border-0 file:bg-primary/12 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-primary"
             />
           </label>
-          {file && <p className="text-[10px] text-[#9b9ca6]">{file.name} · {(file.size / 1024).toFixed(0)} KB</p>}
+          {file && <p className="text-[10px] text-muted-foreground/80">{file.name} · {(file.size / 1024).toFixed(0)} KB</p>}
           <button
             onClick={upload}
             disabled={busy || !file}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60"
+            className="flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60"
           >
             <Upload className="size-3.5" />
             {busy ? 'Uploading…' : 'Upload and index'}
@@ -1251,20 +1242,20 @@ function SearchTab({ businessId }: { businessId: string }) {
     <div>
       <div className="flex max-w-2xl items-center gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9b9ca6]" />
+          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/80" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && runSearch()}
             placeholder="e.g. What is your refund policy?"
-            className="w-full rounded-lg border border-[#e5e5eb] py-2.5 pl-9 pr-3 text-xs outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-input py-2.5 pl-9 pr-3 text-xs outline-none focus:border-ring"
           />
         </div>
-        <button onClick={runSearch} disabled={busy || !query.trim()} className="rounded-lg bg-[#5956d6] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+        <button onClick={runSearch} disabled={busy || !query.trim()} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
           {busy ? 'Searching…' : 'Search'}
         </button>
       </div>
-      <p className="mt-2 text-[10px] text-[#9b9ca6]">
+      <p className="mt-2 text-[10px] text-muted-foreground/80">
         Searches active FAQs, active policies, and indexed documents for this business only.
       </p>
 
@@ -1272,18 +1263,18 @@ function SearchTab({ businessId }: { businessId: string }) {
 
       <div className="mt-6 max-w-2xl flex flex-col gap-3">
         {searched && results.length === 0 && (
-          <div className="rounded-xl border border-[#e8e8ee] bg-white p-6 text-center">
-            <p className="text-xs font-semibold text-[#202127]">No matches</p>
-            <p className="mt-1 text-[11px] text-[#898a96]">Try different wording or add more FAQs, policies, and documents.</p>
+          <div className="rounded-xl border border-border bg-card p-6 text-center">
+            <p className="text-xs font-semibold text-foreground">No matches</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">Try different wording or add more FAQs, policies, and documents.</p>
           </div>
         )}
         {results.map((result) => (
-          <div key={`${result.sourceType}-${result.id}`} className="rounded-xl border border-[#e8e8ee] bg-white p-4">
+          <div key={`${result.sourceType}-${result.id}`} className="rounded-xl border border-border bg-card p-4">
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-[#eeefff] px-2 py-0.5 text-[10px] font-semibold capitalize text-[#4f4bc9]">{result.sourceType}</span>
-              <p className="text-xs font-semibold text-[#202127]">{result.sourceTitle}</p>
+              <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold capitalize text-primary">{result.sourceType}</span>
+              <p className="text-xs font-semibold text-foreground">{result.sourceTitle}</p>
             </div>
-            <p className="mt-2 text-xs leading-5 text-[#656671]">{result.snippet}</p>
+            <p className="mt-2 text-xs leading-5 text-foreground/75">{result.snippet}</p>
           </div>
         ))}
       </div>
@@ -1298,10 +1289,10 @@ function SearchTab({ businessId }: { businessId: string }) {
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-lg rounded-2xl bg-card p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-center justify-between">
           <h3 className="text-sm font-semibold">{title}</h3>
-          <button onClick={onClose} className="text-[#9b9ca6] hover:text-[#202127]">✕</button>
+          <button onClick={onClose} className="text-muted-foreground/80 hover:text-foreground">✕</button>
         </div>
         {children}
       </div>

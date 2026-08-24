@@ -107,38 +107,35 @@ export function CustomersPanel({ businessId }: { businessId: string }) {
 
   return (
     <section>
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h2 className="text-[25px] font-semibold tracking-[-.04em]">Customers</h2>
-          <p className="mt-1 text-[13px] text-[#898a96]">
-            {customers.length} customer{customers.length === 1 ? '' : 's'} on file.
-          </p>
-        </div>
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <p className="q-label">
+          {customers.length} on file
+        </p>
         <button
           onClick={() => setEditing('new')}
-          className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2 text-xs font-semibold text-white"
+          className="flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-white"
         >
           <Plus className="size-3.5" />
           Add customer
         </button>
       </div>
 
-      {error && <div className="mb-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+      {error && <div className="mb-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9b9ca6]" />
+          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/80" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, phone, or email…"
-            className="w-full rounded-lg border border-[#e5e5eb] py-2.5 pl-9 pr-3 text-xs outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-input py-2.5 pl-9 pr-3 text-xs outline-none focus:border-ring"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]"
+          className="rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
         >
           <option value="">All statuses</option>
           <option value="active">Active</option>
@@ -146,21 +143,21 @@ export function CustomersPanel({ businessId }: { businessId: string }) {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         {loading ? (
-          <p className="p-6 text-xs text-[#999aa5]">Loading customers…</p>
+          <p className="p-6 text-xs text-muted-foreground/80">Loading customers…</p>
         ) : customers.length === 0 ? (
           <div className="p-10 text-center">
-            <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-[#f1f1f5]">
-              <Users className="size-4 text-[#9a9ba7]" />
+            <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-muted">
+              <Users className="size-4 text-muted-foreground/80" />
             </div>
             <h3 className="text-sm font-semibold">No customers yet</h3>
-            <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#898a96]">Add customers so orders can be tracked against a profile.</p>
+            <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">Add customers so orders can be tracked against a profile.</p>
           </div>
         ) : (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#eeeef2] text-[10px] uppercase tracking-[.12em] text-[#9a9ba7]">
+              <tr className="border-b border-border text-[11px] uppercase tracking-[.12em] text-muted-foreground/80">
                 <th className="px-4 py-3 font-semibold">Customer</th>
                 <th className="px-4 py-3 font-semibold">Contact</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
@@ -168,12 +165,12 @@ export function CustomersPanel({ businessId }: { businessId: string }) {
                 <th className="px-4 py-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#f4f4f8]">
+            <tbody className="divide-y divide-border">
               {customers.map((customer) => (
-                <tr key={customer.id} className="cursor-pointer hover:bg-[#fafaff]" onClick={() => setViewing(customer)}>
+                <tr key={customer.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setViewing(customer)}>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="grid size-8 place-items-center rounded-full bg-[#eeefff] text-[10px] font-bold text-[#5956d6]">
+                      <div className="grid size-8 place-items-center rounded-full bg-primary/12 text-[11px] font-bold text-primary">
                         {customer.name
                           .split(/\s+/)
                           .slice(0, 2)
@@ -181,28 +178,29 @@ export function CustomersPanel({ businessId }: { businessId: string }) {
                           .join('')
                           .toUpperCase()}
                       </div>
-                      <span className="font-semibold text-[#202127]">{customer.name}</span>
+                      <span className="font-semibold text-foreground">{customer.name}</span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-[#656671]">
+                  <td className="px-4 py-3 text-foreground/75">
                     <p>{customer.phone ?? '—'}</p>
-                    <p className="text-[10px] text-[#9b9ca6]">{customer.email ?? ''}</p>
+                    <p className="text-[11px] text-muted-foreground/80">{customer.email ?? ''}</p>
                   </td>
                   <td className="px-4 py-3">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        customer.status === 'active' ? 'bg-[#ecf8f3] text-[#4e9e83]' : 'bg-[#f1f1f5] text-[#9a9ba7]'
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        customer.status === 'active' ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground/80'
                       }`}
                     >
                       {customer.status === 'active' ? 'Active' : 'Inactive'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-[#656671]">{new Date(customer.created_at).toLocaleDateString()}</td>
+                  <td className="px-4 py-3 text-foreground/75">{new Date(customer.created_at).toLocaleDateString()}</td>
                   <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => setEditing(customer)}
                       title="Edit customer"
-                      className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]"
+                      aria-label="Edit customer"
+                      className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                     >
                       <Pencil className="size-3.5" />
                     </button>
@@ -269,39 +267,39 @@ function CustomerForm({
     }
   }
 
-  const inputClass = 'mt-2 w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]'
+  const inputClass = 'mt-2 w-full rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring'
 
   return (
     <Modal title={customer ? 'Edit customer' : 'Add customer'} onClose={onClose}>
       <div className="grid gap-4">
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Name *
           <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
         </label>
         <div className="grid grid-cols-2 gap-4">
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Phone
             <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. +234 800 000 0000" className={inputClass} />
           </label>
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Email
             <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" className={inputClass} />
           </label>
         </div>
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Address
           <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputClass} />
         </label>
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Notes
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={`resize-none ${inputClass}`} />
         </label>
-        {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg border border-[#e5e5eb] px-4 py-2 text-xs font-semibold text-[#656671]">
+          <button onClick={onClose} className="rounded-lg border border-input px-4 py-2 text-xs font-semibold text-foreground/75">
             Cancel
           </button>
-          <button onClick={handleSubmit} disabled={busy || !name.trim()} className="rounded-lg bg-[#5956d6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
+          <button onClick={handleSubmit} disabled={busy || !name.trim()} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
             {busy ? 'Saving…' : 'Save customer'}
           </button>
         </div>
@@ -362,7 +360,7 @@ function CustomerDetail({
     <Modal title="Customer" onClose={onClose}>
       <div className="grid gap-5">
         <div className="flex items-center gap-3">
-          <div className="grid size-12 place-items-center rounded-full bg-[#eeefff] text-sm font-bold text-[#5956d6]">
+          <div className="grid size-12 place-items-center rounded-full bg-primary/12 text-sm font-bold text-primary">
             {customer.name
               .split(/\s+/)
               .slice(0, 2)
@@ -372,27 +370,27 @@ function CustomerDetail({
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{customer.name}</p>
-            <p className="text-[11px] text-[#9b9ca6]">Customer since {new Date(customer.created_at).toLocaleDateString()}</p>
+            <p className="text-[11px] text-muted-foreground/80">Customer since {new Date(customer.created_at).toLocaleDateString()}</p>
           </div>
-          <button onClick={onEdit} className="rounded-lg border border-[#e5e5eb] px-3 py-1.5 text-[11px] font-semibold text-[#656671]">
+          <button onClick={onEdit} className="rounded-lg border border-input px-3 py-1.5 text-[11px] font-semibold text-foreground/75">
             Edit
           </button>
         </div>
 
-        <div className="grid gap-2 text-xs text-[#656671] sm:grid-cols-2">
+        <div className="grid gap-2 text-xs text-foreground/75 sm:grid-cols-2">
           {customer.phone && (
             <p className="flex items-center gap-2">
-              <Phone className="size-3.5 text-[#9b9ca6]" /> {customer.phone}
+              <Phone className="size-3.5 text-muted-foreground/80" /> {customer.phone}
             </p>
           )}
           {customer.email && (
             <p className="flex items-center gap-2 truncate">
-              <Mail className="size-3.5 text-[#9b9ca6]" /> {customer.email}
+              <Mail className="size-3.5 text-muted-foreground/80" /> {customer.email}
             </p>
           )}
           {customer.address && (
             <p className="flex items-center gap-2 sm:col-span-2">
-              <MapPin className="size-3.5 text-[#9b9ca6]" /> {customer.address}
+              <MapPin className="size-3.5 text-muted-foreground/80" /> {customer.address}
             </p>
           )}
         </div>
@@ -400,10 +398,10 @@ function CustomerDetail({
         <div>
           <div className="mb-2 flex items-center justify-between">
             <p className="text-xs font-semibold">Intelligence</p>
-            <Sparkles className="size-3.5 text-[#9b9ca6]" />
+            <Sparkles className="size-3.5 text-muted-foreground/80" />
           </div>
           {loading || intelligence === null ? (
-            <p className="text-xs text-[#999aa5]">Loading intelligence…</p>
+            <p className="text-xs text-muted-foreground/80">Loading intelligence…</p>
           ) : (
             <div className="grid gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -413,10 +411,10 @@ function CustomerDetail({
                 ).map((segment) => (
                   <span
                     key={segment}
-                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                       segment === intelligence.primary
-                        ? 'bg-[#eeefff] text-[#4f4bc9]'
-                        : 'bg-[#f1f1f5] text-[#656671]'
+                        ? 'bg-primary/12 text-primary'
+                        : 'bg-muted text-foreground/75'
                     }`}
                   >
                     {SEGMENT_LABEL[segment] ?? segment}
@@ -425,16 +423,16 @@ function CustomerDetail({
                 ))}
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-lg bg-[#fafaff] px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-[.12em] text-[#9a9ba7]">Orders</p>
+                <div className="rounded-lg bg-muted/50 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">Orders</p>
                   <p className="mt-0.5 text-sm font-semibold">{intelligence.metrics.orderCount}</p>
                 </div>
-                <div className="rounded-lg bg-[#fafaff] px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-[.12em] text-[#9a9ba7]">Spend</p>
+                <div className="rounded-lg bg-muted/50 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">Spend</p>
                   <p className="mt-0.5 text-sm font-semibold">{Number(intelligence.metrics.totalSpend).toLocaleString()}</p>
                 </div>
-                <div className="rounded-lg bg-[#fafaff] px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-[.12em] text-[#9a9ba7]">Avg order</p>
+                <div className="rounded-lg bg-muted/50 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">Avg order</p>
                   <p className="mt-0.5 text-sm font-semibold">
                     {intelligence.metrics.averageOrderValue != null
                       ? Number(intelligence.metrics.averageOrderValue).toLocaleString()
@@ -443,7 +441,7 @@ function CustomerDetail({
                 </div>
               </div>
               {intelligence.metrics.preferredProducts.length > 0 && (
-                <p className="text-[11px] text-[#656671]">
+                <p className="text-[11px] text-foreground/75">
                   Loves {intelligence.metrics.preferredProducts.slice(0, 3).map((p) => `${p.productName} (${p.quantity}×)`).join(', ')}.
                 </p>
               )}
@@ -454,23 +452,23 @@ function CustomerDetail({
         <div>
           <div className="mb-2 flex items-center justify-between">
             <p className="text-xs font-semibold">Recommendations</p>
-            <ShoppingBag className="size-3.5 text-[#9b9ca6]" />
+            <ShoppingBag className="size-3.5 text-muted-foreground/80" />
           </div>
           {loading ? (
-            <p className="text-xs text-[#999aa5]">Loading recommendations…</p>
+            <p className="text-xs text-muted-foreground/80">Loading recommendations…</p>
           ) : recommendations.length === 0 ? (
-            <p className="text-xs text-[#999aa5]">Nothing to recommend yet — suggestions are based on real order history.</p>
+            <p className="text-xs text-muted-foreground/80">Nothing to recommend yet — suggestions are based on real order history.</p>
           ) : (
             <div className="flex flex-col gap-2">
               {recommendations.map((recommendation) => (
-                <div key={recommendation.productId} className="rounded-lg border border-[#f1f1f5] px-3 py-2">
+                <div key={recommendation.productId} className="rounded-lg border border-border px-3 py-2">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-xs font-semibold">{recommendation.productName}</span>
-                    <span className="rounded-full bg-[#eeefff] px-2 py-0.5 text-[10px] font-semibold text-[#4f4bc9]">
+                    <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">
                       {recommendation.kind === 'frequently_bought' ? 'Bought again' : recommendation.kind === 'cross_sell' ? 'Cross-sell' : recommendation.kind === 'upsell' ? 'Upsell' : 'Alternative'}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] leading-4 text-[#9b9ca6]">{recommendation.reason}</p>
+                  <p className="mt-1 text-[11px] leading-4 text-muted-foreground/80">{recommendation.reason}</p>
                 </div>
               ))}
             </div>
@@ -480,25 +478,25 @@ function CustomerDetail({
         <div>
           <div className="mb-2 flex items-center justify-between">
             <p className="text-xs font-semibold">Order history</p>
-            <ShoppingBag className="size-3.5 text-[#9b9ca6]" />
+            <ShoppingBag className="size-3.5 text-muted-foreground/80" />
           </div>
           {loading ? (
-            <p className="text-xs text-[#999aa5]">Loading orders…</p>
+            <p className="text-xs text-muted-foreground/80">Loading orders…</p>
           ) : orders.length === 0 ? (
-            <p className="text-xs text-[#999aa5]">No orders for this customer yet.</p>
+            <p className="text-xs text-muted-foreground/80">No orders for this customer yet.</p>
           ) : (
             <div className="flex flex-col gap-2">
               {orders.map((order) => (
-                <div key={order.id} className="flex items-center justify-between rounded-lg border border-[#f1f1f5] px-3 py-2">
+                <div key={order.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
                   <div>
                     <p className="text-xs font-semibold">{order.order_number}</p>
-                    <p className="text-[10px] text-[#9b9ca6]">{new Date(order.created_at).toLocaleString()}</p>
+                    <p className="text-[11px] text-muted-foreground/80">{new Date(order.created_at).toLocaleString()}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs font-semibold">
                       {order.currency} {Number(order.total).toLocaleString()}
                     </p>
-                    <p className="text-[10px] capitalize text-[#9b9ca6]">{order.status} · {order.payment_status}</p>
+                    <p className="text-[11px] capitalize text-muted-foreground/80">{order.status} · {order.payment_status}</p>
                   </div>
                 </div>
               ))}
@@ -509,7 +507,7 @@ function CustomerDetail({
         {customer.status === 'active' && (
           <button
             onClick={() => onDeactivate(customer)}
-            className="rounded-lg border border-[#f3d4cd] px-3 py-2 text-xs font-semibold text-[#b4553f] hover:bg-[#fff3f0]"
+            className="rounded-lg border border-destructive/35 px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10"
           >
             Deactivate customer
           </button>
@@ -522,10 +520,10 @@ function CustomerDetail({
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-lg rounded-2xl bg-card p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-center justify-between">
           <h3 className="text-sm font-semibold">{title}</h3>
-          <button onClick={onClose} className="text-[#9b9ca6] hover:text-[#202127]">✕</button>
+          <button onClick={onClose} className="text-muted-foreground/80 hover:text-foreground">✕</button>
         </div>
         {children}
       </div>

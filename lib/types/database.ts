@@ -20,6 +20,7 @@ export interface Business {
   description: string | null
   status: string
   owner_id: string
+  onboarding_state: string | null
   created_at: string
   updated_at: string
 }

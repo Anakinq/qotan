@@ -1,5 +1,6 @@
 'use client'
 
+import type { CSSProperties, ReactNode } from 'react'
 import {
   LineChart,
   Line,
@@ -16,12 +17,35 @@ import {
   Legend,
 } from 'recharts'
 
-const CHART_COLORS = ['#5956d6', '#4f4bc9', '#7c79e3', '#9b99ed', '#b8b6f4', '#d5d4f9', '#e8e8ff']
+/* CSS custom properties resolve in SVG paint attributes, keeping every chart on-theme. */
+const CHART_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']
+
+const GRID_STROKE = 'var(--border)'
+const TICK_STYLE = { fontSize: 11, fill: 'var(--muted-foreground)' }
+const TOOLTIP_STYLE: CSSProperties = {
+  fontSize: 12,
+  borderRadius: 10,
+  border: '1px solid var(--border)',
+  background: 'var(--popover)',
+  color: 'var(--popover-foreground)',
+  boxShadow: '0 12px 32px rgb(0 0 0 / 0.35)',
+}
 
 interface RevenueChartProps {
   data: any[]
   title: string
   height?: number
+}
+
+function ChartFrame({ title, children, height }: { title: string; children: ReactNode; height: number }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-5">
+      <h3 className="mb-4 text-[13px] font-semibold">{title}</h3>
+      <div style={{ height }}>
+        {children}
+      </div>
+    </div>
+  )
 }
 
 export function RevenueLineChart({ data, title, height = 300 }: RevenueChartProps) {
@@ -30,20 +54,17 @@ export function RevenueLineChart({ data, title, height = 300 }: RevenueChartProp
   }
 
   return (
-    <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
-      <h3 className="mb-4 text-[13px] font-semibold text-[#202127]">{title}</h3>
-      <ResponsiveContainer width="100%" height={height}>
+    <ChartFrame title={title} height={height}>
+      <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f5" />
-          <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <YAxis tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <Tooltip
-            contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e8e8ee' }}
-          />
-          <Line type="monotone" dataKey="revenue" stroke="#5956d6" strokeWidth={2} dot={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
+          <XAxis dataKey="period" tick={TICK_STYLE} axisLine={false} tickLine={false} dy={8} />
+          <YAxis tick={TICK_STYLE} axisLine={false} tickLine={false} width={44} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ stroke: GRID_STROKE }} />
+          <Line type="monotone" dataKey="revenue" stroke="var(--chart-1)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
         </LineChart>
       </ResponsiveContainer>
-    </div>
+    </ChartFrame>
   )
 }
 
@@ -53,20 +74,17 @@ export function OrderVolumeChart({ data, title, height = 300 }: RevenueChartProp
   }
 
   return (
-    <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
-      <h3 className="mb-4 text-[13px] font-semibold text-[#202127]">{title}</h3>
-      <ResponsiveContainer width="100%" height={height}>
+    <ChartFrame title={title} height={height}>
+      <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f5" />
-          <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <YAxis tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <Tooltip
-            contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e8e8ee' }}
-          />
-          <Bar dataKey="count" fill="#5956d6" radius={[4, 4, 0, 0]} />
+          <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
+          <XAxis dataKey="period" tick={TICK_STYLE} axisLine={false} tickLine={false} dy={8} />
+          <YAxis tick={TICK_STYLE} axisLine={false} tickLine={false} width={44} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: 'var(--muted)', opacity: 0.5 }} />
+          <Bar dataKey="count" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={36} />
         </BarChart>
       </ResponsiveContainer>
-    </div>
+    </ChartFrame>
   )
 }
 
@@ -83,20 +101,17 @@ export function HorizontalBarChart({ data, title, height = 300, valueLabel = 'Va
   }
 
   return (
-    <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
-      <h3 className="mb-4 text-[13px] font-semibold text-[#202127]">{title}</h3>
-      <ResponsiveContainer width="100%" height={height}>
+    <ChartFrame title={title} height={height}>
+      <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical">
-          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f5" />
-          <XAxis type="number" tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#9a9ba7' }} width={120} />
-          <Tooltip
-            contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e8e8ee' }}
-          />
-          <Bar dataKey="value" fill="#5956d6" radius={[0, 4, 4, 0]} name={valueLabel} />
+          <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} horizontal={false} />
+          <XAxis type="number" tick={TICK_STYLE} axisLine={false} tickLine={false} />
+          <YAxis type="category" dataKey="name" tick={TICK_STYLE} axisLine={false} tickLine={false} width={120} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: 'var(--muted)', opacity: 0.5 }} />
+          <Bar dataKey="value" fill="var(--chart-2)" radius={[0, 4, 4, 0]} name={valueLabel} maxBarSize={22} />
         </BarChart>
       </ResponsiveContainer>
-    </div>
+    </ChartFrame>
   )
 }
 
@@ -112,9 +127,8 @@ export function SegmentPieChart({ data, title, height = 300 }: PieChartProps) {
   }
 
   return (
-    <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
-      <h3 className="mb-4 text-[13px] font-semibold text-[#202127]">{title}</h3>
-      <ResponsiveContainer width="100%" height={height}>
+    <ChartFrame title={title} height={height}>
+      <ResponsiveContainer width="100%" height="100%">
         <PieChart>
           <Pie
             data={data}
@@ -125,21 +139,20 @@ export function SegmentPieChart({ data, title, height = 300 }: PieChartProps) {
             paddingAngle={3}
             dataKey="value"
             nameKey="name"
+            strokeWidth={0}
           >
             {data.map((_, index) => (
               <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
             ))}
           </Pie>
-          <Tooltip
-            contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e8e8ee' }}
-          />
+          <Tooltip contentStyle={TOOLTIP_STYLE} />
           <Legend
             wrapperStyle={{ fontSize: 11 }}
-            formatter={(value: string) => <span className="text-[#656671]">{value}</span>}
+            formatter={(value: string) => <span className="text-muted-foreground">{value}</span>}
           />
         </PieChart>
       </ResponsiveContainer>
-    </div>
+    </ChartFrame>
   )
 }
 
@@ -155,30 +168,27 @@ export function ChannelBarChart({ data, title, height = 300 }: ChannelBarChartPr
   }
 
   return (
-    <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
-      <h3 className="mb-4 text-[13px] font-semibold text-[#202127]">{title}</h3>
-      <ResponsiveContainer width="100%" height={height}>
+    <ChartFrame title={title} height={height}>
+      <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f5" />
-          <XAxis dataKey="channel" tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <YAxis tick={{ fontSize: 11, fill: '#9a9ba7' }} />
-          <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e8e8ee' }} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
-          <Bar dataKey="published" fill="#1a7f37" radius={[4, 4, 0, 0]} name="Published" />
-          <Bar dataKey="failed" fill="#cf222e" radius={[4, 4, 0, 0]} name="Failed" />
+          <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
+          <XAxis dataKey="channel" tick={TICK_STYLE} axisLine={false} tickLine={false} dy={8} />
+          <YAxis tick={TICK_STYLE} axisLine={false} tickLine={false} width={44} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: 'var(--muted)', opacity: 0.5 }} />
+          <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" iconSize={8} />
+          <Bar dataKey="published" fill="var(--success)" radius={[4, 4, 0, 0]} name="Published" maxBarSize={28} />
+          <Bar dataKey="failed" fill="var(--destructive)" radius={[4, 4, 0, 0]} name="Failed" maxBarSize={28} />
         </BarChart>
       </ResponsiveContainer>
-    </div>
+    </ChartFrame>
   )
 }
 
 function EmptyChart({ title }: { title: string }) {
   return (
-    <div className="rounded-xl border border-[#e8e8ee] bg-white p-5">
-      <h3 className="mb-4 text-[13px] font-semibold text-[#202127]">{title}</h3>
-      <div className="flex h-[200px] items-center justify-center text-[12px] text-[#9a9ba7]">
-        No data available for this period
-      </div>
+    <div className="rounded-xl border border-border bg-card p-5">
+      <h3 className="mb-4 text-[13px] font-semibold">{title}</h3>
+      <div className="flex h-[200px] items-center justify-center text-[12px] text-muted-foreground">No data available for this period</div>
     </div>
   )
 }

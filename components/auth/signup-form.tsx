@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react'
 
+import { Field, Input } from '@/components/ui/field'
+import { ErrorNote, SuccessNote } from '@/components/ui/states'
 import { signUp } from '@/lib/auth/client'
 
 export function SignupForm() {
@@ -35,65 +37,56 @@ export function SignupForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
-      {notice && <div className="rounded-lg border border-[#cdebe0] bg-[#f0faf6] px-3 py-2.5 text-xs leading-5 text-[#3c9578]">{notice}</div>}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {notice && <SuccessNote>{notice}</SuccessNote>}
 
-      <div>
-        <label htmlFor="fullName" className="mb-2 block text-xs font-medium text-[#656671]">Full name</label>
-        <input
+      <Field label="Full name" htmlFor="fullName">
+        <Input
           id="fullName"
           type="text"
           autoComplete="name"
           required
           minLength={2}
           value={fullName}
-          onChange={(e) => setFullName(e.target.value)}
-          className="w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-sm outline-none focus:border-[#5956d6]"
+          onChange={(event) => setFullName(event.target.value)}
           placeholder="Sarah Okafor"
         />
-      </div>
-      <div>
-        <label htmlFor="signup-email" className="mb-2 block text-xs font-medium text-[#656671]">Email</label>
-        <input
+      </Field>
+      <Field label="Email" htmlFor="signup-email">
+        <Input
           id="signup-email"
           type="email"
           autoComplete="email"
           required
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-sm outline-none focus:border-[#5956d6]"
+          onChange={(event) => setEmail(event.target.value)}
           placeholder="you@example.com"
         />
-      </div>
-      <div>
-        <label htmlFor="signup-password" className="mb-2 block text-xs font-medium text-[#656671]">Password</label>
-        <input
+      </Field>
+      <Field label="Password" htmlFor="signup-password" hint="At least 8 characters.">
+        <Input
           id="signup-password"
           type="password"
           autoComplete="new-password"
           required
           minLength={8}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-sm outline-none focus:border-[#5956d6]"
-          placeholder="At least 8 characters"
+          onChange={(event) => setPassword(event.target.value)}
         />
-      </div>
-      <div>
-        <label htmlFor="businessName" className="mb-2 block text-xs font-medium text-[#656671]">Business name <span className="font-normal text-[#9a9ba7]">(optional)</span></label>
-        <input
+      </Field>
+      <Field label="Business name (optional)" htmlFor="businessName">
+        <Input
           id="businessName"
           type="text"
           value={businessName}
-          onChange={(e) => setBusinessName(e.target.value)}
-          className="w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-sm outline-none focus:border-[#5956d6]"
+          onChange={(event) => setBusinessName(event.target.value)}
           placeholder="e.g. Zuma Collections"
         />
-      </div>
+      </Field>
       <button
         type="submit"
         disabled={busy}
-        className="w-full rounded-lg bg-[#5956d6] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+        className="h-10 w-full rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
       >
         {busy ? 'Creating account…' : 'Create account'}
       </button>

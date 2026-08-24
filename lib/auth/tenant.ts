@@ -29,20 +29,36 @@ export async function getUserBusinessMembership(userId: string, businessId: stri
 export async function getUserBusinesses(userId: string): Promise<UserBusiness[]> {
   const supabase = createAdminSupabaseClient()
 
-  const { data, error } = await supabase
+  const withOnboarding = await supabase
     .from('business_members')
-    .select('business_id, role, businesses:business_id(id, name, slug, description, logo, status, owner_id, created_at, updated_at)')
+    .select('business_id, role, businesses:business_id(id, name, slug, description, logo, status, owner_id, onboarding_state, created_at, updated_at)')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
 
-  if (error) {
-    throw error
+  if (!withOnboarding.error) {
+    return (withOnboarding.data ?? []).map((membership) => ({
+      ...(membership.businesses as object),
+      role: membership.role as BusinessRole,
+    })) as UserBusiness[]
   }
 
-  return (data ?? []).map((membership) => ({
-    ...(membership.businesses as object),
-    role: membership.role as BusinessRole,
-  })) as UserBusiness[]
+  // Fallback when migration 021 not yet applied (42703 undefined_column)
+  const code = (withOnboarding.error as { code?: string }).code
+  if (code === '42703' || withOnboarding.error.message?.includes('onboarding_state')) {
+    const fallback = await supabase
+      .from('business_members')
+      .select('business_id, role, businesses:business_id(id, name, slug, description, logo, status, owner_id, created_at, updated_at)')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+    if (fallback.error) throw fallback.error
+    return (fallback.data ?? []).map((membership) => ({
+      ...(membership.businesses as object),
+      onboarding_state: null,
+      role: membership.role as BusinessRole,
+    })) as UserBusiness[]
+  }
+
+  throw withOnboarding.error
 }
 
 export async function ensureBusinessAccess(userId: string, businessId: string, requiredRole: BusinessRole[] = ['owner', 'admin', 'staff']) {

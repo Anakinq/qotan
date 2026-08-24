@@ -282,7 +282,8 @@ describe('runAgentTurn orchestration', () => {
     const provider = new FakeProvider({ text: 'ok', model: 'm', latencyMs: 10 })
     const result = await runAgentTurn(
       { ...context(), supabase: fakeSupabase(db), deps: { ...context().deps, provider } },
-      { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' },
+      // Non-deterministic query so the turn reaches the AI path.
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the capital of France?' },
     )
     expect(result.response.text).toBe('ok')
   })
@@ -290,7 +291,10 @@ describe('runAgentTurn orchestration', () => {
   it('fails gracefully when no provider is configured', async () => {
     const deps = { ...context().deps, provider: null }
     await expect(
-      runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
+      runAgentTurn(
+        { ...context(), deps },
+        { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the capital of France?' },
+      ),
     ).rejects.toThrow(AiNotConfiguredError)
   })
 
@@ -309,7 +313,10 @@ describe('runAgentTurn orchestration', () => {
       [new AiProviderError('rate_limit', 'busy', { retryable: true })],
     )
     const deps = { ...context().deps, provider }
-    const result = await runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' })
+    const result = await runAgentTurn(
+      { ...context(), deps },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'What is the capital of France?' },
+    )
     expect(provider.calls).toBe(2)
     expect(result.response.text).toBe('recovered')
   })

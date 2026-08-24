@@ -269,44 +269,44 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
   const plannedDefinitions = definitions.filter((definition) => !definition.isActive)
 
   return (
-    <section className="mt-6 rounded-xl border border-[#e8e8ee] bg-white p-5 sm:p-6">
+    <section className="mt-6 rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Cable className="size-4 text-[#5956d6]" />
+            <Cable className="size-4 text-primary" />
             <h3 className="text-sm font-semibold">Connectors</h3>
           </div>
-          <p className="mt-1 max-w-xl text-xs leading-5 text-[#898a96]">
+          <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">
             Import products, customers, inventory and orders from external sources. Each sync is validated, previewed
             and recorded — nothing is ever written without your confirmation. Credentials are stored encrypted in
             Supabase Vault.
           </p>
         </div>
-        <div className="hidden items-center gap-1.5 rounded-full bg-[#effaf6] px-2.5 py-1 text-[10px] font-semibold text-[#4b9b81] sm:flex">
+        <div className="hidden items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-1 text-[10px] font-semibold text-success sm:flex">
           <ShieldCheck className="size-3.5" />
           Vault protected
         </div>
       </div>
 
-      {loadError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{loadError}</div>}
-      {actionError && <div className="mt-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{actionError}</div>}
+      {loadError && <div className="mt-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{loadError}</div>}
+      {actionError && <div className="mt-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{actionError}</div>}
 
       {connections.length === 0 ? (
-        <p className="mt-6 text-xs text-[#898a96]">No connectors configured yet.</p>
+        <p className="mt-6 text-xs text-muted-foreground">No connectors configured yet.</p>
       ) : (
         <div className="mt-6 flex flex-col gap-3">
           {connections.map((connection) => {
             const definition = definitions.find((d) => d.providerType === connection.connectorType)
             return (
-              <div key={connection.id} className="rounded-lg border border-[#eeeef2]">
+              <div key={connection.id} className="rounded-lg border border-border">
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <p className="text-xs font-semibold">{TYPE_LABELS[connection.connectorType] ?? connection.connectorType}</p>
                     {connection.displayName && connection.displayName !== connection.connectorType && (
-                      <p className="truncate text-xs text-[#898a96]">{connection.displayName}</p>
+                      <p className="truncate text-xs text-muted-foreground">{connection.displayName}</p>
                     )}
                     {connection.lastError && connection.status === 'error' && (
-                      <p className="hidden max-w-[180px] truncate text-[10px] text-[#b4553f] sm:block" title={connection.lastError}>
+                      <p className="hidden max-w-[180px] truncate text-[10px] text-destructive sm:block" title={connection.lastError}>
                         {connection.lastError}
                       </p>
                     )}
@@ -316,7 +316,7 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                     {canManage && (
                       <button
                         onClick={() => expand(connection.id)}
-                        className="rounded-md border border-[#e6e6ec] px-2 py-1 text-[10px] font-semibold text-[#5956d6] hover:border-[#5956d6]"
+                        className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-[11px] font-semibold text-primary hover:border-ring"
                       >
                         {expanded === connection.id ? 'Close' : 'Manage'}
                       </button>
@@ -326,13 +326,13 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                         onClick={() => toggleConnection(connection)}
                         disabled={isBusy(`toggle:${connection.id}`)}
                         className={`relative h-5 w-9 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                          connection.enabled ? 'bg-[#37a987]' : 'bg-[#d5d5dd]'
+                          connection.enabled ? 'bg-success' : 'bg-muted-foreground/30'
                         }`}
                         aria-pressed={connection.enabled}
                         aria-label={`${connection.enabled ? 'Disable' : 'Enable'} ${connection.connectorType} connector`}
                       >
                         <span
-                          className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-transform ${
+                          className={`absolute top-0.5 size-4 rounded-full bg-card shadow transition-transform ${
                             connection.enabled ? 'translate-x-4' : 'translate-x-0.5'
                           }`}
                         />
@@ -342,11 +342,11 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                 </div>
 
                 {expanded === connection.id && canManage && (
-                  <div className="flex flex-col gap-4 border-t border-[#eeeef2] px-4 py-4">
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-[#898a96]">
+                  <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-muted-foreground">
                       <span>
                         Credentials:{' '}
-                        <span className="font-semibold text-[#4b9b81]">{connection.authSecretId ? 'stored' : 'not set'}</span>
+                        <span className="font-semibold text-success">{connection.authSecretId ? 'stored' : 'not set'}</span>
                       </span>
                       {connection.lastSyncAt && <span>Last sync {formatWhen(connection.lastSyncAt)}</span>}
                       {connection.lastSyncStatus && <span>Last status <span className="capitalize">{connection.lastSyncStatus}</span></span>}
@@ -357,7 +357,7 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                         <button
                           onClick={() => setStatus(connection.id, 'connected')}
                           disabled={isBusy(`connected:${connection.id}`)}
-                          className="flex items-center gap-1.5 rounded-md bg-[#37a987] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          className="flex items-center gap-1.5 rounded-md bg-success px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <ShieldCheck className="size-3.5" />
                           {isBusy(`connected:${connection.id}`) ? 'Connecting…' : 'Connect'}
@@ -367,7 +367,7 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                         <button
                           onClick={() => setStatus(connection.id, 'disconnected')}
                           disabled={isBusy(`disconnected:${connection.id}`)}
-                          className="flex items-center gap-1.5 rounded-md border border-[#f3d4cd] px-3 py-2 text-xs font-semibold text-[#b4553f] hover:bg-[#fff3f0] disabled:cursor-not-allowed disabled:opacity-50"
+                          className="flex items-center gap-1.5 rounded-md border border-destructive/35 px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <ShieldX className="size-3.5" />
                           {isBusy(`disconnected:${connection.id}`) ? 'Disconnecting…' : 'Disconnect'}
@@ -378,7 +378,7 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                     {definition && definition.authKind !== 'none' && (
                       <div className="flex flex-col gap-2">
                         <p className="flex items-center gap-1.5 text-xs font-semibold">
-                          <KeyRound className="size-3.5 text-[#5956d6]" />
+                          <KeyRound className="size-3.5 text-primary" />
                           Credentials
                         </p>
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -395,14 +395,14 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                               }
                               placeholder={credentialLabels[field] ?? field}
                               autoComplete="new-password"
-                              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                              className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
                             />
                           ))}
                         </div>
                         <button
                           onClick={() => storeCredentials(connection.id, definition.authKind)}
                           disabled={isBusy(`secrets:${connection.id}`)}
-                          className="w-fit rounded-md bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          className="w-fit rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {isBusy(`secrets:${connection.id}`) ? 'Storing…' : 'Store credentials'}
                         </button>
@@ -411,7 +411,7 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
 
                     <div className="flex flex-col gap-2">
                       <p className="flex items-center gap-1.5 text-xs font-semibold">
-                        <FileUp className="size-3.5 text-[#5956d6]" />
+                        <FileUp className="size-3.5 text-primary" />
                         Import
                       </p>
                       {connection.connectorType === 'csv' && (
@@ -421,13 +421,13 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                             onChange={(e) => setPayload(e.target.value)}
                             rows={5}
                             placeholder="Paste a CSV (or JSON) payload. Preview first — nothing is imported until you confirm."
-                            className="w-full resize-none rounded-md border border-[#e6e6ec] px-3 py-2 font-mono text-[11px] leading-5 outline-none focus:border-[#5956d6]"
+                            className="w-full resize-none rounded-md border border-border px-3 py-2 font-mono text-[11px] leading-5 outline-none focus:border-ring"
                           />
                           <div className="flex flex-wrap items-center gap-2">
                             <select
                               value={payloadFormat}
                               onChange={(e) => setPayloadFormat(e.target.value as 'csv' | 'json')}
-                              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+                              className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
                             >
                               <option value="csv">CSV</option>
                               <option value="json">JSON</option>
@@ -435,26 +435,26 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
                             <button
                               onClick={() => runSync(connection, true)}
                               disabled={isBusy(`sync:${connection.id}`)}
-                              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs font-semibold text-[#5956d6] hover:border-[#5956d6] disabled:cursor-not-allowed disabled:opacity-50"
+                              className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-primary hover:border-ring disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {isBusy(`sync:${connection.id}`) ? 'Running…' : 'Preview'}
                             </button>
                             <button
                               onClick={() => runSync(connection, false)}
                               disabled={isBusy(`sync:${connection.id}`) || connection.status !== 'connected'}
-                              className="rounded-md bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                              className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {isBusy(`sync:${connection.id}`) ? 'Importing…' : 'Import'}
                             </button>
                           </div>
-                          <p className="text-[10px] text-[#b3b4bd]">
+                          <p className="text-[10px] text-muted-foreground/70">
                             Preview never writes data. Import only runs when the connection is connected, and every
                             outcome is recorded in the sync log below.
                           </p>
                         </>
                       )}
                       {connection.connectorType !== 'csv' && (
-                        <p className="text-xs text-[#898a96]">
+                        <p className="text-xs text-muted-foreground">
                           This connector is planned and not yet implemented. Only the CSV / JSON reference connector is
                           operational in this release.
                         </p>
@@ -465,13 +465,13 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
 
                     <div className="flex flex-col gap-2">
                       <p className="flex items-center gap-1.5 text-xs font-semibold">
-                        <RefreshCw className="size-3.5 text-[#5956d6]" />
+                        <RefreshCw className="size-3.5 text-primary" />
                         Sync history
                       </p>
                       {jobsError ? (
-                        <p className="text-xs text-[#b4553f]">{jobsError}</p>
+                        <p className="text-xs text-destructive">{jobsError}</p>
                       ) : jobs.length === 0 ? (
-                        <p className="text-xs text-[#898a96]">No syncs yet.</p>
+                        <p className="text-xs text-muted-foreground">No syncs yet.</p>
                       ) : (
                         <div className="flex flex-col gap-2">
                           {jobs.map((job) => (
@@ -489,12 +489,12 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
       )}
 
       {canManage && activeDefinitions.length > 0 && (
-        <div className="mt-6 flex flex-col gap-3 rounded-lg border border-[#eeeef2] p-4 sm:flex-row sm:items-center">
+        <div className="mt-6 flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center">
           <div className="flex flex-1 flex-col gap-3 sm:flex-row">
             <select
               value={newType}
               onChange={(e) => setNewType(e.target.value as ConnectorType)}
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+              className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
             >
               {activeDefinitions.map((definition) => (
                 <option key={definition.providerType} value={definition.providerType}>
@@ -506,13 +506,13 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
               value={newDisplayName}
               onChange={(e) => setNewDisplayName(e.target.value)}
               placeholder="Display name (optional)"
-              className="rounded-md border border-[#e6e6ec] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+              className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
             />
           </div>
           <button
             onClick={createConnection}
             disabled={isBusy('create')}
-            className="flex items-center justify-center gap-2 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="size-3.5" />
             {isBusy('create') ? 'Adding…' : 'Add connector'}
@@ -522,9 +522,9 @@ export function ConnectorsPanel({ businessId, role }: { businessId: string; role
 
       {plannedDefinitions.length > 0 && (
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#9a9ba7]">Planned</span>
+          <span className="text-[10px] font-semibold uppercase tracking-[.12em] text-muted-foreground/80">Planned</span>
           {plannedDefinitions.map((definition) => (
-            <span key={definition.providerType} className="rounded-md bg-[#f2f2f6] px-2 py-1 text-[10px] font-medium text-[#898a96]">
+            <span key={definition.providerType} className="rounded-md bg-muted/60 px-2 py-1 text-[10px] font-medium text-muted-foreground">
               {definition.displayName}
             </span>
           ))}
@@ -560,27 +560,27 @@ function SyncResultPanel({ result }: { result: { job: JobRow; records: RecordSum
   const { job, records } = result
   const skipped = job.recordsDiscovered - job.recordsAccepted - job.recordsUpdated - job.recordsRejected - job.recordsReview
   return (
-    <div className="rounded-md border border-[#e8e8ee] bg-[#fafafe] p-3.5">
+    <div className="rounded-md border border-border bg-muted/50 p-3.5">
       <p className="text-xs font-semibold">
         {job.preview ? 'Preview result' : 'Import result'} —{' '}
-        <span className="capitalize text-[#5956d6]">{job.status}</span>
+        <span className="capitalize text-primary">{job.status}</span>
       </p>
-      <p className="mt-1 text-[10px] text-[#898a96]">
+      <p className="mt-1 text-[10px] text-muted-foreground">
         {job.recordsDiscovered} discovered · {job.recordsAccepted + job.recordsUpdated} imported · {job.recordsRejected}{' '}
         rejected · {job.recordsReview} review · {Math.max(skipped, 0)} skipped
       </p>
-      {job.error && <p className="mt-1 text-[10px] text-[#b4553f]">{job.error.message}</p>}
+      {job.error && <p className="mt-1 text-[10px] text-destructive">{job.error.message}</p>}
       {records.length > 0 && (
-        <div className="mt-3 max-h-56 overflow-auto rounded-md border border-[#eeeef2]">
+        <div className="mt-3 max-h-56 overflow-auto rounded-md border border-border">
           <table className="w-full text-left text-[11px]">
-            <thead className="sticky top-0 bg-[#f4f4f8] text-[10px] text-[#898a96]">
+            <thead className="sticky top-0 bg-muted/60 text-[10px] text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">Entity</th>
                 <th className="px-3 py-2 font-medium">Status</th>
                 <th className="px-3 py-2 font-medium">Detail</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#eeeef2] bg-white">
+            <tbody className="divide-y divide-border bg-card">
               {records.map((record, index) => (
                 <tr key={`${record.id}-${index}`}>
                   <td className="px-3 py-2 capitalize">{record.entityType}</td>
@@ -589,7 +589,7 @@ function SyncResultPanel({ result }: { result: { job: JobRow; records: RecordSum
                       {record.status}
                     </span>
                   </td>
-                  <td className="max-w-[240px] truncate px-3 py-2 text-[#898a96]">
+                  <td className="max-w-[240px] truncate px-3 py-2 text-muted-foreground">
                     {record.validationErrors.map((issue) => issue.message).join('; ') ||
                       record.conflicts.join('; ') ||
                       (record.action === 'create' ? 'Created' : record.action === 'update' ? 'Updated' : '')}
@@ -605,24 +605,24 @@ function SyncResultPanel({ result }: { result: { job: JobRow; records: RecordSum
 }
 
 const recordStatusClasses: Record<string, string> = {
-  accepted: 'bg-[#ecf8f3] text-[#4e9e83]',
-  rejected: 'bg-[#fff3f0] text-[#b4553f]',
-  review: 'bg-[#fff6e8] text-[#bd813f]',
-  skipped: 'bg-[#f2f2f6] text-[#898a96]',
+  accepted: 'bg-success/12 text-success',
+  rejected: 'bg-destructive/10 text-destructive',
+  review: 'bg-warning/12 text-warning',
+  skipped: 'bg-muted/60 text-muted-foreground',
 }
 
 function JobCard({ job }: { job: JobRow }) {
   const skipped = job.recordsDiscovered - job.recordsAccepted - job.recordsUpdated - job.recordsRejected - job.recordsReview
   return (
-    <div className="rounded-md border border-[#eeeef2] px-3 py-2.5">
+    <div className="rounded-md border border-border px-3 py-2.5">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[11px] font-semibold">
           {job.preview ? 'Preview' : 'Import'}
-          {job.error && <span className="ml-2 text-[10px] font-medium text-[#b4553f]">{job.error.message}</span>}
+          {job.error && <span className="ml-2 text-[10px] font-medium text-destructive">{job.error.message}</span>}
         </p>
-        <p className="text-[10px] text-[#9c9da7]">{formatWhen(job.createdAt)}</p>
+        <p className="text-[10px] text-muted-foreground/80">{formatWhen(job.createdAt)}</p>
       </div>
-      <p className="mt-1 text-[10px] text-[#898a96]">
+      <p className="mt-1 text-[10px] text-muted-foreground">
         {job.recordsDiscovered} discovered · {job.recordsAccepted + job.recordsUpdated} imported · {job.recordsRejected}{' '}
         rejected · {job.recordsReview} review · {Math.max(skipped, 0)} skipped
       </p>
@@ -639,7 +639,7 @@ function formatWhen(value: string): string {
 function StatusBadge({ status }: { status: ConnectionRow['status'] }) {
   if (status === 'connected') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#ecf8f3] px-2 py-1 text-[10px] font-semibold text-[#4e9e83]">
+      <span className="flex items-center gap-1.5 rounded-md bg-success/12 px-2 py-1 text-[10px] font-semibold text-success">
         <CheckCircle2 className="size-3" />
         Connected
       </span>
@@ -648,7 +648,7 @@ function StatusBadge({ status }: { status: ConnectionRow['status'] }) {
 
   if (status === 'error') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#fff3f0] px-2 py-1 text-[10px] font-semibold text-[#b4553f]">
+      <span className="flex items-center gap-1.5 rounded-md bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive">
         <CircleAlert className="size-3" />
         Error
       </span>
@@ -657,7 +657,7 @@ function StatusBadge({ status }: { status: ConnectionRow['status'] }) {
 
   if (status === 'configuring') {
     return (
-      <span className="flex items-center gap-1.5 rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">
+      <span className="flex items-center gap-1.5 rounded-md bg-warning/12 px-2 py-1 text-[10px] font-semibold text-warning">
         <RefreshCw className="size-3 animate-spin" />
         Configuring
       </span>
@@ -665,8 +665,8 @@ function StatusBadge({ status }: { status: ConnectionRow['status'] }) {
   }
 
   if (status === 'disabled') {
-    return <span className="rounded-md bg-[#f2f2f6] px-2 py-1 text-[10px] font-semibold text-[#898a96]">Disabled</span>
+    return <span className="rounded-md bg-muted/60 px-2 py-1 text-[10px] font-semibold text-muted-foreground">Disabled</span>
   }
 
-  return <span className="rounded-md bg-[#fff6e8] px-2 py-1 text-[10px] font-semibold text-[#bd813f]">Not connected</span>
+  return <span className="rounded-md bg-warning/12 px-2 py-1 text-[10px] font-semibold text-warning">Not connected</span>
 }

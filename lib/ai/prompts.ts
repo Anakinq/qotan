@@ -39,6 +39,8 @@ export interface SystemPromptInput {
   pendingActionNote?: string | null
   /** Optional channel context section (Phase 4.4C), appended below the core rules. */
   channelContext?: string | null
+  /** Optional UI context block for contextual questions */
+  uiContextBlock?: string | null
 }
 
 export function buildSystemPrompt(input: SystemPromptInput): string {
@@ -54,6 +56,9 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
   sections.push(formatBusinessContextForSystem(input.context))
   if (input.channelContext) {
     sections.push(`## Channel\n${input.channelContext}`)
+  }
+  if (input.uiContextBlock) {
+    sections.push(`## UI Context\n${input.uiContextBlock}`)
   }
 
   return sections.join('\n\n')

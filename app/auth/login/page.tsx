@@ -1,6 +1,8 @@
 import Link from 'next/link'
 
 import { LoginForm } from '@/components/auth/login-form'
+import { QotanCore } from '@/components/ui/qotan-core'
+import { Surface } from '@/components/ui/surface'
 
 interface PageProps {
   searchParams: Promise<{ redirect?: string }>
@@ -11,19 +13,24 @@ export default async function LoginPage({ searchParams }: PageProps) {
   const redirectTo = redirect && redirect.startsWith('/') ? redirect : '/'
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f8f8fa] px-6">
-      <div className="w-full max-w-md rounded-2xl border border-[#e8e8ee] bg-white p-8 shadow-sm">
+    <main className="q-field relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-6">
+      <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 grid size-12 place-items-center rounded-xl bg-[#5956d6] text-lg font-bold text-white">Q</div>
-          <h1 className="text-2xl font-semibold tracking-[-.04em]">Welcome back</h1>
-          <p className="mt-2 text-sm text-[#898a96]">Sign in to your Qotan workspace</p>
+          <QotanCore size="lg" className="mx-auto mb-5" />
+          <p className="q-label mb-2">Business operating system</p>
+          <h1 className="text-[26px] font-semibold tracking-[-0.03em]">Welcome back</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Sign in — QOTAN has been keeping watch.</p>
         </div>
 
-        <LoginForm redirectTo={redirectTo} />
+        <Surface className="p-7">
+          <LoginForm redirectTo={redirectTo} />
+        </Surface>
 
-        <p className="mt-6 text-center text-xs text-[#898a96]">
-          New to Qotan?{' '}
-          <Link href="/auth/signup" className="font-semibold text-[#5956d6]">Create an account</Link>
+        <p className="mt-6 text-center text-xs text-muted-foreground">
+          New to QOTAN?{' '}
+          <Link href="/auth/signup" className="font-semibold text-primary hover:underline">
+            Create an account
+          </Link>
         </p>
       </div>
     </main>

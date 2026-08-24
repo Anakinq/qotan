@@ -22,7 +22,9 @@ function messageRow(overrides: Record<string, unknown> = {}): FakeRow {
     external_message_id: 'ext-1',
     direction: 'inbound',
     message_type: 'text',
-    text: 'hello',
+    // Default fixture must exercise the AI path: plain greetings are answered
+    // by the deterministic engine without touching the provider.
+    text: 'What is the capital of France?',
     status: 'processed',
     ai_status: null,
     ai_attempt_count: 0,
@@ -129,7 +131,7 @@ describe('processPendingChannelMessages', () => {
     const userMessage = transcript.find((m) => m.id === row.ai_user_message_id)!
     const assistantMessage = transcript.find((m) => m.id === row.ai_assistant_message_id)!
     expect(userMessage.role).toBe('user')
-    expect(userMessage.content).toBe('hello')
+    expect(userMessage.content).toBe('What is the capital of France?')
     expect(assistantMessage.role).toBe('assistant')
     expect(assistantMessage.content).toContain('Welcome!')
 

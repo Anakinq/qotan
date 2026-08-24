@@ -62,7 +62,7 @@ export function mapProviderErrorToUserMessage(error: unknown): SafeAiError {
         return {
           status: 503,
           code: 'AI_NOT_CONFIGURED',
-          message: 'The AI agent is not configured. Ask a workspace owner to add an OpenAI API key.',
+          message: 'The AI agent is not configured. Ask a workspace owner to add an AI provider API key.',
         }
       case 'timeout':
         return { status: 504, code: 'AI_TIMEOUT', message: 'The AI agent took too long to respond. Please try again.' }

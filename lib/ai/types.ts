@@ -55,7 +55,17 @@ export class AiProviderError extends Error {
   }
 }
 
+export interface AiStreamChunk {
+  text: string
+  done: boolean
+}
+
 export interface AiProvider {
   readonly name: string
   generateResponse(request: AiGenerateRequest): Promise<AiProviderResult>
+  /**
+   * Optional streaming. When implemented, yields chunks as they arrive.
+   * Consumer accumulates text and handles done=true as terminal chunk.
+   */
+  generateStream?(request: AiGenerateRequest, signal?: AbortSignal): AsyncGenerator<AiStreamChunk>
 }

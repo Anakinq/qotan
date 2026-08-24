@@ -38,15 +38,15 @@ interface Movement {
 }
 
 const STOCK_BADGE: Record<string, { label: string; className: string }> = {
-  in_stock: { label: 'In stock', className: 'bg-[#ecf8f3] text-[#4e9e83]' },
-  low_stock: { label: 'Low stock', className: 'bg-[#fdf3e1] text-[#b9892e]' },
-  out_of_stock: { label: 'Out of stock', className: 'bg-[#f6ebf3] text-[#b4558a]' },
+  in_stock: { label: 'In stock', className: 'bg-success/12 text-success' },
+  low_stock: { label: 'Low stock', className: 'bg-warning/12 text-warning' },
+  out_of_stock: { label: 'Out of stock', className: 'bg-chart-3/12 text-chart-3' },
 }
 
 const STATUS_BADGE: Record<string, { label: string; className: string }> = {
-  active: { label: 'Active', className: 'bg-[#ecf8f3] text-[#4e9e83]' },
-  inactive: { label: 'Inactive', className: 'bg-[#f1f1f5] text-[#656671]' },
-  archived: { label: 'Archived', className: 'bg-[#f6ebf3] text-[#b4558a]' },
+  active: { label: 'Active', className: 'bg-success/12 text-success' },
+  inactive: { label: 'Inactive', className: 'bg-muted text-foreground/75' },
+  archived: { label: 'Archived', className: 'bg-chart-3/12 text-chart-3' },
 }
 
 export function ProductsPanel({ businessId, role }: { businessId: string; role: BusinessRole }) {
@@ -115,24 +115,20 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
 
   return (
     <section>
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h2 className="text-[25px] font-semibold tracking-[-.04em]">Products</h2>
-          <p className="mt-1 text-[13px] text-[#898a96]">
-            Catalog, pricing, and stock for {products.length} product{products.length === 1 ? '' : 's'}
-            {lowStockCount > 0 && ` · ${lowStockCount} need attention`}.
-          </p>
-        </div>
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <p className="q-label">
+          {products.length} in catalog{lowStockCount > 0 && ` · ${lowStockCount} need attention`}
+        </p>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowCategories(!showCategories)}
-            className="rounded-lg border border-[#e5e5eb] px-3.5 py-2 text-xs font-semibold text-[#656671] hover:bg-[#f7f7fa]"
+            className="min-h-10 rounded-lg border border-input px-3.5 text-xs font-semibold text-foreground/75 hover:bg-muted/60"
           >
             Categories
           </button>
           <button
             onClick={() => setEditing('new')}
-            className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2 text-xs font-semibold text-white"
+            className="flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-white"
           >
             <Plus className="size-3.5" />
             Add product
@@ -140,24 +136,24 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
         </div>
       </div>
 
-      {error && <div className="mb-4 rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+      {error && <div className="mb-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
 
       {showCategories && <CategoryManager businessId={businessId} categories={categories} onChanged={() => load()} />}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-[#9b9ca6]" />
+          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/80" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name or SKU…"
-            className="w-full rounded-lg border border-[#e5e5eb] py-2.5 pl-9 pr-3 text-xs outline-none focus:border-[#5956d6]"
+            className="w-full rounded-lg border border-input py-2.5 pl-9 pr-3 text-xs outline-none focus:border-ring"
           />
         </div>
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]"
+          className="rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
         >
           <option value="">All categories</option>
           {categories
@@ -171,7 +167,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]"
+          className="rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
         >
           <option value="">All statuses</option>
           <option value="active">Active</option>
@@ -180,21 +176,21 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-[#e8e8ee] bg-white">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         {loading ? (
-          <p className="p-6 text-xs text-[#999aa5]">Loading products…</p>
+          <p className="p-6 text-xs text-muted-foreground/80">Loading products…</p>
         ) : products.length === 0 ? (
           <div className="p-10 text-center">
-            <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-[#f1f1f5]">
-              <Box className="size-4 text-[#9a9ba7]" />
+            <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-muted">
+              <Box className="size-4 text-muted-foreground/80" />
             </div>
             <h3 className="text-sm font-semibold">No products yet</h3>
-            <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#898a96]">Add your first product to start building your catalog.</p>
+            <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">Add your first product to start building your catalog.</p>
           </div>
         ) : (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#eeeef2] text-[10px] uppercase tracking-[.12em] text-[#9a9ba7]">
+              <tr className="border-b border-border text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">
                 <th className="px-4 py-3 font-semibold">Product</th>
                 <th className="px-4 py-3 font-semibold">Category</th>
                 <th className="px-4 py-3 font-semibold">Price</th>
@@ -203,29 +199,29 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
                 <th className="px-4 py-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#f4f4f8]">
+            <tbody className="divide-y divide-border">
               {products.map((product) => (
-                <tr key={product.id} className="hover:bg-[#fafaff]">
+                <tr key={product.id} className="hover:bg-muted/50">
                   <td className="px-4 py-3">
-                    <p className="font-semibold text-[#202127]">{product.name}</p>
-                    <p className="mt-0.5 text-[10px] text-[#9b9ca6]">{product.sku ?? '—'}</p>
+                    <p className="font-semibold text-foreground">{product.name}</p>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground/80">{product.sku ?? '—'}</p>
                   </td>
-                  <td className="px-4 py-3 text-[#656671]">{product.category_name ?? 'Uncategorized'}</td>
+                  <td className="px-4 py-3 text-foreground/75">{product.category_name ?? 'Uncategorized'}</td>
                   <td className="px-4 py-3 font-medium">
                     {product.currency} {Number(product.price).toLocaleString()}
                   </td>
                   <td className="px-4 py-3">
                     {product.inventory ? (
-                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${STOCK_BADGE[product.inventory.status]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${STOCK_BADGE[product.inventory.status]?.className ?? 'bg-muted text-foreground/75'}`}>
                         {product.inventory.quantity}
                         <span className="opacity-70">{STOCK_BADGE[product.inventory.status]?.label}</span>
                       </span>
                     ) : (
-                      <span className="text-[#9b9ca6]">—</span>
+                      <span className="text-muted-foreground/80">—</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[product.status]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[product.status]?.className ?? 'bg-muted text-foreground/75'}`}>
                       {STATUS_BADGE[product.status]?.label ?? product.status}
                     </span>
                   </td>
@@ -233,30 +229,34 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
                     <div className="flex items-center justify-end gap-1">
                       <button
                         onClick={() => setViewing(product)}
+                        aria-label="Product intelligence"
                         title="Product intelligence"
-                        className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]"
+                        className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                       >
                         <Eye className="size-3.5" />
                       </button>
                       <button
                         onClick={() => setStockTarget(product)}
+                        aria-label="Manage stock"
                         title="Manage stock"
-                        className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]"
+                        className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                       >
                         <Package className="size-3.5" />
                       </button>
                       <button
                         onClick={() => setEditing(product)}
+                        aria-label="Edit product"
                         title="Edit product"
-                        className="rounded-md p-1.5 text-[#656671] hover:bg-[#eeefff] hover:text-[#5956d6]"
+                        className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                       >
                         <Pencil className="size-3.5" />
                       </button>
                       {product.status !== 'archived' && (
                         <button
                           onClick={() => archiveProduct(product)}
+                          aria-label="Archive product"
                           title="Archive product"
-                          className="rounded-md p-1.5 text-[#656671] hover:bg-[#fff3f0] hover:text-[#b4553f]"
+                          className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-destructive/10 hover:text-destructive"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -318,22 +318,22 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
   }
 
   return (
-    <div className="mb-5 rounded-xl border border-[#e8e8ee] bg-white p-4">
+    <div className="mb-5 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
         {categories.map((category) => (
           <span
             key={category.id}
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-              category.status === 'active' ? 'bg-[#eeefff] text-[#4f4bc9]' : 'bg-[#f1f1f5] text-[#9a9ba7] line-through'
+              category.status === 'active' ? 'bg-primary/12 text-primary' : 'bg-muted text-muted-foreground/80 line-through'
             }`}
           >
             {category.name}
-            <button onClick={() => deactivate(category)} title="Deactivate category" className="hover:text-[#b4553f]">
+            <button onClick={() => deactivate(category)} title="Deactivate category" className="hover:text-destructive">
               <Trash2 className="size-3" />
             </button>
           </span>
         ))}
-        {categories.length === 0 && <p className="text-xs text-[#999aa5]">No categories yet.</p>}
+        {categories.length === 0 && <p className="text-xs text-muted-foreground/80">No categories yet.</p>}
       </div>
       <div className="mt-3 flex items-center gap-2">
         <input
@@ -341,14 +341,14 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && addCategory()}
           placeholder="New category name…"
-          className="flex-1 rounded-lg border border-[#e5e5eb] px-3 py-2 text-xs outline-none focus:border-[#5956d6]"
+          className="flex-1 rounded-lg border border-input px-3 py-2 text-xs outline-none focus:border-ring"
         />
-        <button onClick={addCategory} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+        <button onClick={addCategory} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
           <FolderPlus className="size-3.5" />
           Add
         </button>
       </div>
-      {error && <p className="mt-2 text-xs text-[#b4553f]">{error}</p>}
+      {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
     </div>
   )
 }
@@ -411,25 +411,25 @@ function ProductForm({
     }
   }
 
-  const inputClass = 'mt-2 w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]'
+  const inputClass = 'mt-2 w-full rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring'
 
   return (
     <Modal title={product ? 'Edit product' : 'Add product'} onClose={onClose}>
       <div className="grid gap-4">
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Name *
           <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
         </label>
-        <label className="text-xs font-medium text-[#656671]">
+        <label className="text-xs font-medium text-foreground/75">
           Description
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={`resize-none ${inputClass}`} />
         </label>
         <div className="grid grid-cols-2 gap-4">
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             SKU
             <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="e.g. ZM-001" className={inputClass} />
           </label>
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Category
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
               <option value="">Uncategorized</option>
@@ -444,17 +444,17 @@ function ProductForm({
           </label>
         </div>
         <div className="grid grid-cols-2 gap-4">
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Price *
             <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" type="number" min="0" step="0.01" className={inputClass} />
           </label>
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Currency
             <input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} className={inputClass} />
           </label>
         </div>
         <div className="grid grid-cols-2 gap-4">
-          <label className="text-xs font-medium text-[#656671]">
+          <label className="text-xs font-medium text-foreground/75">
             Availability
             <select value={availability} onChange={(e) => setAvailability(e.target.value)} className={inputClass}>
               <option value="available">Available for orders</option>
@@ -462,7 +462,7 @@ function ProductForm({
             </select>
           </label>
           {product && (
-            <label className="text-xs font-medium text-[#656671]">
+            <label className="text-xs font-medium text-foreground/75">
               Status
               <select value={status} onChange={(e) => setStatus(e.target.value)} className={inputClass}>
                 <option value="active">Active</option>
@@ -472,12 +472,12 @@ function ProductForm({
             </label>
           )}
         </div>
-        {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg border border-[#e5e5eb] px-4 py-2 text-xs font-semibold text-[#656671]">
+          <button onClick={onClose} className="rounded-lg border border-input px-4 py-2 text-xs font-semibold text-foreground/75">
             Cancel
           </button>
-          <button onClick={handleSubmit} disabled={busy || !name.trim() || !price} className="rounded-lg bg-[#5956d6] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
+          <button onClick={handleSubmit} disabled={busy || !name.trim() || !price} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
             {busy ? 'Saving…' : 'Save product'}
           </button>
         </div>
@@ -568,19 +568,19 @@ function StockModal({
   return (
     <Modal title={`Stock · ${product.name}`} onClose={onClose}>
       <div className="grid gap-5">
-        <div className="flex items-center justify-between rounded-lg bg-[#fafaff] px-4 py-3">
+        <div className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3">
           <div>
-            <p className="text-[10px] uppercase tracking-[.12em] text-[#9a9ba7]">On hand</p>
+            <p className="text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">On hand</p>
             <p className="mt-0.5 text-2xl font-semibold tracking-[-.04em]">{quantity}</p>
           </div>
           <div className="text-right">
-            <p className="text-[10px] uppercase tracking-[.12em] text-[#9a9ba7]">Low-stock alert</p>
-            <p className="mt-0.5 text-sm font-medium text-[#656671]">at or below {threshold}</p>
+            <p className="text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">Low-stock alert</p>
+            <p className="mt-0.5 text-sm font-medium text-foreground/75">at or below {threshold}</p>
           </div>
         </div>
 
         <div>
-          <p className="mb-2 text-xs font-medium text-[#656671]">Adjust quantity</p>
+          <p className="mb-2 text-xs font-medium text-foreground/75">Adjust quantity</p>
           <div className="flex items-center gap-2">
             <input
               value={delta}
@@ -588,22 +588,22 @@ function StockModal({
               type="number"
               inputMode="numeric"
               placeholder="Quantity change (+ or −)"
-              className="flex-1 rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]"
+              className="flex-1 rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
             />
             <button
               onClick={adjust}
               disabled={busy || !delta}
-              className="flex items-center gap-1.5 rounded-lg bg-[#5956d6] px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2.5 text-xs font-semibold text-white disabled:opacity-60"
             >
               <ArrowDown className="size-3.5" />
               Apply
             </button>
           </div>
-          <p className="mt-1.5 text-[10px] text-[#9b9ca6]">Positive adds stock, negative removes it. Manual adjustments are recorded in history.</p>
+          <p className="mt-1.5 text-[10px] text-muted-foreground/80">Positive adds stock, negative removes it. Manual adjustments are recorded in history.</p>
         </div>
 
         <div>
-          <p className="mb-2 text-xs font-medium text-[#656671]">Low-stock threshold</p>
+          <p className="mb-2 text-xs font-medium text-foreground/75">Low-stock threshold</p>
           <div className="flex items-center gap-2">
             <input
               value={threshold}
@@ -611,37 +611,37 @@ function StockModal({
               type="number"
               min="0"
               placeholder="0 = no alert"
-              className="flex-1 rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-xs outline-none focus:border-[#5956d6]"
+              className="flex-1 rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
             />
-            <button onClick={saveThreshold} disabled={busy} className="rounded-lg border border-[#e5e5eb] px-3.5 py-2.5 text-xs font-semibold text-[#656671]">
+            <button onClick={saveThreshold} disabled={busy} className="rounded-lg border border-input px-3.5 py-2.5 text-xs font-semibold text-foreground/75">
               Save
             </button>
           </div>
         </div>
 
-        {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+        {error && <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
 
         <div>
-          <p className="mb-2 text-xs font-medium text-[#656671]">Recent movements</p>
+          <p className="mb-2 text-xs font-medium text-foreground/75">Recent movements</p>
           {movements.length === 0 ? (
-            <p className="text-xs text-[#999aa5]">No movements recorded yet.</p>
+            <p className="text-xs text-muted-foreground/80">No movements recorded yet.</p>
           ) : (
             <div className="flex flex-col gap-2">
               {movements.slice(0, 6).map((movement) => (
-                <div key={movement.id} className="flex items-center justify-between rounded-lg border border-[#f1f1f5] px-3 py-2">
+                <div key={movement.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
                   <div className="flex items-center gap-2">
                     {movement.quantity_change > 0 ? (
-                      <ArrowUp className="size-3.5 text-[#4e9e83]" />
+                      <ArrowUp className="size-3.5 text-success" />
                     ) : (
-                      <ArrowDown className="size-3.5 text-[#b4553f]" />
+                      <ArrowDown className="size-3.5 text-destructive" />
                     )}
                     <span className="text-xs font-medium">
                       {movement.quantity_change > 0 ? '+' : ''}
                       {movement.quantity_change}
                     </span>
-                    <span className="text-[10px] uppercase tracking-[.1em] text-[#9a9ba7]">{movement.type}</span>
+                    <span className="text-[10px] uppercase tracking-[.1em] text-muted-foreground/80">{movement.type}</span>
                   </div>
-                  <span className="text-[10px] text-[#9b9ca6]">{new Date(movement.created_at).toLocaleString()}</span>
+                  <span className="text-[10px] text-muted-foreground/80">{new Date(movement.created_at).toLocaleString()}</span>
                 </div>
               ))}
             </div>
@@ -693,10 +693,10 @@ interface RecommendationRow {
 }
 
 const RECOMMENDATION_BADGE: Record<RecommendationRow['kind'], { label: string; className: string }> = {
-  cross_sell: { label: 'Cross-sell', className: 'bg-[#eeefff] text-[#4f4bc9]' },
-  upsell: { label: 'Upsell', className: 'bg-[#ecf8f3] text-[#4e9e83]' },
-  alternative: { label: 'Alternative', className: 'bg-[#fdf3e1] text-[#b9892e]' },
-  frequently_bought: { label: 'Bought again', className: 'bg-[#e8f0fb] text-[#3f6ea5]' },
+  cross_sell: { label: 'Cross-sell', className: 'bg-primary/12 text-primary' },
+  upsell: { label: 'Upsell', className: 'bg-success/12 text-success' },
+  alternative: { label: 'Alternative', className: 'bg-warning/12 text-warning' },
+  frequently_bought: { label: 'Bought again', className: 'bg-info/12 text-info' },
 }
 
 function ProductDetail({
@@ -745,7 +745,7 @@ function ProductDetail({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-[15px] font-semibold">{product.name}</p>
-            <p className="mt-0.5 text-[11px] text-[#9b9ca6]">
+            <p className="mt-0.5 text-[11px] text-muted-foreground/80">
               {product.sku ?? '—'} · {product.category_name ?? 'Uncategorized'}
             </p>
           </div>
@@ -753,14 +753,14 @@ function ProductDetail({
             <p className="text-[15px] font-semibold">
               {product.currency} {Number(product.price).toLocaleString()}
             </p>
-            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[product.status]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE[product.status]?.className ?? 'bg-muted text-foreground/75'}`}>
               {STATUS_BADGE[product.status]?.label ?? product.status}
             </span>
           </div>
         </div>
 
         {loading ? (
-          <p className="text-xs text-[#999aa5]">Loading intelligence…</p>
+          <p className="text-xs text-muted-foreground/80">Loading intelligence…</p>
         ) : (
           <>
             <DetailSection title="Variants" count={variants.length}>
@@ -769,7 +769,7 @@ function ProductDetail({
               ) : (
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#eeeef2] text-[10px] uppercase tracking-[.12em] text-[#9a9ba7]">
+                    <tr className="border-b border-border text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">
                       <th className="py-2 pr-3 font-semibold">Variant</th>
                       <th className="py-2 pr-3 font-semibold">SKU</th>
                       <th className="py-2 pr-3 font-semibold">Price</th>
@@ -777,30 +777,30 @@ function ProductDetail({
                       <th className="py-2 font-semibold">Stock</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#f4f4f8]">
+                  <tbody className="divide-y divide-border">
                     {variants.map((variant) => (
                       <tr key={variant.id}>
                         <td className="py-2 pr-3 font-medium">{variant.name}</td>
-                        <td className="py-2 pr-3 text-[#656671]">{variant.sku ?? '—'}</td>
+                        <td className="py-2 pr-3 text-foreground/75">{variant.sku ?? '—'}</td>
                         <td className="py-2 pr-3">
                           {variant.effectivePrice != null ? Number(variant.effectivePrice).toLocaleString() : '—'}
                         </td>
                         <td className="py-2 pr-3">
                           {variant.margin?.grossMarginPct != null ? (
-                            <span className={variant.margin.grossMarginPct < 0 ? 'text-[#b4553f]' : 'text-[#4e9e83]'}>
+                            <span className={variant.margin.grossMarginPct < 0 ? 'text-destructive' : 'text-success'}>
                               {variant.margin.grossMarginPct.toFixed(1)}%
                             </span>
                           ) : (
-                            <span className="text-[#9b9ca6]">—</span>
+                            <span className="text-muted-foreground/80">—</span>
                           )}
                         </td>
                         <td className="py-2">
                           {variant.inventory ? (
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STOCK_BADGE[variant.inventory.status as keyof typeof STOCK_BADGE]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STOCK_BADGE[variant.inventory.status as keyof typeof STOCK_BADGE]?.className ?? 'bg-muted text-foreground/75'}`}>
                               {variant.inventory.quantity}
                             </span>
                           ) : (
-                            <span className="text-[#9b9ca6]">—</span>
+                            <span className="text-muted-foreground/80">—</span>
                           )}
                         </td>
                       </tr>
@@ -817,7 +817,7 @@ function ProductDetail({
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {attributes.map((attribute) => (
-                    <span key={attribute.id} className="rounded-full bg-[#f1f1f5] px-2.5 py-1 text-[11px] font-medium text-[#656671]">
+                    <span key={attribute.id} className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-foreground/75">
                       {attribute.name}: {attribute.value}
                     </span>
                   ))}
@@ -837,11 +837,11 @@ function ProductDetail({
                       href={item.url}
                       target="_blank"
                       rel="noreferrer"
-                      className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border ${item.is_primary ? 'border-[#5956d6]' : 'border-[#e8e8ee]'}`}
+                      className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border ${item.is_primary ? 'border-ring' : 'border-border'}`}
                     >
                       <img src={item.url} alt="" className="h-full w-full object-cover" />
                       {item.is_primary && (
-                        <span className="absolute left-1 top-1 rounded bg-[#5956d6] px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-white">
+                        <span className="absolute left-1 top-1 rounded bg-primary px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-white">
                           Primary
                         </span>
                       )}
@@ -858,9 +858,9 @@ function ProductDetail({
               ) : (
                 <div className="flex flex-col gap-2">
                   {relationships.map((relationship) => (
-                    <div key={relationship.productId} className="flex items-center justify-between rounded-lg border border-[#f1f1f5] px-3 py-2">
+                    <div key={relationship.productId} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
                       <span className="text-xs font-medium">{relationship.productName}</span>
-                      <span className="text-[10px] text-[#9b9ca6]">
+                      <span className="text-[10px] text-muted-foreground/80">
                         {relationship.cooccurrences} {relationship.cooccurrences === 1 ? 'order' : 'orders'} together
                       </span>
                     </div>
@@ -875,14 +875,14 @@ function ProductDetail({
               ) : (
                 <div className="flex flex-col gap-2">
                   {recommendations.map((recommendation, index) => (
-                    <div key={`${recommendation.productId}-${index}`} className="rounded-lg border border-[#f1f1f5] px-3 py-2">
+                    <div key={`${recommendation.productId}-${index}`} className="rounded-lg border border-border px-3 py-2">
                       <div className="flex items-center justify-between gap-3">
                         <span className="text-xs font-semibold">{recommendation.productName}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${RECOMMENDATION_BADGE[recommendation.kind]?.className ?? 'bg-[#f1f1f5] text-[#656671]'}`}>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${RECOMMENDATION_BADGE[recommendation.kind]?.className ?? 'bg-muted text-foreground/75'}`}>
                           {RECOMMENDATION_BADGE[recommendation.kind]?.label ?? recommendation.kind}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] leading-4 text-[#9b9ca6]">{recommendation.reason}</p>
+                      <p className="mt-1 text-[11px] leading-4 text-muted-foreground/80">{recommendation.reason}</p>
                     </div>
                   ))}
                 </div>
@@ -899,8 +899,8 @@ function DetailSection({ title, count, children }: { title: string; count?: numb
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-[#202127]">{title}</h4>
-        {count !== undefined && <span className="text-[10px] text-[#9b9ca6]">{count}</span>}
+        <h4 className="text-xs font-semibold text-foreground">{title}</h4>
+        {count !== undefined && <span className="text-[10px] text-muted-foreground/80">{count}</span>}
       </div>
       {children}
     </section>
@@ -908,7 +908,7 @@ function DetailSection({ title, count, children }: { title: string; count?: numb
 }
 
 function EmptyHint({ text }: { text: string }) {
-  return <p className="text-xs text-[#999aa5]">{text}</p>
+  return <p className="text-xs text-muted-foreground/80">{text}</p>
 }
 
 function useAddForm(onSaved: () => void) {
@@ -963,19 +963,19 @@ function VariantForm({ businessId, productId, onSaved }: { businessId: string; p
   }
 
   return (
-    <div className="mt-3 rounded-lg border border-dashed border-[#e5e5eb] p-3">
-      <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.12em] text-[#9a9ba7]">Add variant</p>
+    <div className="mt-3 rounded-lg border border-dashed border-input p-3">
+      <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.12em] text-muted-foreground/80">Add variant</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
-        <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
-        <input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0" placeholder="Price" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
-        <input value={costPrice} onChange={(e) => setCostPrice(e.target.value)} type="number" min="0" placeholder="Cost" className="rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0" placeholder="Price" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={costPrice} onChange={(e) => setCostPrice(e.target.value)} type="number" min="0" placeholder="Cost" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
       </div>
-      {form.error && <p className="mt-2 text-[11px] text-[#b4553f]">{form.error}</p>}
+      {form.error && <p className="mt-2 text-[11px] text-destructive">{form.error}</p>}
       <button
         onClick={handleAdd}
         disabled={form.busy || !name.trim()}
-        className="mt-2 rounded-lg bg-[#5956d6] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-60"
+        className="mt-2 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-60"
       >
         {form.busy ? 'Adding…' : 'Add variant'}
       </button>
@@ -1001,17 +1001,17 @@ function AttributeForm({ businessId, productId, onSaved }: { businessId: string;
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#e5e5eb] p-3">
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="w-32 rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
-      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value *" className="w-32 rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-input p-3">
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="w-32 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value *" className="w-32 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
       <button
         onClick={handleAdd}
         disabled={form.busy || !name.trim() || !value.trim()}
-        className="rounded-lg bg-[#5956d6] px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-60"
+        className="rounded-lg bg-primary px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-60"
       >
         {form.busy ? 'Adding…' : 'Add attribute'}
       </button>
-      {form.error && <span className="text-[11px] text-[#b4553f]">{form.error}</span>}
+      {form.error && <span className="text-[11px] text-destructive">{form.error}</span>}
     </div>
   )
 }
@@ -1034,20 +1034,20 @@ function MediaForm({ businessId, productId, onSaved }: { businessId: string; pro
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[#e5e5eb] p-3">
-      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… image URL" className="w-64 rounded-lg border border-[#e5e5eb] px-2.5 py-2 text-xs outline-none focus:border-[#5956d6]" />
-      <label className="flex items-center gap-1.5 text-[11px] font-medium text-[#656671]">
-        <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} className="accent-[#5956d6]" />
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-input p-3">
+      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… image URL" className="w-64 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+      <label className="flex items-center gap-1.5 text-[11px] font-medium text-foreground/75">
+        <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} className="accent-primary" />
         Primary
       </label>
       <button
         onClick={handleAdd}
         disabled={form.busy || !url.trim()}
-        className="rounded-lg bg-[#5956d6] px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-60"
+        className="rounded-lg bg-primary px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-60"
       >
         {form.busy ? 'Adding…' : 'Add media'}
       </button>
-      {form.error && <span className="text-[11px] text-[#b4553f]">{form.error}</span>}
+      {form.error && <span className="text-[11px] text-destructive">{form.error}</span>}
     </div>
   )
 }
@@ -1056,12 +1056,12 @@ function Modal({ title, children, onClose, size = 'md' }: { title: string; child
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <div
-        className={`max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ${size === 'lg' ? 'w-full max-w-3xl' : 'w-full max-w-lg'}`}
+        className={`max-h-[90vh] overflow-y-auto rounded-2xl bg-card p-6 shadow-xl ${size === 'lg' ? 'w-full max-w-3xl' : 'w-full max-w-lg'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-center justify-between">
           <h3 className="text-sm font-semibold">{title}</h3>
-          <button onClick={onClose} className="text-[#9b9ca6] hover:text-[#202127]">✕</button>
+          <button onClick={onClose} className="text-muted-foreground/80 hover:text-foreground">✕</button>
         </div>
         {children}
       </div>

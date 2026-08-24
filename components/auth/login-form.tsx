@@ -3,6 +3,9 @@
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 
+import { Input } from '@/components/ui/field'
+import { ErrorNote } from '@/components/ui/states'
+import { QotanCore } from '@/components/ui/qotan-core'
 import { signIn } from '@/lib/auth/client'
 
 export function LoginForm({ redirectTo }: { redirectTo: string }) {
@@ -34,40 +37,49 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <div className="rounded-lg border border-[#f3d4cd] bg-[#fff3f0] px-3 py-2.5 text-xs text-[#b4553f]">{error}</div>}
+      {error && <ErrorNote>{error}</ErrorNote>}
 
       <div>
-        <label htmlFor="email" className="mb-2 block text-xs font-medium text-[#656671]">Email</label>
-        <input
+        <label htmlFor="email" className="mb-2 block text-xs font-medium text-muted-foreground">
+          Email
+        </label>
+        <Input
           id="email"
           type="email"
           autoComplete="email"
           required
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-sm outline-none focus:border-[#5956d6]"
+          onChange={(event) => setEmail(event.target.value)}
           placeholder="you@example.com"
         />
       </div>
       <div>
-        <label htmlFor="password" className="mb-2 block text-xs font-medium text-[#656671]">Password</label>
-        <input
+        <label htmlFor="password" className="mb-2 block text-xs font-medium text-muted-foreground">
+          Password
+        </label>
+        <Input
           id="password"
           type="password"
           autoComplete="current-password"
           required
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="w-full rounded-lg border border-[#e5e5eb] px-3 py-2.5 text-sm outline-none focus:border-[#5956d6]"
+          onChange={(event) => setPassword(event.target.value)}
           placeholder="••••••••"
         />
       </div>
       <button
         type="submit"
         disabled={busy}
-        className="w-full rounded-lg bg-[#5956d6] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {busy ? 'Signing in…' : 'Sign in'}
+        {busy ? (
+          <>
+            <QotanCore state="thinking" size="xs" />
+            Verifying…
+          </>
+        ) : (
+          'Sign in'
+        )}
       </button>
     </form>
   )

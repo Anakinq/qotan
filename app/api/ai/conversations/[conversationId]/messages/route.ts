@@ -11,7 +11,9 @@ import {
 import { mapProviderErrorToUserMessage } from '@/lib/ai/normalize'
 import { aiMessageSendSchema } from '@/lib/validation/schemas'
 import { AppError } from '@/lib/errors'
-import { logger } from '@/lib/logger'
+import { logger, correlationStore, generateCorrelationId } from '@/lib/logger'
+
+export const maxDuration = 30
 
 function getIds(request: Request) {
   const url = new URL(request.url)
@@ -74,7 +76,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const startedAt = Date.now()
+  const requestId = `qtn_api_${generateCorrelationId().slice(0, 8).toUpperCase()}`
+  return correlationStore.run({ correlationId: requestId }, async () => {
   try {
+    logger.info('AI_REQUEST_API_RECEIVED', { requestId, stage: 'api_received' })
     const { businessId, conversationId } = getIds(request)
 
     if (!businessId || !conversationId) {
@@ -86,18 +91,24 @@ export async function POST(request: Request) {
     if (!isProtectedContext(auth)) {
       return auth
     }
+    logger.debug('AI_REQUEST_AUTH_COMPLETED', { requestId, stage: 'auth_completed', elapsedMs: Date.now() - startedAt })
 
-    const body = await request.json()
-    const parsed = aiMessageSendSchema.safeParse(body)
+    const body = await request.json() as { content?: unknown; uiContext?: unknown }
+    const parsed = aiMessageSendSchema.safeParse({ content: body.content })
 
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid message payload', details: parsed.error.flatten() }, { status: 400 })
     }
 
+    // Minimal sanitization of UI context — never trust as auth, just section hint
+    const rawUi = body.uiContext as Record<string, unknown> | null | undefined
+    const uiContext = rawUi && typeof rawUi.section === 'string' ? { section: String(rawUi.section).toLowerCase(), entityType: typeof rawUi.entityType === 'string' ? rawUi.entityType as string : undefined, entityId: typeof rawUi.entityId === 'string' ? rawUi.entityId as string : undefined, view: typeof rawUi.view === 'string' ? String(rawUi.view) : undefined, action: typeof rawUi.action === 'string' ? String(rawUi.action) : undefined } as import('@/lib/qotan/ui-context').QotanUiContext : null
+
     const result = await generateAgentResponse({
       businessId,
       conversationId,
       message: parsed.data.content,
+      uiContext,
     })
 
     logger.info('AI chat message sent', {
@@ -105,9 +116,10 @@ export async function POST(request: Request) {
       conversationId,
       userId: auth.userId,
       latencyMs: Date.now() - startedAt,
+      requestId,
     })
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       ok: true,
       data: {
         conversationId: result.conversationId,
@@ -121,22 +133,31 @@ export async function POST(request: Request) {
         action: result.action,
       },
     })
+    response.headers.set('x-qotan-request-id', requestId)
+    return response
   } catch (err) {
-    logger.error('Send AI message error', { error: err instanceof Error ? err.message : 'Unknown error' })
+    logger.error('Send AI message error', { requestId, error: err instanceof Error ? err.message : 'Unknown error' })
 
     if (err instanceof AiNotConfiguredError || err instanceof AiDisabledError || err instanceof AiRateLimitedError) {
       const response: Record<string, unknown> = { error: err.message }
       if (err instanceof AiRateLimitedError) {
         response.retryAfterSeconds = err.retryAfterSeconds
       }
-      return NextResponse.json(response, { status: err.statusCode })
+      const res = NextResponse.json(response, { status: err.statusCode })
+      res.headers.set('x-qotan-request-id', requestId)
+      return res
     }
 
     if (err instanceof AppError && err.code === 'AI_MESSAGE_WRITE_FAILED') {
-      return NextResponse.json({ error: err.message }, { status: err.statusCode })
+      const res = NextResponse.json({ error: err.message }, { status: err.statusCode })
+      res.headers.set('x-qotan-request-id', requestId)
+      return res
     }
 
     const safe = mapProviderErrorToUserMessage(err)
-    return NextResponse.json({ error: safe.message }, { status: safe.status })
+    const res = NextResponse.json({ error: safe.message }, { status: safe.status })
+    res.headers.set('x-qotan-request-id', requestId)
+    return res
   }
+  })
 }
