@@ -1,0 +1,72 @@
+import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { getPlatformMetrics } from '@/lib/platform/queries'
+import { Surface } from '@/components/ui/surface'
+import { Metric } from '@/components/ui/metric'
+import Link from 'next/link'
+
+export const dynamic = 'force-dynamic'
+
+function Card({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return <div className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>
+}
+
+export default async function OwnerDashboard({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
+  const { period } = await searchParams
+  const p = (period as 'today'|'7d'|'30d'|'90d'|'all') ?? '30d'
+  const m = await getPlatformMetrics(p)
+  const admin = createAdminSupabaseClient()
+  const { data: recentBiz } = await admin.from('businesses').select('id,name,status,created_at').order('created_at', { ascending: false }).limit(5)
+  const { data: recentConv } = await admin.from('ai_conversations').select('id,business_id,status,created_at').order('created_at', { ascending: false }).limit(5)
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold">Owner Dashboard</h1>
+        <div className="flex gap-1">
+          {(['today','7d','30d','90d','all'] as const).map(k=> (
+            <Link key={k} href={`/owner/dashboard?period=${k}`} className={`rounded px-3 py-1 text-xs ${p===k?'bg-primary text-white':'bg-muted'}`}>{k}</Link>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card label="Businesses" value={m.businesses.total} hint={`${m.businesses.active} active • ${m.businesses.newPeriod} new in period`} />
+        <Card label="Users" value={m.users.total} hint="total profiles" />
+        <Card label="Conversations" value={m.conversations.total} hint={`${m.conversations.active} open • ${m.conversations.escalated} escalated`} />
+        <Card label="AI Requests" value={m.messages.aiTotal} hint={`${m.messages.aiFailed} failed • ${m.messages.today} msgs today`} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Surface className="p-4">
+          <h3 className="text-sm font-semibold">New businesses — period {p}</h3>
+          <p className="text-xs text-muted-foreground">{m.businesses.newPeriod} created</p>
+          <ul className="mt-3 space-y-2">
+            {(recentBiz ?? []).map(b=> (
+              <li key={b.id} className="flex justify-between text-xs"><Link href={`/owner/businesses/${b.id}`} className="text-primary hover:underline">{b.name}</Link><span className="text-muted-foreground">{new Date(b.created_at).toLocaleDateString()} {b.status}</span></li>
+            ))}
+          </ul>
+        </Surface>
+        <Surface className="p-4">
+          <h3 className="text-sm font-semibold">Recent conversations</h3>
+          <ul className="mt-3 space-y-2">
+            {(recentConv ?? []).map(c=> (
+              <li key={c.id} className="flex justify-between text-xs"><span>{c.id.slice(0,8)} {c.status}</span><span className="text-muted-foreground">{new Date(c.created_at).toLocaleString()}</span></li>
+            ))}
+          </ul>
+          <div className="mt-4 rounded bg-muted p-2 text-xs">
+            <p className="font-semibold">Revenue</p>
+            <p className="text-muted-foreground">Billing not yet integrated — showing “Not available”. Required: subscriptions table + Paystack webhooks. Current MRR: —</p>
+          </div>
+        </Surface>
+      </div>
+      <Surface className="p-4">
+        <h3 className="text-sm font-semibold">Platform overview answers</h3>
+        <ul className="mt-2 list-disc pl-4 text-xs leading-6 text-muted-foreground">
+          <li>Businesses: {m.businesses.total} total, {m.businesses.active} active, {m.businessesToday} today</li>
+          <li>Conversations: {m.conversations.total} total, {m.conversations.today} today, {m.conversations.escalated} escalated</li>
+          <li>AI: {m.messages.aiTotal} assistant turns in period, {m.messages.aiFailed} failed — provider health via /owner/system</li>
+          <li>Products: {m.products.total} • Proposals: {m.proposals.total}</li>
+          <li>Inspect any business → <Link href="/owner/businesses" className="text-primary">Businesses</Link> • Audit → <Link href="/owner/audit" className="text-primary">Audit</Link></li>
+        </ul>
+      </Surface>
+    </div>
+  )
+}
