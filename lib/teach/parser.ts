@@ -14,7 +14,7 @@
 import { z } from 'zod'
 
 import type { AiProvider } from '@/lib/ai/types'
-import type { KnowledgeArea, Operation, ParsedTeachingInstruction } from './types'
+import type { KnowledgeArea, ParsedTeachingInstruction } from './types'
 import { KNOWLEDGE_AREAS, OPERATIONS } from './types'
 
 // =============================================================================
@@ -149,11 +149,14 @@ RULES:
 4. Do NOT include any fields that are not in the schema.
 5. Use the exact knowledge_area and operation values from the allowed list.
 6. Provide a clear, human-readable explanation of the change.
-7. Prefer 'products' for new items with name+price, 'prices' for price-only updates on existing items, 'inventory' for stock quantities, 'hours' for open/close times (always include day_of_week), 'location' for address/phone, 'delivery' for fees/zones/availability, 'payment' for methods, 'faqs' for Q&A, 'policies' for return/refund/cancellation rules.
+7. Missing optional fields (SKU, description, category, image) do NOT make an instruction ambiguous. Only return error if you genuinely cannot determine what the user wants to do.
+8. Prefer 'products' for new items with name+price, 'prices' for price-only updates on existing items, 'inventory' for stock quantities, 'hours' for open/close times (always include day_of_week), 'location' for address/phone, 'delivery' for fees/zones/availability, 'payment' for methods, 'faqs' for Q&A, 'policies' for return/refund/cancellation rules.
+
+CRITICAL RULE: Missing optional metadata (SKU, description, category) is NOT ambiguity. If you have the product name and price (or other core fields for the operation), accept the instruction. Only return error if you genuinely cannot determine the core entity or operation.
 
 KNOWLEDGE AREAS:
 - products: Product information (name, description, price, SKU) — use for "We now sell X for ₦Y" or "Add Golden Penny rice"
-- prices: Price updates only — use for "Change price of X to ₦Y"
+- prices: Price updates only — use for "Change price of X to ₦Y" or "X is now Y"
 - inventory: Stock levels — use for "We have 35 bags of rice" or "Add 100 bottles to inventory" or "We are out of X"
 - hours: Business opening hours — day_of_week 1=Mon..7=Sun, open_time/close_time HH:MM, is_closed
 - location: Business address and contact info — address, city, state, phone, email, website
@@ -170,10 +173,16 @@ OPERATIONS:
 EXAMPLES:
 Input: "We now sell 10kg bags of rice for ₦18,000."
 => {"knowledge_area":"products","operation":"create","target_name":"10kg bags of rice","fields":{"name":"10kg bags of rice","price":18000,"currency":"NGN"},"explanation":"Add new product 10kg bags of rice at ₦18,000"}
+Input: "We now sell cake for 2000"
+=> {"knowledge_area":"products","operation":"create","target_name":"Cake","fields":{"name":"Cake","price":2000,"currency":"NGN"},"explanation":"Add new product Cake at ₦2,000"}
+Input: "Add cake for 2k"
+=> {"knowledge_area":"products","operation":"create","target_name":"Cake","fields":{"name":"Cake","price":2000,"currency":"NGN"},"explanation":"Add new product Cake at ₦2,000"}
+Input: "Cake is now 2500"
+=> {"knowledge_area":"prices","operation":"update","target_name":"Cake","fields":{"price":2500,"currency":"NGN"},"explanation":"Update price of Cake to ₦2,500"}
 Input: "Change the price of Golden Penny rice to ₦9,500."
 => {"knowledge_area":"prices","operation":"update","target_name":"Golden Penny rice","fields":{"price":9500,"currency":"NGN"},"explanation":"Update price of Golden Penny rice to ₦9,500"}
 Input: "We are out of Golden Penny spaghetti."
-=> {"knowledge_area":"inventory","operation":"update","target_name":"Golden Penny spaghetti","fields":{"quantity":0},"explanation":"Mark Golden Penny spaghetti as out of stock"}
+=> {"knowledge_area":"inventory","operation":"update","target_name":"Golden Penny spaghetti","fields":{"quantity":0},"explanation":"Mark Golden Penny spaghetti as out of stock (0)"}
 Input: "We are now open until 10pm."
 => {"knowledge_area":"hours","operation":"update","target_name":"business hours","fields":{"close_time":"22:00"},"explanation":"Update closing time to 22:00"}
 Input: "Our new address is 15 Allen Avenue."
@@ -182,8 +191,8 @@ Input: "We accept bank transfer and POS."
 => {"knowledge_area":"payment","operation":"update","target_name":"payment methods","fields":{"accepted_methods":["bank_transfer","pos"]},"explanation":"Update accepted payment methods to bank transfer and POS"}
 Input: "Our return policy is now 7 days."
 => {"knowledge_area":"policies","operation":"create","target_name":"Return Policy","fields":{"type":"return","title":"Return Policy","content":"Returns accepted within 7 days."},"explanation":"Set return policy to 7 days"}
-Input: "We sell rice now."
-=> {"error":true,"reason":"Ambiguous: please specify rice type, quantity and price"}
+Input: "Delivery fee is 1500"
+=> {"knowledge_area":"delivery","operation":"update","target_name":"delivery fee","fields":{"delivery_fee":1500},"explanation":"Update delivery fee to ₦1,500"}
 
 OUTPUT FORMAT:
 Return a JSON object with this exact structure:
@@ -215,13 +224,59 @@ export type ParseResult =
 // without AI. Used when provider unavailable or AI returns ambiguous/invalid.
 // ---------------------------------------------------------------------------
 function extractPrice(message: string): number | null {
-  // Match ₦18,000 or 18000 naira or NGN 18000
+  // ₦2,500 or ₦2000
   const naira = message.match(/₦\s*([\d,]+(?:\.\d{1,2})?)/)
   if (naira) return Number(naira[1].replace(/,/g, ''))
+
+  // NGN 18000 or NGN18000
   const ngn = message.match(/\bNGN\s*([\d,]+)/i)
   if (ngn) return Number(ngn[1].replace(/,/g, ''))
+
+  // N2000 or n2000 (N prefix without ₦)
+  const nPrefix = message.match(/\bN\s*([\d,]+(?:\.\d{1,2})?)/)
+  if (nPrefix && !message.match(/₦/)) return Number(nPrefix[1].replace(/,/g, ''))
+
+  // 18000 naira
   const nairaWord = message.match(/([\d,]+)\s*naira/i)
   if (nairaWord) return Number(nairaWord[1].replace(/,/g, ''))
+
+  // 2k or 2.5k (thousands shorthand)
+  const kShorthand = message.match(/\b(\d+(?:\.\d+)?)\s*k\b/i)
+  if (kShorthand) {
+    const base = Number(kShorthand[1])
+    return Math.round(base * 1000)
+  }
+
+  // "2 thousand" or "two thousand"
+  const wordNumbers: Record<string, number> = {
+    zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5,
+    six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+    sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+    thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  }
+  const wordThousand = message.match(/\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+thousand\b/i)
+  if (wordThousand) {
+    const word = wordThousand[1].toLowerCase()
+    const base = wordNumbers[word] ?? 0
+    return base * 1000
+  }
+
+  // Plain number after "for", "at", "is", "price" — context clues
+  // "cake for 2000" / "cake at 2000" / "price is 2000" / "2000 each"
+  const contextPrice = message.match(/\b(?:for|at|is|price|cost|each|only)\s+([\d,]+(?:\.\d{1,2})?)(?:\s*(?:naira|each|per))?\b/i)
+  if (contextPrice) {
+    const val = Number(contextPrice[1].replace(/,/g, ''))
+    if (val >= 10) return val // treat as price if >= 10
+  }
+
+  // Standalone comma-separated number that looks like a price (>= 3 digits)
+  const standalone = message.match(/\b([\d,]{3,}(?:\.\d{1,2})?)\b/)
+  if (standalone) {
+    const val = Number(standalone[1].replace(/,/g, ''))
+    if (val >= 100) return val // 3+ digit standalone likely a price
+  }
+
   return null
 }
 
@@ -237,124 +292,75 @@ function deterministicParse(message: string): ParseResult | null {
   const low = norm.toLowerCase()
   const price = extractPrice(norm)
 
-  // 1) Product create: "We now sell 10kg bags of rice for ₦18,000"
-  //    Patterns: sell X for ₦Y, offer X for ₦Y, now sell X for ₦Y
-  if (price !== null) {
-    let prod: string | null = null
-    // sell/offer ... for price
-    const sellFor = norm.match(/\b(?:sell|sells|selling|offer|offering)\b\s+(.+?)\s+for\s+₦/i)
-    if (sellFor) prod = cleanProductName(sellFor[1])
-    // "We now sell 10kg bags of rice for ₦18000" — fallback capture between sell and for
-    if (!prod) {
-      const addMatch = norm.match(/\badd\b\s+(.+?)\s+(?:to our products|to products)/i)
-      if (addMatch && price !== null) prod = cleanProductName(addMatch[1])
+  // ── SECTION A: Non-product patterns checked FIRST ──────────────────────
+  // These must run before product patterns so that "Delivery fee is ₦1,500"
+  // or "Our address is 15 Allen Avenue" are not misidentified as products.
+
+  // A1) Delivery fee: "Our delivery fee is now ₦2,000." / "Delivery fee is 1500"
+  if (/delivery fee|delivery is/i.test(low) && price !== null) {
+    return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery fee', fields: { delivery_fee: price }, explanation: `Update delivery fee to ₦${price.toLocaleString()}` } }
+  }
+  if (/free delivery|free for orders/i.test(low)) {
+    const freeAbove = norm.match(/(?:free|above)\s+(?:₦|naira|NGN)?\s*([\d,]+)/i)
+    if (freeAbove) {
+      const thresh = Number(freeAbove[1].replace(/,/g, ''))
+      return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'free delivery threshold', fields: { free_delivery_threshold: thresh }, explanation: `Set free delivery threshold to ₦${thresh.toLocaleString()}` } }
     }
-    // Generic "X is now ₦Y" where X looks like product
-    if (!prod) {
-      const isNow = norm.match(/^(.+?)\s+is\s+(?:now\s+)?₦/i)
-      if (isNow && /rice|bag|water|spaghetti|bottle|product|golden/i.test(isNow[1].toLowerCase())) {
-        prod = cleanProductName(isNow[1])
-      }
+    if (price !== null) {
+      return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'free delivery', fields: { delivery_fee: 0, delivery_available: true }, explanation: `Set delivery as free` } }
     }
-    // "Change price of Golden Penny rice to ₦9,500" — price update, not create
-    const changePrice = norm.match(/\b(?:change|update|set|modify)\b.*\bprice\b.*\bof\b\s+(.+?)\s+to\s+₦/i)
-    if (changePrice && price !== null) {
-      const target = cleanProductName(changePrice[1])
-      return {
-        ok: true,
-        instruction: {
-          knowledge_area: 'prices' as const,
-          operation: 'update' as const,
-          target_name: target,
-          fields: { price, currency: 'NGN' },
-          explanation: `Update price of ${target} to ₦${price.toLocaleString()}`,
-        },
-      }
+  }
+  // Delivery zones: "We deliver to Ikeja" / "We deliver within Lagos" / "We no longer deliver to Yaba"
+  if (/no longer deliver|don'?t deliver|stop delivering/i.test(low) && /to\s+[a-z]/i.test(low)) {
+    const removeMatch = norm.match(/\b(?:no longer deliver|don'?t deliver|stop delivering)\s+to\s+(.+?)(?:\.|!|$)/i)
+    if (removeMatch) {
+      const raw = removeMatch[1].split(/,|\band\b/).map(s => s.trim()).filter(Boolean)
+      const zones = raw.map(z => z.trim()).filter(z => z.length >= 2)
+      if (zones.length > 0) return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery zones', fields: { remove_zones: zones }, explanation: `Disable delivery to ${zones.join(', ')}` } }
     }
-    // Correction: "Actually, rice is ₦19,000, not ₦18,000" — treat as price update
-    const correction = norm.match(/\b(?:actually|correction)\b.*?rice\s+is\s+₦\s*([\d,]+)/i)
-    if (correction) {
-      const p = Number(correction[1].replace(/,/g, ''))
-      return {
-        ok: true,
-        instruction: {
-          knowledge_area: 'prices' as const,
-          operation: 'update' as const,
-          target_name: 'rice',
-          fields: { price: p, currency: 'NGN' },
-          explanation: `Correct price to ₦${p.toLocaleString()}`,
-        },
-      }
-    }
-    // Product create with price
-    if (prod && prod.length > 2 && !/price|delivery fee/i.test(prod)) {
-      // Avoid hallucinating when product name is vague like "rice" alone without qualifier — treat as ambiguous
-      if (prod.toLowerCase() === 'rice' && !/\d+kg|\d+bag|golden|penny|jollof/i.test(norm.toLowerCase())) {
-        return { ok: false, error: 'Got it. What type of rice would you like me to add, and what price should I record?', code: 'AMBIGUOUS_INSTRUCTION' }
-      }
-      return {
-        ok: true,
-        instruction: {
-          knowledge_area: 'products' as const,
-          operation: 'create' as const,
-          target_name: prod,
-          fields: { name: prod, price, currency: 'NGN' },
-          explanation: `Add new product ${prod} at ₦${price.toLocaleString()}`,
-        },
-      }
-    }
-    // Standalone price line like "10kg rice is now ₦18,000" where product is before is now
-    if (price !== null && !prod) {
-      const loose = norm.match(/^(.+?)\s+is\s+now\s+₦/i)
-      if (loose) {
-        const target = cleanProductName(loose[1])
-        if (target.length >= 3) {
-          return {
-            ok: true,
-            instruction: {
-              knowledge_area: 'products' as const,
-              operation: 'create' as const,
-              target_name: target,
-              fields: { name: target, price, currency: 'NGN' },
-              explanation: `Add product ${target} at ₦${price.toLocaleString()}`,
-            },
-          }
-        }
+  }
+  if (/we deliver|deliver(?:y)?\s+(?:to|within|in)\b|delivery available/i.test(low)) {
+    const zonesMatch = norm.match(/\bdeliver(?:y)?\s+(?:to|within|in)\s+(.+?)(?:\.|!|$)/i)
+    if (zonesMatch) {
+      const rawZones = zonesMatch[1].split(/,|\band\b/).map(s => s.trim()).filter(Boolean)
+      const zones = rawZones.map(z => z.replace(/^(to\s+)?/i, '').trim()).filter(z => z.length >= 2 && z.length <= 100)
+      if (zones.length > 0) {
+        return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery zones', fields: { delivery_available: true, zones }, explanation: `Enable delivery to ${zones.join(', ')}` } }
       }
     }
   }
 
-  // 2) Add without price: "Add Golden Penny rice to our products." — ambiguous price
-  const addNoPrice = norm.match(/\badd\b\s+(.+?)\s+to (?:our )?products/i)
-  if (addNoPrice && price === null) {
-    const prod = cleanProductName(addNoPrice[1])
-    return { ok: false, error: `Got it — you want to add ${prod}. What price should I record for it?`, code: 'AMBIGUOUS_INSTRUCTION' }
+  // A2) Address/location: "Our address is 15 Allen Avenue." / "Our new address is X"
+  const addr = norm.match(/\b(?:address is|new address is|located at)\s+(.+?)(?:\.|!|$)/i)
+  if (addr) {
+    const address = addr[1].trim().slice(0, 500)
+    return { ok: true, instruction: { knowledge_area: 'location', operation: 'update', target_name: 'business location', fields: { address }, explanation: `Update business address to ${address}` } }
   }
 
-  // 3) Inventory: "We currently have 35 bags of rice." / "Add 100 bottles of water to our inventory." / "We are out of Golden Penny spaghetti."
+  // A3) Inventory (price-less patterns first, then price-based)
+  // "We are out of X" / "Cake is out of stock"
   const outOf = norm.match(/\b(?:we are|we're)?\s*out of\s+(.+?)(?:\.|!|$)/i)
   if (outOf) {
     const target = cleanProductName(outOf[1])
     if (/stock is now/i.test(low)) {
       // "Rice stock is now 20 bags" handled below
+    } else {
+      return { ok: true, instruction: { knowledge_area: 'inventory', operation: 'update', target_name: target, fields: { quantity: 0 }, explanation: `Mark ${target} as out of stock (0)` } }
     }
-    return { ok: true, instruction: { knowledge_area: 'inventory', operation: 'update', target_name: target, fields: { quantity: 0 }, explanation: `Mark ${target} as out of stock (0)` } }
   }
-  // "Rice stock is now 20 bags." — set
+  // "Rice stock is now 20 bags."
   const stockNow = norm.match(/\b(.+?)\s+stock is now\s+(\d+)\s*(bags?|bottles?|kg|units?)?/i)
   if (stockNow) {
     const target = cleanProductName(stockNow[1])
     const qty = parseInt(stockNow[2], 10)
     return { ok: true, instruction: { knowledge_area: 'inventory', operation: 'update', target_name: target, fields: { quantity: qty }, explanation: `Set ${target} stock to ${qty}` } }
   }
-  // "We received 50 more bags of rice." — additive delta
   const receivedMore = norm.match(/\b(?:we\s+)?(?:received|got)\s+(\d+)\s*(bags?|bottles?|kg|units?)?\s*(?:more\s+)?(?:of\s+)?(.+?)(?:\.|!|$)/i)
   if (receivedMore) {
     const delta = parseInt(receivedMore[1], 10)
     const target = cleanProductName(receivedMore[3] || receivedMore[2] || '')
     if (target.length >= 3) return { ok: true, instruction: { knowledge_area: 'inventory', operation: 'update', target_name: target, fields: { delta }, explanation: `Add ${delta} to ${target} stock` } }
   }
-  // "We sold 8 bags of rice." — subtractive delta
   const sold = norm.match(/\b(?:we\s+)?sold\s+(\d+)\s*(bags?|bottles?|kg|units?)?\s*(?:of\s+)?(.+?)(?:\.|!|$)/i)
   if (sold) {
     const delta = -parseInt(sold[1], 10)
@@ -374,24 +380,13 @@ function deterministicParse(message: string): ParseResult | null {
   if (addInventory) {
     const qty = parseInt(addInventory[1], 10)
     const target = cleanProductName(addInventory[3])
-    // Treat as additive delta for "Add 100 bottles..." when no existing context — we store as quantity set if no delta context, but keep as delta for additive intent
     if (/inventory/i.test(low) && /add/i.test(low)) {
       return { ok: true, instruction: { knowledge_area: 'inventory', operation: 'update', target_name: target, fields: { delta: qty }, explanation: `Add ${qty} to ${target} inventory` } }
     }
     return { ok: true, instruction: { knowledge_area: 'inventory', operation: 'update', target_name: target, fields: { quantity: qty }, explanation: `Set ${target} inventory to ${qty}` } }
   }
 
-  // 4) Delivery fee: "Our delivery fee is now ₦2,000." / "Delivery fee is now..." / "Delivery is free for orders above ₦50,000."
-  if (/delivery fee/i.test(low) && price !== null) {
-    return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery fee', fields: { delivery_fee: price }, explanation: `Update delivery fee to ₦${price.toLocaleString()}` } }
-  }
-  const freeAbove = norm.match(/free for orders above\s+₦?\s*([\d,]+)/i)
-  if (/free delivery|free for orders/i.test(low) && freeAbove) {
-    const thresh = Number(freeAbove[1].replace(/,/g, ''))
-    return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'free delivery threshold', fields: { free_delivery_threshold: thresh }, explanation: `Set free delivery threshold to ₦${thresh.toLocaleString()}` } }
-  }
-
-  // 5) Hours: day-specific, ranges, closed days
+  // A4) Hours: day-specific, ranges, closed days
   // Closed on Sundays / We're closed on Sundays
   if (/closed on\s+(sunday|saturday|monday|tuesday|wednesday|thursday|friday)/i.test(low) || /we'?re closed on/i.test(low)) {
     const dayMap: Record<string, number> = { monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, sunday: 7 }
@@ -473,14 +468,166 @@ function deterministicParse(message: string): ParseResult | null {
     return { ok: true, instruction: { knowledge_area: 'hours', operation: 'update', target_name: 'business hours', fields: { close_time: closeTime }, explanation: `Update closing time to ${closeTime}` } }
   }
 
-  // 6) Address: "Our new address is 15 Allen Avenue."
-  const addr = norm.match(/\b(?:address is|new address is|located at)\s+(.+?)(?:\.|!|$)/i)
-  if (addr) {
-    const address = addr[1].trim().slice(0, 500)
-    return { ok: true, instruction: { knowledge_area: 'location', operation: 'update', target_name: 'business location', fields: { address }, explanation: `Update business address to ${address}` } }
+  // ── SECTION B: Product / Price patterns ────────────────────────────────
+
+  // B1) Add without price: "Add Golden Penny rice to our products." — ambiguous price
+  const addNoPrice = norm.match(/\badd\b\s+(.+?)\s+to (?:our )?products/i)
+  if (addNoPrice && price === null) {
+    const prod = cleanProductName(addNoPrice[1])
+    return { ok: false, error: `Got it — you want to add ${prod}. What price should I record for it?`, code: 'AMBIGUOUS_INSTRUCTION' }
   }
 
-  // 7) Payment: "We accept bank transfer and POS." / "We no longer accept cash."
+  // B2) Product create / price update (when we have a price)
+  if (price !== null) {
+    let prod: string | null = null
+
+    // ── Explicit price-change patterns (always update) ──────────────────
+
+    // "Change price of Golden Penny rice to ₦9,500"
+    const changePriceOf = norm.match(/\b(?:change|update|set|modify)\b.*\bprice\b.*\bof\b\s+(.+?)\s+to\s+(?:₦|naira|NGN)?/i)
+    if (changePriceOf) {
+      const target = cleanProductName(changePriceOf[1])
+      return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price, currency: 'NGN' }, explanation: `Update price of ${target} to ₦${price.toLocaleString()}` } }
+    }
+    // "Change cake price to 2500" (without "of")
+    const changePriceXTo = norm.match(/\b(?:change|update|set|modify)\b\s+(.+?)\s+price\s+to\s+(?:₦|naira|NGN)?/i)
+    if (changePriceXTo) {
+      const target = cleanProductName(changePriceXTo[1])
+      return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price, currency: 'NGN' }, explanation: `Update price of ${target} to ₦${price.toLocaleString()}` } }
+    }
+
+    // "Increase X to 3000" / "Reduce X to 1500"
+    const increaseReduce = norm.match(/\b(?:increase|reduce|raise|lower|cut)\b\s+(.+?)\s+to\s+(?:₦|naira|NGN)?/i)
+    if (increaseReduce) {
+      const target = cleanProductName(increaseReduce[1])
+      return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price, currency: 'NGN' }, explanation: `Update price of ${target} to ₦${price.toLocaleString()}` } }
+    }
+
+    // "Cake now costs 2500" / "rice now costs 18000"
+    const nowCosts = norm.match(/^(.+?)\s+now\s+costs?\s+(?:₦|naira|NGN)?/i)
+    if (nowCosts && nowCosts[1]) {
+      const target = cleanProductName(nowCosts[1])
+      if (target.length >= 2) {
+        return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price, currency: 'NGN' }, explanation: `Update price of ${target} to ₦${price.toLocaleString()}` } }
+      }
+    }
+
+    // "X is now Y" without availability — price update on existing product
+    // e.g. "Cake is now 2500" (but NOT "Cake is now available for 2000")
+    const isNowUpdate = norm.match(/^(.+?)\s+is\s+now\s+(?:₦|naira|NGN)?\s*[\d,.]+/i)
+    if (isNowUpdate && isNowUpdate[1]) {
+      const candidate = cleanProductName(isNowUpdate[1])
+      if (candidate.length >= 2 && !/\b(available|for|at|new)\b/i.test(norm)) {
+        return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: candidate, fields: { price, currency: 'NGN' }, explanation: `Update price of ${candidate} to ₦${price.toLocaleString()}` } }
+      }
+    }
+
+    // "Cake is 2.5k now" — price update (price appears before "now")
+    const isPriceNow = norm.match(/^(.+?)\s+is\s+(?:₦|naira|NGN)?\s*[\d,.]+\s*k?\s*now$/i)
+    if (isPriceNow && isPriceNow[1]) {
+      const candidate = cleanProductName(isPriceNow[1])
+      if (candidate.length >= 2) {
+        return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: candidate, fields: { price, currency: 'NGN' }, explanation: `Update price of ${candidate} to ₦${price.toLocaleString()}` } }
+      }
+    }
+
+    // Correction: "Actually, X is ₦Y"
+    const correction = norm.match(/\b(?:actually|correction)\b.*?(.+?)\s+is\s+(?:₦)?\s*([\d,]+)/i)
+    if (correction) {
+      const target = cleanProductName(correction[1])
+      const p = Number(correction[2].replace(/,/g, ''))
+      return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price: p, currency: 'NGN' }, explanation: `Correct price of ${target} to ₦${p.toLocaleString()}` } }
+    }
+
+    // ── Product creation patterns ───────────────────────────────────────
+
+    // sell/offer ... for price
+    const sellFor = norm.match(/\b(?:sell|sells|selling|offer|offering|now sell|now selling)\b\s+(.+?)\s+for\s+(?:₦|naira|NGN)?/i)
+    if (sellFor) prod = cleanProductName(sellFor[1])
+
+    // "We now have cake" or "Add cake" with price
+    if (!prod) {
+      const addMatch = norm.match(/\b(?:now\s+)?(?:have|has|selling|offering)\s+(.+?)\s+(?:for|at)\s+(?:₦|naira|NGN)?/i)
+      if (addMatch) prod = cleanProductName(addMatch[1])
+    }
+    if (!prod) {
+      const addMatch = norm.match(/\badd\b\s+(.+?)\s+(?:to our products|to products|for|at)/i)
+      if (addMatch) prod = cleanProductName(addMatch[1])
+    }
+
+    // "X is now available for Y" / "X is now for Y" — create
+    if (!prod) {
+      const isNowAvail = norm.match(/^(.+?)\s+is\s+now\s+(?:available\s+)?(?:for|at)\s+(?:₦|naira|NGN)?/i)
+      if (isNowAvail && isNowAvail[1]) {
+        prod = cleanProductName(isNowAvail[1])
+      }
+    }
+
+    // "Our new product is cake at 2500"
+    if (!prod) {
+      const newProduct = norm.match(/\b(?:new|our new)\s+(?:product|item|menu)\s+is\s+(.+?)(?:\s+at\s+(?:₦|naira|NGN)?|\s+for\s+(?:₦|naira|NGN)?)/i)
+      if (newProduct && newProduct[1]) {
+        prod = cleanProductName(newProduct[1])
+      }
+    }
+
+    // "Cake makes 2500" / "Cake costs 2500"
+    if (!prod) {
+      const costsMatch = norm.match(/^(.+?)\s+(?:makes?|costs?)\s+(?:₦|naira|NGN)?/i)
+      if (costsMatch && costsMatch[1]) {
+        prod = cleanProductName(costsMatch[1])
+      }
+    }
+
+    // Verb-prefixed "X for Y": "Add cake for 2000" / "Put cake on the menu for 2000"
+    if (!prod) {
+      const genericFor = norm.match(/\b(?:add|sell|have|new|put)\s+(.+?)\s+(?:on the menu\s+)?for\s+(?:₦|naira|NGN)?/i)
+      if (genericFor) {
+        prod = cleanProductName(genericFor[1])
+      }
+    }
+
+    // Bare "X for Y" — no verb prefix: "Cake for 2000" / "cake for N2000" / "cake for two thousand"
+    if (!prod) {
+      const bareFor = norm.match(/^([a-zA-Z][a-zA-Z\s]+?)\s+for\s+/i)
+      if (bareFor) {
+        const candidate = cleanProductName(bareFor[1])
+        if (candidate.length >= 2 && !/^(delivery|address|price)$/i.test(candidate)) {
+          prod = candidate
+        }
+      }
+    }
+
+    // Standalone: "WORD WORD... NUMBER" — "Cake 2000" / "chocolate cake 3500"
+    if (!prod) {
+      const stripped = norm.replace(/₦|naira|NGN|for|at|is|now|each|only|costs?|makes?/gi, '').trim()
+      const match = stripped.match(/^([a-zA-Z][a-zA-Z\s]+?)\s+([\d,]+(?:\.\d+)?)$/)
+      if (match) {
+        prod = cleanProductName(match[1])
+      }
+    }
+
+    // Product create with price
+    if (prod && prod.length > 2 && !/\b(delivery|address|price|fee)\b/i.test(prod) && !/^(delivery fee|address|price)$/i.test(prod)) {
+      if (prod.toLowerCase() === 'rice' && !/\d+kg|\d+bag|golden|penny|jollof/i.test(low)) {
+        return { ok: false, error: 'Got it. What type of rice would you like me to add, and what price should I record?', code: 'AMBIGUOUS_INSTRUCTION' }
+      }
+      return {
+        ok: true,
+        instruction: {
+          knowledge_area: 'products' as const,
+          operation: 'create' as const,
+          target_name: prod,
+          fields: { name: prod, price, currency: 'NGN' },
+          explanation: `Add new product ${prod} at ₦${price.toLocaleString()}`,
+        },
+      }
+    }
+  }
+
+  // ── SECTION C: Remaining patterns (no price required) ─────────────────
+
+  // C1) Payment: "We accept bank transfer and POS." / "We no longer accept cash."
   if (/no longer accept|don'?t accept|stop accepting/i.test(low) && /cash|card|pos|transfer|bank/i.test(low)) {
     const removed: string[] = []
     if (/\bcash\b/i.test(low)) removed.push('cash')
@@ -498,8 +645,8 @@ function deterministicParse(message: string): ParseResult | null {
     return { ok: true, instruction: { knowledge_area: 'payment', operation: 'update', target_name: 'payment methods', fields: { accepted_methods: methods }, explanation: `Update accepted payment methods to ${methods.join(', ')}` } }
   }
 
-  // 7b) Delete product: "We no longer sell spaghetti." / "We don't sell spaghetti anymore"
-  const noLonger = norm.match(/\b(?:we\s+)?(?:no longer|don'?t|don’t|never|stopped)\s+(?:sell|offer|stock|have)\s+(.+?)(?:\.|!|$)/i)
+  // C2) Delete product: "We no longer sell spaghetti." / "We don't sell spaghetti anymore"
+  const noLonger = norm.match(/\b(?:we\s+)?(?:no longer|don'?t|don't|never|stopped)\s+(?:sell|offer|stock|have)\s+(.+?)(?:\.|!|$)/i)
   if (noLonger) {
     const target = cleanProductName(noLonger[1])
     if (target.length >= 3) {
@@ -514,30 +661,7 @@ function deterministicParse(message: string): ParseResult | null {
     }
   }
 
-  // 7c) Delivery zones: "We now deliver to Ikeja and Lekki." / "We no longer deliver to Yaba."
-  if (/no longer deliver|don'?t deliver|stop delivering/i.test(low) && /to\s+[a-z]/i.test(low)) {
-    const removeMatch = norm.match(/\b(?:no longer deliver|don'?t deliver|stop delivering)\s+to\s+(.+?)(?:\.|!|$)/i)
-    if (removeMatch) {
-      const raw = removeMatch[1].split(/,|\band\b/).map(s => s.trim()).filter(Boolean)
-      const zones = raw.map(z => z.trim()).filter(z => z.length >= 2)
-      if (zones.length > 0) return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery zones', fields: { remove_zones: zones }, explanation: `Disable delivery to ${zones.join(', ')}` } }
-    }
-  }
-  if (/we now deliver|we deliver to|delivery available.*to/i.test(low)) {
-    const zonesMatch = norm.match(/\bdeliver(?:y)?\s+(?:to\s+)?(.+?)(?:\.|!|$)/i)
-    if (zonesMatch) {
-      const rawZones = zonesMatch[1].split(/,|\band\b/).map(s => s.trim()).filter(Boolean)
-      const zones = rawZones.map(z => z.replace(/^(to\s+)?/i, '').trim()).filter(z => z.length >= 2 && z.length <= 100)
-      if (zones.length > 0 && zones.some(z => /ikeja|lekki|victoria|yaba|ikeja/i.test(z.toLowerCase()))) {
-        return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery zones', fields: { delivery_available: true, zones }, explanation: `Enable delivery to ${zones.join(', ')}` } }
-      }
-      if (zones.length > 0) {
-        return { ok: true, instruction: { knowledge_area: 'delivery', operation: 'update', target_name: 'delivery zones', fields: { delivery_available: true, zones }, explanation: `Enable delivery to ${zones.join(', ')}` } }
-      }
-    }
-  }
-
-  // 7d) FAQ: "Customers should know that orders placed before 2pm are delivered the same day."
+  // C3) FAQ: "Customers should know that orders placed before 2pm are delivered the same day."
   if (/customers should know|customers need to know|faq/i.test(low)) {
     const know = norm.match(/customers should know that\s+(.+?)(?:\.|!|$)/i)
     if (know) {
@@ -547,7 +671,7 @@ function deterministicParse(message: string): ParseResult | null {
     }
   }
 
-  // 7e) Policies: "Our return policy is now 7 days." / "We no longer accept returns for opened products."
+  // C4) Policies: "Our return policy is now 7 days."
   if (/return policy|refund policy|cancellation policy|policy is now|return.*7 days/i.test(low)) {
     const policyMatch = norm.match(/return policy[^.]*?(\d+)\s*days/i)
     if (policyMatch) {
@@ -559,11 +683,10 @@ function deterministicParse(message: string): ParseResult | null {
     }
   }
   if (/we don'?t deliver on sundays|no.*deliver.*sunday/i.test(low)) {
-    // Treat as hours is_closed for Sunday (day 7)
     return { ok: true, instruction: { knowledge_area: 'hours', operation: 'update', target_name: 'Sunday hours', fields: { day_of_week: 7, is_closed: true }, explanation: 'Mark Sunday as closed' } }
   }
 
-  // 8) Vague "We sell rice now." — ambiguous
+  // C5) Vague "We sell rice now." — ambiguous
   if (/we sell rice now/i.test(low) && !price) {
     return { ok: false, error: 'Got it. What type of rice would you like me to add, and what price should I record?', code: 'AMBIGUOUS_INSTRUCTION' }
   }

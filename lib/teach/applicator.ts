@@ -17,7 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { writeAuditLog } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
-import type { ApplicationResult, KnowledgeArea, KnowledgeProposal } from './types'
+import type { ApplicationResult, KnowledgeProposal } from './types'
 
 // =============================================================================
 // Applicator Functions

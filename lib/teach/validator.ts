@@ -13,7 +13,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import type { KnowledgeArea, KnowledgeProposal, Operation, ParsedTeachingInstruction } from './types'
+import type { KnowledgeArea, KnowledgeProposal, ParsedTeachingInstruction } from './types'
 import { logger } from '@/lib/logger'
 
 // =============================================================================
@@ -85,11 +85,24 @@ export async function validateTeachingInstruction(
     if (!fieldValidation.ok) {
       return fieldValidation
     }
-    // Duplicate product check: warn if product with same name already exists
+    // Duplicate product check: if product with same name already exists,
+    // convert to update instead of rejecting
     if (knowledge_area === 'products' && typeof fields.name === 'string') {
-      const { data: existing } = await supabase.from('products').select('id').eq('business_id', businessId).ilike('name', fields.name).limit(1).maybeSingle()
+      const { data: existing } = await supabase.from('products').select('*').eq('business_id', businessId).ilike('name', fields.name).limit(1).maybeSingle()
       if (existing) {
-        return { ok: false, error: `${fields.name} already exists — would you like me to update it instead?`, code: 'CONFLICT_DETECTED' }
+        // Convert the instruction to an update of the existing product
+        const existingRecord = existing as Record<string, unknown>
+        instruction.operation = 'update'
+        instruction.target_id = existingRecord.id as string
+        instruction.target_name = (existingRecord.name as string) || fields.name
+        // Merge provided fields into the existing record for the proposal
+        const currentData: Record<string, unknown> = {}
+        for (const key of Object.keys(existingRecord)) {
+          if (key !== 'id' && key !== 'business_id' && key !== 'created_at' && key !== 'updated_at') {
+            currentData[key] = existingRecord[key]
+          }
+        }
+        return { ok: true, currentData }
       }
     }
   }
@@ -238,7 +251,7 @@ async function checkConflictingProposals(
 function validateFieldsForUpdate(
   knowledgeArea: KnowledgeArea,
   fields: Record<string, unknown>,
-  currentData: Record<string, unknown>,
+  _currentData: Record<string, unknown>,
 ): ValidationResult {
   // Basic validation — ensure at least one field is being updated
   if (Object.keys(fields).length === 0) {

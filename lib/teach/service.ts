@@ -16,7 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getAiModelConfig } from '@/lib/ai/config'
-import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+// import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { writeAuditLog } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
@@ -37,7 +37,7 @@ export async function createKnowledgeProposal(
   ctx: TeachContext,
   message: string,
 ): Promise<TeachResult> {
-  const { supabase, admin, businessId, userId, conversationId } = ctx
+  const { supabase, businessId, userId, conversationId } = ctx
 
   // Get AI provider for instruction parsing via the gateway
   const { createGateway } = await import('@/lib/ai/gateway')

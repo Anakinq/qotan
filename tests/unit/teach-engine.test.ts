@@ -113,7 +113,11 @@ describe('parseTeachingInstruction', () => {
     })
     const provider = fakeProvider({ text: aiResponse, model: 'gpt-4o-mini', latencyMs: 100 })
 
-    const result = await parseTeachingInstruction('Add jollof rice for 2500 naira', provider, 'gpt-4o-mini')
+    // Use a message without a detectable price so deterministic parser falls through to AI
+    const result = await parseTeachingInstruction(
+      'We should stock party-style jollof rice',
+      provider, 'gpt-4o-mini',
+    )
 
     expect(result.ok).toBe(true)
     if (result.ok) {
@@ -172,7 +176,7 @@ describe('parseTeachingInstruction', () => {
       generateResponse: vi.fn().mockRejectedValue(new Error('Provider down')),
     }
 
-    const result = await parseTeachingInstruction('Update price to 500', provider, 'gpt-4o-mini')
+    const result = await parseTeachingInstruction('Adjust our pricing strategy for the new quarter', provider, 'gpt-4o-mini')
 
     expect(result.ok).toBe(false)
     if (!result.ok) {
