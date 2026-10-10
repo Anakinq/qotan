@@ -58,7 +58,7 @@ describe('system prompt assembly', () => {
       context: baseContext,
     })
 
-    expect(prompt).toContain('AI customer assistant for Zuma Collections')
+    expect(prompt).toContain('the AI business assistant for Zuma Collections')
     expect(prompt).toContain(QOTAN_SYSTEM_RULES)
     expect(prompt).toContain('"Zuma"')
     expect(prompt).toContain('Mention free delivery on orders over ₦20,000.')

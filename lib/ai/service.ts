@@ -9,13 +9,10 @@
  *   5. lightweight rate limit
  *   6. persist the user turn through the member client (RLS allows role='user')
  *   7. load bounded history + retrieve verified business context (intent-driven)
- *   8. assemble modular system prompt, call provider (with retry)
- *   9. normalize the response, persist the assistant turn through the service
+ *   8. assemble modular system prompt, call provider (with retry) via agent loop
+ *   9. the agent loop supports multi-iteration tool calling for business intelligence
+ *  10. normalize the response, persist the assistant turn through the service
  *      role (members can never forge assistant turns)
- *
- * Phase 4.2 takes NO business actions: the model only generates language, and
- * every fact it may use comes from the retrieval orchestrator (tenant-scoped,
- * live data preferred over static knowledge).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -27,7 +24,7 @@ import { getAiModelConfig, getHistoryMessageLimit, type AiEnv, type AiModelConfi
 import { buildHistoryMessages, loadRecentMessages } from '@/lib/ai/history'
 import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/normalize'
 import { buildSystemPrompt } from '@/lib/ai/prompts'
-import { createGateway, callProviderWithRetry } from '@/lib/ai/gateway'
+import { createGateway } from '@/lib/ai/gateway'
 import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/lib/ai/rate-limit'
 import { AiProviderError, type AiGenerateRequest, type AiProvider } from '@/lib/ai/types'
 import { runDeterministicEngine } from '@/lib/deterministic/responder'
@@ -40,6 +37,8 @@ import type { ActionContext, ActionTurnResult } from '@/lib/actions/types'
 import { createKnowledgeProposal, confirmKnowledgeProposal, rejectKnowledgeProposal } from '@/lib/teach'
 import { isConfirmation, isDecline } from '@/lib/actions/confirmation'
 import type { TeachContext } from '@/lib/teach'
+import { runAgentLoop } from '@/lib/ai/agent-loop'
+import type { ToolContext } from '@/lib/ai/tools/types'
 import { randomUUID } from 'node:crypto'
 
 import { AppError, ForbiddenError, NotFoundError, UnauthorizedError } from '@/lib/errors'
@@ -344,7 +343,18 @@ async function tryDeterministicResponse(
 ): Promise<DeterministicResponse | null> {
   try {
     const result = await runDeterministicEngine(supabase, businessId, conversationId, customerId, message)
-    
+
+    // AMBIGUOUS product sub-intent: no product term, no domain term, no
+    // numeric/price signal. Degrade to the LLM path — the deterministic
+    // layer cannot resolve this without conversation memory.
+    if (result.productSubIntent === 'AMBIGUOUS') {
+      logger.debug('Ambiguous product sub-intent, falling back to AI', {
+        businessId,
+        conversationId,
+      })
+      return null
+    }
+
     if (result.handled && result.confidence === 'high') {
       logger.info('Deterministic engine handled message', {
         businessId,
@@ -384,11 +394,12 @@ interface NormalFlowResult {
 }
 
 /**
- * Phase 12 normal flow: deterministic engine → AI provider fallback.
+ * Phase 12 normal flow: deterministic engine → agent loop (tool-calling AI).
  * Extracted so teach branches can fall through to it without duplicating code.
  */
 async function runNormalFlow(
   supabase: SupabaseClient,
+  admin: SupabaseClient,
   businessId: string,
   conversationId: string,
   customerId: string | null,
@@ -400,6 +411,7 @@ async function runNormalFlow(
   channelContext?: string,
   uiContext?: import('@/lib/qotan/ui-context').QotanUiContext | null,
   timings?: AiRequestTimings,
+  isManager?: boolean,
 ): Promise<NormalFlowResult> {
   const deterministicResult = await tryDeterministicResponse(supabase, businessId, conversationId, customerId, message)
 
@@ -419,7 +431,7 @@ async function runNormalFlow(
   }
 
   const retrievalStartedAt = Date.now()
-  const businessContext = await retrieveBusinessContext({ supabase, businessId, query: message, customerId })
+  const businessContext = await retrieveBusinessContext({ supabase, businessId, query: message, customerId, isManager })
   const retrievalLatencyMs = Date.now() - retrievalStartedAt
   const sources = formatSourceList(businessContext)
 
@@ -442,44 +454,44 @@ async function runNormalFlow(
     pendingActionNote: pendingNote,
     channelContext,
     uiContextBlock,
+    agentMode: true,
   })
 
-  const request: AiGenerateRequest = {
-    model: deps.modelConfig.model,
-    messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
-    temperature: deps.modelConfig.temperature,
-    maxTokens: deps.modelConfig.maxTokens,
-    timeoutMs: deps.modelConfig.timeoutMs,
+  // Build tool context for the agent loop
+  const toolCtx: ToolContext = {
+    supabase,
+    admin,
+    businessId,
+    conversationId,
+    customerId,
+    userId: actionContext.userId ?? null,
+    isManager: isManager ?? false,
   }
 
-  if (timings) {
-    markTiming(timings, 'aiGatewayStartedAt')
-    logAiRequestStage(timings, 'ai_gateway_started')
-    markTiming(timings, 'providerRequestStartedAt')
-    logAiRequestStage(timings, 'provider_request_started')
-  }
-
-  const providerResult = await callProviderWithRetry(deps.provider, request, deps.modelConfig.retryCount + 1, timings?.requestId)
-
-  if (timings) {
-    markTiming(timings, 'providerCompletedAt')
-    logAiRequestStage(timings, 'provider_completed')
-    markTiming(timings, 'responseParsingStartedAt')
-    logAiRequestStage(timings, 'response_parsing_started')
-  }
+  // Run the agent loop with tool calling
+  const agentResult = await runAgentLoop({
+    provider: deps.provider,
+    modelConfig: deps.modelConfig,
+    systemPrompt,
+    history: buildHistoryMessages(history, deps.historyLimit),
+    userMessage: message,
+    toolContext: toolCtx,
+    isManager: isManager ?? false,
+    toolsEnabled: true,
+  })
 
   let response = normalizeProviderResult({
-    text: providerResult.text,
-    model: providerResult.model,
-    usage: providerResult.usage,
-    latencyMs: providerResult.latencyMs,
+    text: agentResult.text,
+    model: agentResult.model,
+    usage: agentResult.usage,
+    latencyMs: agentResult.latencyMs,
     maxTokens: deps.modelConfig.maxTokens,
   })
 
-  if (timings) {
-    markTiming(timings, 'responseParsingCompletedAt')
-    logAiRequestStage(timings, 'response_parsing_completed')
-  }
+  // If the agent loop used tools, note that in the query type
+  const queryType = agentResult.toolCallsMade > 0
+    ? `${businessContext.intent}.agent(${agentResult.toolNames.join(',')})`
+    : businessContext.intent
 
   const actionTurn = await parseAndPropose(actionContext, response.text)
   if (actionTurn) {
@@ -488,11 +500,11 @@ async function runNormalFlow(
 
   return {
     response,
-    queryType: businessContext.intent,
+    queryType,
     sources,
     retrievalLatencyMs,
     actionTurn,
-    request,
+    request: null,
   }
 }
 
@@ -680,7 +692,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       markTiming(timings, 'deterministicEngineStartedAt')
       logAiRequestStage(timings, 'deterministic_engine_started')
       
-      const normal = await runNormalFlow(supabase, input.businessId, input.conversationId, customerId, input.message, deps, settings, history, actionContext, input.channelContext, input.uiContext ?? null, timings)
+      const normal = await runNormalFlow(supabase, admin, input.businessId, input.conversationId, customerId, input.message, deps, settings, history, actionContext, input.channelContext, input.uiContext ?? null, timings, isManager)
       
       markTiming(timings, 'deterministicEngineCompletedAt')
       logAiRequestStage(timings, 'deterministic_engine_completed')
@@ -700,7 +712,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     markTiming(timings, 'deterministicEngineStartedAt')
     logAiRequestStage(timings, 'deterministic_engine_started')
     
-    const normal = await runNormalFlow(supabase, input.businessId, input.conversationId, customerId, input.message, deps, settings, history, actionContext, input.channelContext, input.uiContext ?? null, timings)
+    const normal = await runNormalFlow(supabase, admin, input.businessId, input.conversationId, customerId, input.message, deps, settings, history, actionContext, input.channelContext, input.uiContext ?? null, timings, isManager)
     
     markTiming(timings, 'deterministicEngineCompletedAt')
     logAiRequestStage(timings, 'deterministic_engine_completed')
@@ -815,7 +827,7 @@ export interface AgentStreamChunk {
 export async function* streamAgentTurn(
   context: AgentTurnContext,
   input: AgentTurnInput,
-  signal?: AbortSignal,
+  _signal?: AbortSignal,
 ): AsyncGenerator<AgentStreamChunk> {
   const { supabase, admin, userId, deps } = context
   const requestId = generateRequestId()
@@ -938,7 +950,7 @@ export async function* streamAgentTurn(
     }
   }
 
-  // Normal flow — deterministic attempt first
+  // Normal flow — deterministic attempt first, then agent loop
   markTiming(timings, 'deterministicEngineStartedAt')
   const deterministicResult = await tryDeterministicResponse(supabase, input.businessId, input.conversationId, customerId, input.message)
   markTiming(timings, 'deterministicEngineCompletedAt')
@@ -951,7 +963,6 @@ export async function* streamAgentTurn(
       metadata: { provider: 'deterministic', model: 'deterministic-engine', latency_ms: 0, usage: null, query_type: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source], retrieval_latency_ms: 0, deterministic: true },
     }).select('id').single()
     logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'deterministic', model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic' })
-    // Deterministic: single chunk then done
     yield { text, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source] }
     yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source] }
     return
@@ -959,135 +970,70 @@ export async function* streamAgentTurn(
 
   if (!deps.provider) throw new AiNotConfiguredError()
 
+  // Use the agent loop for tool-calling capable AI
   const retrievalStartedAt = Date.now()
-  const businessContext = await retrieveBusinessContext({ supabase, businessId: input.businessId, query: input.message, customerId })
+  const businessContext = await retrieveBusinessContext({ supabase, businessId: input.businessId, query: input.message, customerId, isManager })
   const retrievalLatencyMs = Date.now() - retrievalStartedAt
   const sources = formatSourceList(businessContext)
   let pendingNote: string | null = null
   const pendingProposal = await findActiveProposal(actionContext.supabase, { businessId: input.businessId, conversationId: input.conversationId }).catch(() => null)
   if (pendingProposal) pendingNote = `The following proposal is awaiting the customer's confirmation and must not be proposed again: ${pendingActionNote(pendingProposal)}.`
   const uiContextBlock = input.uiContext && isContextualQuestion(input.message) ? buildUiContextBlock(input.uiContext) : null
-  const systemPrompt = buildSystemPrompt({ agentName: settings.agentName, tone: settings.tone, instructions: settings.instructions, context: businessContext, pendingActionNote: pendingNote, channelContext: input.channelContext, uiContextBlock })
-  const request: AiGenerateRequest = {
-    model: deps.modelConfig.model,
-    messages: [{ role: 'system', content: systemPrompt }, ...buildHistoryMessages(history, deps.historyLimit)],
-    temperature: deps.modelConfig.temperature,
-    maxTokens: deps.modelConfig.maxTokens,
-    timeoutMs: deps.modelConfig.timeoutMs,
+  const systemPrompt = buildSystemPrompt({ agentName: settings.agentName, tone: settings.tone, instructions: settings.instructions, context: businessContext, pendingActionNote: pendingNote, channelContext: input.channelContext, uiContextBlock, agentMode: true })
+
+  const toolCtx: ToolContext = {
+    supabase,
+    admin,
+    businessId: input.businessId,
+    conversationId: input.conversationId,
+    customerId,
+    userId,
+    isManager,
   }
 
   markTiming(timings, 'aiGatewayStartedAt')
   markTiming(timings, 'providerRequestStartedAt')
 
-  const provider = deps.provider
-  let accumulated = ''
-  let firstTokenAt: number | null = null
-  let providerModel = request.model
-  const startedAt = Date.now()
+  const agentResult = await runAgentLoop({
+    provider: deps.provider,
+    modelConfig: deps.modelConfig,
+    systemPrompt,
+    history: buildHistoryMessages(history, deps.historyLimit),
+    userMessage: input.message,
+    toolContext: toolCtx,
+    isManager,
+    toolsEnabled: true,
+  })
 
-  try {
-    if (!provider.generateStream) {
-      const result = await callProviderWithRetry(provider, request, deps.modelConfig.retryCount + 1, requestId)
-      markTiming(timings, 'providerCompletedAt')
-      const normalized = normalizeProviderResult({ text: result.text, model: result.model, usage: result.usage, latencyMs: result.latencyMs, maxTokens: deps.modelConfig.maxTokens })
-      const actionTurn = await parseAndPropose(actionContext, normalized.text)
-      const finalText = actionTurn ? actionTurn.message : normalized.text
-      // Yield as single chunk for fallback
-      yield { text: finalText, done: false, requestId, conversationId: input.conversationId, userMessageId, model: normalized.model, queryType: businessContext.intent, sources }
-      const assistantInsert = await admin.from('ai_messages').insert({
-        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: finalText,
-        metadata: { provider: provider.name, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: businessContext.intent, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, ...(actionTurn ? { action: actionTurn } : {}) },
-      }).select('id').single()
-      markTiming(timings, 'databaseWriteCompletedAt')
-      logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: provider.name, model: normalized.model, queryType: businessContext.intent })
-      yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: normalized.model, queryType: businessContext.intent, sources }
-      return
-    }
+  markTiming(timings, 'providerCompletedAt')
+  markTiming(timings, 'responseParsingStartedAt')
 
-    const stream = provider.generateStream(request, signal)
-    for await (const chunk of stream) {
-      if (signal?.aborted) break
-      if (chunk.text) {
-        if (firstTokenAt === null) {
-          firstTokenAt = Date.now()
-          timings.providerFirstResponseAt = firstTokenAt
-          markTiming(timings, 'providerFirstTokenAt')
-          logger.debug('AI_REQUEST_FIRST_TOKEN', { requestId, elapsedMs: firstTokenAt - timings.startedAt })
-        }
-        accumulated += chunk.text
-        yield { text: chunk.text, done: false, requestId, conversationId: input.conversationId, userMessageId, model: providerModel, queryType: businessContext.intent, sources }
-      }
-      if (chunk.done) break
-    }
-
-    markTiming(timings, 'providerCompletedAt')
-    markTiming(timings, 'responseParsingStartedAt')
-
-    // Normalize accumulated (may be partial on abort)
-    if (accumulated.trim().length === 0 && !signal?.aborted) {
-      throw new AiProviderError('invalid_request', 'The AI provider returned an empty response')
-    }
-
-    // If aborted and partial, persist partial where safe
-    if (signal?.aborted && accumulated.trim().length > 0) {
-      const assistantInsert = await admin.from('ai_messages').insert({
-        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: accumulated,
-        metadata: { provider: provider.name, model: providerModel, latency_ms: Date.now() - startedAt, usage: null, query_type: businessContext.intent, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, aborted: true },
-      }).select('id').single()
-      logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: provider.name, model: providerModel, queryType: businessContext.intent })
-      yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: providerModel, queryType: businessContext.intent, sources }
-      return
-    }
-
-    if (signal?.aborted) {
-      logAiRequestSummary(timings, 'ai', 'failed', 'AI_ABORTED', { businessId: input.businessId, conversationId: input.conversationId, provider: provider.name, model: providerModel, queryType: businessContext.intent })
-      yield { text: '', done: true, requestId, error: 'Request aborted', errorCode: 'AI_ABORTED' }
-      return
-    }
-
-    const normalized = normalizeProviderResult({ text: accumulated, model: providerModel, usage: null, latencyMs: Date.now() - startedAt, maxTokens: deps.modelConfig.maxTokens })
-    markTiming(timings, 'responseParsingCompletedAt')
-    const actionTurn = await parseAndPropose(actionContext, normalized.text)
-    const finalText = actionTurn ? actionTurn.message : normalized.text
-    // If action rewrote, we already streamed chunks; for consistency we treat streamed as final (action is rare on stream). Persist finalText (which may equal accumulated if no action).
-    const persistedText = finalText
-
-    const assistantInsert = await admin.from('ai_messages').insert({
-      conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: persistedText,
-      metadata: { provider: provider.name, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: businessContext.intent, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, ...(actionTurn ? { action: actionTurn } : {}) },
-    }).select('id').single()
-
-    if (assistantInsert.error || !assistantInsert.data) {
-      logAiRequestSummary(timings, 'ai', 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId, provider: provider.name, model: normalized.model, queryType: businessContext.intent })
-      throw new AppError('Unable to record the AI response', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
-    }
-
-    markTiming(timings, 'databaseWriteCompletedAt')
-    logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: provider.name, model: normalized.model, queryType: businessContext.intent })
-    yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType: businessContext.intent, sources }
-  } catch (err) {
-    // Stream error handling
-    const isAbort = signal?.aborted || (err instanceof Error && err.name === 'AbortError')
-    if (isAbort && accumulated.trim().length > 0) {
-      // Already handled partial above
-      return
-    }
-    if (accumulated.trim().length > 0) {
-      // Persist partial on error after streaming started
-      try {
-        const assistantInsert = await admin.from('ai_messages').insert({
-          conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: accumulated + '\n\n[Response interrupted — please try again.]',
-          metadata: { provider: deps.provider?.name ?? 'openrouter', model: providerModel, latency_ms: Date.now() - startedAt, usage: null, query_type: businessContext.intent ?? 'unknown', sources: sources ?? [], retrieval_latency_ms: retrievalLatencyMs ?? 0, deterministic: false, partial: true, error: err instanceof Error ? err.message : 'Unknown' },
-        }).select('id').single()
-        logAiRequestSummary(timings, 'ai', 'failed', 'AI_STREAM_ERROR', { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider?.name ?? null, model: providerModel, queryType: businessContext.intent })
-        yield { text: '\n\n[Response interrupted]', done: false, requestId, error: err instanceof Error ? err.message : 'Stream error', errorCode: 'AI_STREAM_ERROR' }
-        yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: providerModel, queryType: businessContext.intent, sources }
-        return
-      } catch {
-        // fall through to throw
-      }
-    }
-    logAiRequestSummary(timings, 'ai', 'failed', err instanceof AiProviderError ? err.code : 'AI_STREAM_ERROR', { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider?.name ?? null, model: providerModel, queryType: businessContext.intent })
-    throw err
+  if (agentResult.text.trim().length === 0) {
+    throw new AiProviderError('invalid_request', 'The AI provider returned an empty response')
   }
+
+  const normalized = normalizeProviderResult({ text: agentResult.text, model: agentResult.model, usage: agentResult.usage, latencyMs: agentResult.latencyMs, maxTokens: deps.modelConfig.maxTokens })
+  markTiming(timings, 'responseParsingCompletedAt')
+  const actionTurn = await parseAndPropose(actionContext, normalized.text)
+  const finalText = actionTurn ? actionTurn.message : normalized.text
+  const queryType = agentResult.toolCallsMade > 0
+    ? `${businessContext.intent}.agent(${agentResult.toolNames.join(',')})`
+    : businessContext.intent
+
+  const assistantInsert = await admin.from('ai_messages').insert({
+    conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: finalText,
+    metadata: { provider: deps.provider.name, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: queryType, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, ...(actionTurn ? { action: actionTurn } : {}) },
+  }).select('id').single()
+
+  if (assistantInsert.error || !assistantInsert.data) {
+    logAiRequestSummary(timings, 'ai', 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider.name, model: normalized.model, queryType })
+    throw new AppError('Unable to record the AI response', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
+  }
+
+  markTiming(timings, 'databaseWriteCompletedAt')
+  logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider.name, model: normalized.model, queryType })
+
+  // Yield the complete response as a single chunk (agent loop runs synchronously)
+  yield { text: finalText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType, sources }
+  yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType, sources }
 }
