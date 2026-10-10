@@ -1,0 +1,82 @@
+# QOTAN — Progress Tracker
+
+Autonomous execution log for `OPENCODE_MASTER_PLAN.md`.
+Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (see BLOCKED.md).
+
+Branch: `qotan-launch-prep`
+
+---
+
+## Baseline (Phase 0.3) — 2026-10-10
+
+- `npm run typecheck` → **pass**
+- `npm run lint` → **pass** (was 75 errors, 0 warnings before Phase 1.2)
+- `npm test` → **1577 passed, 0 failed, 61 skipped** (122 files; 6 skipped files) — was 1576 passed / 1 failed before Phase 1.1
+- `npm run build` → **pass**
+
+---
+
+## PHASE 0 — SAFETY SETUP
+
+- [x] 0.1 Git setup: confirmed `.env*.local` ignored, hardened `.gitignore` to ignore `.env`, `.env.*` (except `.env.example`); created branch `qotan-launch-prep` from `master`; existing uncommitted work committed in logical commits. — 2026-10-10
+- [x] 0.2 Created PROGRESS.md, DECISIONS.md, BLOCKED.md, MANUAL_TODO.md. — 2026-10-10
+- [x] 0.3 Quality gate baseline recorded above. — 2026-10-10
+
+## PHASE 1 — LAUNCH BLOCKERS
+
+- [x] 1.1 Fix failing test `tests/integration/product-intelligence-route.test.ts`. Test was wrong (calendar-fragile fixed dates); code follows documented 90-day rule. Fixed test. — 2026-10-10
+- [x] 1.2 Fix 75 ESLint no-unused-vars errors (removed unused code; `_`-prefixed intentional params). Rule untouched. — 2026-10-10
+- [ ] 1.3 Cron: proxy allowlist + per-route secret + vercel.json + tests
+- [ ] 1.4 First platform owner bootstrap script + docs
+- [ ] 1.5 Security headers in next.config.mjs
+- [ ] 1.6 Whapi in channel labels/dropdowns
+- [ ] 1.7 Consolidate owner suspend logic
+- [ ] 1.8 AI config safety validation + diagnostics surface
+- [ ] 1.9 Clean .env.example, rename package to qotan, stale vars → MANUAL_TODO
+
+## PHASE 2 — LAUNCH DOCS
+
+- [ ] 2.1 Rewrite README.md
+- [ ] 2.2 docs/LAUNCH_GUIDE.md
+- [ ] 2.3 docs/CHANNEL_SETUP.md
+- [ ] 2.4 docs/ADMIN_GUIDE.md
+
+## PHASE 3 — MONEY
+
+- [ ] 3.1 In-chat payments (per-business Paystack in Vault + `create_payment_link` tool)
+- [ ] 3.2 Paystack webhook (signature, idempotency, verify, RPC mark paid)
+- [ ] 3.3 Subscriptions (plans/subscriptions tables, plan gating, owner page, MRR)
+- [ ] 3.4 AI cost tracking (`ai_request_logs` + owner usage)
+
+## PHASE 4 — ONBOARDING, BRIEFING, OWNER-BY-CHAT
+
+- [ ] 4.1 Guided onboarding wizard
+- [ ] 4.2 Daily briefing + `/api/cron/briefing`
+- [ ] 4.3 Owner-by-chat command handler
+
+## PHASE 5 — TRUST AND CONTROL
+
+- [ ] 5.1 Per-business `ai_reply_mode` (auto/approval/off)
+- [ ] 5.2 Topic rules (always-handoff / never-discuss)
+- [ ] 5.3 Scope guard
+- [ ] 5.4 "Why did it say that" reply provenance
+- [ ] 5.5 Auto handover on low confidence / frustration
+
+## PHASE 6 — OLLAMA & PROVIDER FLEXIBILITY
+
+- [ ] 6.1 Ollama changes (base URL, key gate, provider, token param, timeouts, health)
+- [ ] 6.2 AI_FALLBACK_PROVIDER
+- [ ] 6.3 docs/OLLAMA.md
+
+## PHASE 7 — LOCAL-MARKET INTELLIGENCE
+
+- [ ] 7.1 Pidgin/local phrases + Naira shorthand
+- [ ] 7.2 Voice notes behind VOICE_TRANSCRIPTION_ENABLED
+- [ ] 7.3 Image acknowledgements
+- [ ] 7.4 Embeddings behind EMBEDDINGS_ENABLED (or delete lib/semantic)
+
+## PHASE 8 — FINAL REPORT
+
+- [ ] 8.1 Final quality gate
+- [ ] 8.2 FINAL_REPORT.md
+- [ ] 8.3 Update PROGRESS.md and stop

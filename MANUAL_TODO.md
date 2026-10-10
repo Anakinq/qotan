@@ -1,0 +1,27 @@
+# QOTAN — Manual Tasks (human required)
+
+Ordered by priority. Nothing here blocks the autonomous work; these are things only a human can do.
+
+---
+
+## Before launch
+
+1. **Apply database migrations.** In the production Supabase project, apply `supabase/migrations/001_*.sql` … through the latest new migration, in numeric order. Never run them against a shared/real DB from this agent.
+2. **Seed the first platform owner.** After deploying env vars and applying migrations, run the bootstrap script (added in task 1.4):
+   ```
+   npx tsx scripts/bootstrap-platform-owner.ts <your-email@example.com>
+   ```
+   Requires `NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` in the environment. It inserts one `qotan_owner` row and writes a platform audit log. Do not run it more than once per owner.
+3. **Set Vercel environment variables** (Production + Preview) — see `docs/LAUNCH_GUIDE.md` for the full list. At minimum: Supabase URL/keys, `NEXT_PUBLIC_APP_URL`, AI provider key/model, and every cron secret.
+4. **Remove stale env vars from deployed environments** (they are unused by the code): `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `QOTAN_DEMO_BUSINESS_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`. Per-business channel secrets live in Supabase Vault, not env.
+5. **Configure the domain + SSL** in Vercel, then set `NEXT_PUBLIC_APP_URL` to the real domain **before** registering channel webhooks.
+6. **Start channel approvals early**: Meta WhatsApp business verification + app review + message-template approval takes days-to-weeks. Telegram needs none.
+7. **Confirm cron schedules** are active in the Vercel dashboard after deploy (channels, automations, marketing, audit-cleanup, briefing).
+8. **Enable Supabase backups + point-in-time recovery**, and document the restore procedure. Export all keys/secrets to a password manager.
+9. **Edit subscription prices** — the seeded plans use placeholder NGN amounts (see DECISIONS.md) and must be replaced with real prices before billing goes live.
+10. **Legal/ops**: publish privacy policy + terms; confirm data-processing notes (you store customer messages); set a support email in `platform_settings`.
+
+## After launch / monitoring
+
+11. Add an external error tracker (e.g. Sentry) and an uptime check against `/api/health`.
+12. Migrate in-memory rate limiting to a distributed store if you scale beyond one instance.
