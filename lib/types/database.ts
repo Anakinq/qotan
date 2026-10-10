@@ -82,6 +82,7 @@ export type ChannelType =
   | 'x'
   | 'tiktok'
   | 'email'
+  | 'whapi'
 
 export type ChannelConnectionStatus = 'connected' | 'disconnected' | 'error'
 

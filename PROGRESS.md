@@ -28,8 +28,8 @@ Branch: `qotan-launch-prep`
 - [x] 1.2 Fix 75 ESLint no-unused-vars errors (removed unused code; `_`-prefixed intentional params). Rule untouched. — 2026-10-10 · `cb67944`
 - [x] 1.3 Cron: extracted shared `lib/cron/auth.ts` (+ edge-safe `lib/cron/secret.ts`); all four routes validate their own secret consistently; `proxy.ts` allowlists `/api/cron/*` only with a valid secret and fails closed; added `x-qotan-cron-secret` + `Authorization: Bearer` support; created `vercel.json` with schedules; added tests. — 2026-10-10 · `faccbe6`
 - [x] 1.4 First platform-owner bootstrap: `lib/platform/bootstrap.ts` (testable core) + `scripts/bootstrap-platform-owner.ts` CLI (`npm run bootstrap:owner -- <email>`); idempotent, writes platform audit log; documented in MANUAL_TODO.md; 8 unit tests. — 2026-10-10 · `3062867`
-- [x] 1.5 Security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, X-Content-Type-Options, Permissions-Policy) via `next.config.mjs` `headers()`, testable `buildSecurityHeaders()`; auto-derives Supabase origin; verified at runtime. — 2026-10-10
-- [ ] 1.6 Whapi in channel labels/dropdowns
+- [x] 1.5 Security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, X-Content-Type-Options, Permissions-Policy) via `next.config.mjs` `headers()`, testable `buildSecurityHeaders()`; auto-derives Supabase origin; verified at runtime. — 2026-10-10 · `bc0018a`
+- [x] 1.6 Whapi in channel labels/dropdowns: added `whapi` to `ChannelType` in `lib/types/database.ts`, to `channelTypeSchema` (create + inbox filter), and `CHANNEL_LABELS` in `components/integrations-panel.tsx` + `components/inbox-panel.tsx` (label "WhatsApp (Whapi)"). 3 unit tests. Noted remaining backend gaps (verify probe / webhook registration) in DECISIONS. — 2026-10-10
 - [ ] 1.7 Consolidate owner suspend logic
 - [ ] 1.8 AI config safety validation + diagnostics surface
 - [ ] 1.9 Clean .env.example, rename package to qotan, stale vars → MANUAL_TODO

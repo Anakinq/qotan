@@ -17,7 +17,7 @@ import {
 import { AiChatPanel } from '@/components/ai-chat-panel'
 import type { BusinessRole } from '@/lib/types/database'
 
-type ChannelType = 'web' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'tiktok' | 'email'
+type ChannelType = 'web' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'tiktok' | 'email' | 'whapi'
 type DeliveryStatus = 'pending' | 'sent' | 'failed'
 type ConversationStatus = 'open' | 'closed' | 'waiting_for_customer' | 'waiting_for_business' | 'escalated' | 'resolved'
 
@@ -95,6 +95,7 @@ const CHANNEL_LABELS: Record<ChannelType, string> = {
   x: 'X',
   tiktok: 'TikTok',
   email: 'Email',
+  whapi: 'WhatsApp (Whapi)',
 }
 
 const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {

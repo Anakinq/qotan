@@ -53,6 +53,7 @@ const CHANNEL_LABELS: Record<ChannelType, string> = {
   x: 'X (Twitter)',
   tiktok: 'TikTok',
   email: 'Email',
+  whapi: 'WhatsApp (Whapi)',
 }
 
 export function IntegrationsPanel({ businessId, role }: { businessId: string; role?: BusinessRole }) {

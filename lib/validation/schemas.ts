@@ -389,6 +389,7 @@ export const channelTypeSchema = z.enum([
   'x',
   'tiktok',
   'email',
+  'whapi',
 ])
 
 export const aiConversationCreateSchema = z.object({

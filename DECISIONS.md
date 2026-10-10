@@ -4,6 +4,13 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-10-09 — Whapi in the channel UI; backend verify/webhook gaps documented
+**Context:** Task 1.6 asks to add Whapi to channel labels and the add-channel dropdown. Investigation found the audit's "backend done, UI gap" was optimistic: `whapi` is a first-class channel (adapter, migration 023, DB check constraints, registry) but three things omitted it — `ChannelType` in `lib/types/database.ts`, `channelTypeSchema` in `lib/validation/schemas.ts` (so the create API would 400), and the two panels' `CHANNEL_LABELS`.
+**Decision:**
+- Added `whapi` to the DB `ChannelType`, to `channelTypeSchema` (which also backs the inbox channel filter), and to `CHANNEL_LABELS` in both `integrations-panel.tsx` and `inbox-panel.tsx` (label "WhatsApp (Whapi)"); the dropdowns derive from `CHANNEL_LABELS`, so both are covered. 3 unit tests added.
+- Chose the label "WhatsApp (Whapi)" to match the existing `lib/channels/ai/context.ts` map, so the AI context and the UI agree.
+- **Documented remaining backend gaps (NOT implemented here — out of task 1.6 scope, and would require inventing live Whapi probe calls we cannot verify offline):** `lib/channels/verify.ts` `verifyConnectionCredentials` has no `whapi` branch (returns `CHANNEL_VERIFY_UNSUPPORTED`), `lib/channels/health.ts` `hasVerificationProbe` returns false for whapi, and `lib/channels/provisioning.ts` `registerWebhook` throws `CHANNEL_WEBHOOK_REGISTER_UNSUPPORTED` for whapi. A whapi connection can therefore be created and have secrets stored, but cannot be moved to `connected` through the UI yet. Whapi is also paid/unofficial (see PROJECT_AUDIT). This should be a dedicated follow-up task in a later phase (wire a Whapi `/health`-style probe + webhook guidance) if Whapi is to be sold.
+
 ## D-2026-10-10-08 — Security headers: non-nonce CSP in next.config.mjs
 **Context:** Task 1.5 asks for CSP + five other headers without breaking the app, Supabase, or Vercel Analytics. The Next 16 docs offer nonce-based CSP (requires dynamic rendering for every page) or a static `headers()` config using `'unsafe-inline'`.
 **Decision:**
