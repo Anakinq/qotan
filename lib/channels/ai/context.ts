@@ -22,6 +22,7 @@ const CHANNEL_LABELS: Record<ChannelType, string> = {
   x: 'X',
   tiktok: 'TikTok',
   email: 'email',
+  whapi: 'WhatsApp (Whapi)',
 }
 
 export interface ChannelPromptContextInput {

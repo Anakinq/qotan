@@ -112,7 +112,7 @@ export async function handleWebhookPost(
     throw error
   }
 
-  const mismatch = metaPayloadConnectionMismatch(channel, payload, connection)
+  const mismatch = isMetaChannel(channel) ? metaPayloadConnectionMismatch(channel, payload, connection) : null
   if (mismatch) {
     await auditRejected(admin, connection, 'tenant_mismatch')
     throw new ChannelConnectionError(mismatch, 'CHANNEL_CONNECTION_MISMATCH', 400)

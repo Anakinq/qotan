@@ -16,6 +16,7 @@ export type ChannelType =
   | 'x'
   | 'tiktok'
   | 'email'
+  | 'whapi'
 
 export type ChannelMessageType =
   | 'text'
