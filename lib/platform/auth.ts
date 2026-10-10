@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { redirect } from 'next/navigation'
-import { createAdminSupabaseClient, createServerSupabaseClient, getCurrentUser } from '@/lib/auth/supabase-server'
+import { createAdminSupabaseClient, getCurrentUser } from '@/lib/auth/supabase-server'
 import { logger } from '@/lib/logger'
 
 export type PlatformRole = 'qotan_owner' | 'qotan_admin'

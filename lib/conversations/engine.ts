@@ -17,8 +17,6 @@ import type { ChannelDb } from '@/lib/channels/types'
 import {
   CONVERSATION_TRANSITIONS,
   type ConversationStatus,
-  type ConversationEventType,
-  type ConversationEvent,
   type CreateConversationInput,
   type ConversationDetail,
   type ConversationMessage,

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, Plus, Play, Pause, Trash2, CheckCircle, XCircle, Clock, Bell, ChevronRight, Eye, RotateCcw, Sparkles } from 'lucide-react'
+import { Bot, Plus, Play, Pause, Trash2, CheckCircle, XCircle, Clock, Bell, ChevronRight, RotateCcw, Sparkles } from 'lucide-react'
 
 import type { BusinessRole } from '@/lib/types/database'
 import type {
@@ -13,7 +13,7 @@ import type {
   TriggerType,
   AutomationActionType,
 } from '@/lib/automation/types'
-import { AUTOMATION_STATUSES, TRIGGER_TYPES, AUTOMATION_ACTION_TYPES } from '@/lib/automation/constants'
+import { TRIGGER_TYPES, AUTOMATION_ACTION_TYPES } from '@/lib/automation/constants'
 
 interface Props {
   businessId: string

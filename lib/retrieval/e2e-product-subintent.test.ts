@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { searchProducts, type SearchProductsResult } from './sources'
+import { searchProducts } from './sources'
 import {
   buildCatalogListResponse,
   buildFilteredProductsResponse,

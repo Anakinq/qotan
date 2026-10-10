@@ -11,8 +11,7 @@
  *   any non-terminal -> cancelled
  */
 
-import { CampaignStateError, MarketingAuthorizationError } from './errors'
-import { CAMPAIGN_STATUSES } from './constants'
+import { CampaignStateError } from './errors'
 import { dispatchAutomationEvent } from '@/lib/automation/dispatch-hook'
 import { logger } from '@/lib/logger'
 import type { CampaignStatus } from './types'

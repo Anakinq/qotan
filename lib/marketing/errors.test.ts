@@ -7,7 +7,6 @@ import {
   ContentStateError,
   PublicationIdempotencyError,
   ChannelNotPublishableError,
-  ChannelConnectionNotPublishableError,
   SchedulingError,
   MarketingAuthorizationError,
   MarketingAIGenerationError,

@@ -9,16 +9,12 @@ import {
   buildGreetingResponse,
   buildProductPriceResponse,
   buildProductAvailabilityResponse,
-  buildProductInformationResponse,
   buildDeliveryAvailabilityResponse,
   buildDeliveryFeeResponse,
-  buildDeliveryTimeResponse,
   buildPaymentMethodsResponse,
   buildPolicyResponse,
   buildFaqResponse,
   buildOrderStatusResponse,
-  buildOrderInformationResponse,
-  buildGeneralBusinessResponse,
 } from '@/lib/deterministic/templates'
 import { respondDeterministically } from '@/lib/deterministic/responder'
 import type { BusinessContext } from '@/lib/retrieval/types'

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { dispatchTriggerEvent } from './dispatch'
 
@@ -99,7 +99,6 @@ class FakeChain {
 
   update(patch: Record<string, unknown>) {
     const table = this.db[this.table] ?? []
-    let updated = false
     for (const row of table) {
       const r = row as Record<string, unknown>
       const matches = this.filters.every((f) => {
@@ -108,7 +107,6 @@ class FakeChain {
       })
       if (matches) {
         Object.assign(r, patch)
-        updated = true
         break
       }
     }

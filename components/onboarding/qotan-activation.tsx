@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, Sparkles, X, ChevronRight, Lightbulb, Users, BookOpen, Waypoints, Command } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Sparkles, X, ChevronRight, Lightbulb, Users, BookOpen, Waypoints, Command } from 'lucide-react'
 
 import { QotanCore, type CoreState } from '@/components/ui/qotan-core'
 
@@ -52,13 +52,6 @@ const DB_STATE_MAP: Record<TourStep, string> = {
   complete: 'complete',
 }
 
-function mapDbToStep(db: string | null): TourStep | null {
-  if (!db || db === 'not_started') return 'activating'
-  if (db === 'complete' || db === 'skipped') return null
-  const entry = Object.entries(DB_STATE_MAP).find(([, v]) => v === db)
-  return (entry?.[0] as TourStep) ?? 'activating'
-}
-
 interface Props {
   businessId: string
   businessName: string
@@ -98,7 +91,7 @@ function useSpotlight(targetId: string | null) {
   return rect
 }
 
-export function QotanActivation({ businessId, businessName, onExit, onNavigate }: Props) {
+export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
   const [step, setStep] = useState<TourStep>('activating')
   const [teachInput, setTeachInput] = useState('')
   const [teachBusy, setTeachBusy] = useState(false)
@@ -144,7 +137,7 @@ export function QotanActivation({ businessId, businessName, onExit, onNavigate }
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('qotan:analytics', { detail: { event: 'onboarding_step_completed', businessId, step: nextStep } }))
     } catch {
       // local fallback
-      try { localStorage.setItem(`qotan:onboarding:${businessId}`, dbState) } catch {}
+      try { localStorage.setItem(`qotan:onboarding:${businessId}`, dbState) } catch { /* storage may be unavailable */ }
     }
   }, [businessId])
 
@@ -267,7 +260,7 @@ export function QotanActivation({ businessId, businessName, onExit, onNavigate }
             if (ch.error) { setAiError(ch.error); continue }
             if (ch.text) { acc += ch.text; setAiResponse(acc) }
             if (ch.done) { /* first_ai_response_success */ }
-          } catch {}
+          } catch { /* ignore malformed stream chunk */ }
         }
       }
       if (!acc && !aiError) setAiError('No response received')

@@ -15,7 +15,6 @@
 
 import type {
   AutomationAction,
-  AutomationActionType,
   ActionResultRecord,
   TriggerType,
 } from './types'

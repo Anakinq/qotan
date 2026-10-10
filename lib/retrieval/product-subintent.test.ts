@@ -5,7 +5,6 @@ import {
   computeSignals,
   detectPriceConstraint,
   detectQuantity,
-  type ProductSubIntent,
   type ProductSignals,
 } from './product-subintent'
 

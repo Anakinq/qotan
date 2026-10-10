@@ -214,8 +214,8 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
         fetch(`/api/businesses/${activeBusiness?.id}/onboarding`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: 'activating' }) }).catch(() => {})
       }
     }
-    window.addEventListener('qotan:show-around' as unknown as string, onShowAround as EventListener)
-    return () => window.removeEventListener('qotan:show-around' as unknown as string, onShowAround as EventListener)
+    window.addEventListener('qotan:show-around', onShowAround)
+    return () => window.removeEventListener('qotan:show-around', onShowAround)
   }, [activeBusiness?.id])
 
   useEffect(() => {

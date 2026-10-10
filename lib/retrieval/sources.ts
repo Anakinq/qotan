@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { extractSkus } from './extract'
 import { escapeLikePattern, extractMeaningfulTerms, extractProductSearchTerms, PRODUCT_IDENTITY_TERMS } from './matching'
-import { computeSignals, classifyProductSubIntent, type ProductSubIntent } from './product-subintent'
+import { classifyProductSubIntent, type ProductSubIntent } from './product-subintent'
 import { searchBusinessKnowledge } from '@/lib/knowledge/search'
 import type {
   BusinessDelivery,

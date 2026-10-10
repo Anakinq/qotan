@@ -195,7 +195,7 @@ function buildProductClarification(products: RetrievedProduct[], intent: string,
   }
 }
 
-export function buildProductPriceResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
+export function buildProductPriceResponse(products: RetrievedProduct[], _query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
       handled: false,
@@ -218,7 +218,7 @@ export function buildProductPriceResponse(products: RetrievedProduct[], query: s
   }
 }
 
-export function buildProductAvailabilityResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
+export function buildProductAvailabilityResponse(products: RetrievedProduct[], _query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
       handled: false,
@@ -248,7 +248,7 @@ export function buildProductAvailabilityResponse(products: RetrievedProduct[], q
   }
 }
 
-export function buildProductInformationResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
+export function buildProductInformationResponse(products: RetrievedProduct[], _query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
       handled: false,
@@ -311,7 +311,7 @@ export function buildDeliveryAvailabilityResponse(delivery: LooseDelivery | null
   return { handled: true, response: 'Yes, we offer delivery.', intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
 }
 
-export function buildDeliveryFeeResponse(delivery: LooseDelivery | null, query: string): DeterministicResponse {
+export function buildDeliveryFeeResponse(delivery: LooseDelivery | null, _query: string): DeterministicResponse {
   if (!delivery?.delivery_available) {
     return {
       handled: true,
@@ -448,7 +448,7 @@ function classifyPolicyIntent(query: string): string {
 
 export function buildFaqResponse(
   faqs: Array<{ id: string; title: string; snippet: string }>,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (faqs.length === 0) {
     return {
@@ -471,7 +471,7 @@ export function buildFaqResponse(
 export function buildOrderStatusResponse(
   orders: Array<{ id: string; orderNumber: string; status: string; paymentStatus: string; total: number; currency: string }>,
   customerId: string | null,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (!customerId) {
     return {
@@ -505,7 +505,7 @@ export function buildOrderStatusResponse(
 export function buildOrderInformationResponse(
   orders: Array<{ id: string; orderNumber: string; status: string; paymentStatus: string; total: number; currency: string }>,
   customerId: string | null,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (!customerId) {
     return {
@@ -542,7 +542,7 @@ export function buildOrderInformationResponse(
 
 export function buildGeneralBusinessResponse(
   profile: LooseProfile | null,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (!profile) {
     return {
@@ -617,11 +617,6 @@ export function buildFilteredProductsResponse(
   priceConstraint: PriceConstraint,
 ): DeterministicResponse {
   if (products.length === 0) {
-    const label =
-      priceConstraint.type === 'under' ? `Under ${formatCurrency(priceConstraint.value ?? 0)}`
-      : priceConstraint.type === 'over' ? `Over ${formatCurrency(priceConstraint.value ?? 0)}`
-      : priceConstraint.type === 'exact' ? `At ${formatCurrency(priceConstraint.value ?? 0)}`
-      : 'Matching your criteria'
     return {
       handled: true,
       response: `Nothing ${priceConstraint.type === 'under' ? 'under' : priceConstraint.type === 'over' ? 'over' : 'at'} ${formatCurrency(priceConstraint.value ?? 0)} right now.`,

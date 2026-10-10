@@ -51,7 +51,7 @@ class FakeChain {
     return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'eq', val }], this.ltFilters, this.orderBy, this.limitCount, this.mode, this.patchData)
   }
 
-  not(col: string, op: string, _val: unknown) {
+  not(col: string, _op: string, _val: unknown) {
     // Simplified: .not(col, 'is', null) means col is not null
     return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'not_is_null', val: null }], this.ltFilters, this.orderBy, this.limitCount, this.mode, this.patchData)
   }

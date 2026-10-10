@@ -27,7 +27,7 @@ import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
 import { getChannel } from '@/lib/channels/registry'
 import { getChannelOutboundSecret } from '@/lib/channels/secrets'
 import type { ChannelDb, ChannelType, OutboundMessage } from '@/lib/channels/types'
-import { ChannelOutboundError, isRetryableOutboundCode, type OutboundErrorCode } from './errors'
+import { ChannelOutboundError, type OutboundErrorCode } from './errors'
 
 import {
   claimChannelOutboundBatch,

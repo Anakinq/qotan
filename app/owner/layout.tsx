@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { redirect } from 'next/navigation'
 import { Shield, LayoutDashboard, Building2, Users, Bot, MessageSquare, Waypoints, Activity, ScrollText, Settings, GraduationCap, Database, CreditCard } from 'lucide-react'
 import { getCurrentUser } from '@/lib/auth/supabase-server'
@@ -20,7 +21,7 @@ const NAV = [
   { href: '/owner/settings', label: 'Settings', icon: Settings },
 ]
 
-export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
+export default async function OwnerLayout({ children }: { children: ReactNode }) {
   const user = await getCurrentUser()
   if (!user) redirect('/auth/login')
   const role = await getPlatformRole(user.id)

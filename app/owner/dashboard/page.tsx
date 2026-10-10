@@ -1,7 +1,6 @@
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { getPlatformMetrics } from '@/lib/platform/queries'
 import { Surface } from '@/components/ui/surface'
-import { Metric } from '@/components/ui/metric'
 import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'

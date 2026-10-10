@@ -22,7 +22,7 @@ export default async function SystemPage() {
   try {
     const r = await admin.from('automation_runs' as unknown as string).select('id,created_at').eq('status','pending' as unknown as string).limit(20)
     stale = (r as { data: Array<{ created_at: string }> }).data?.filter(d=> new Date(d.created_at) < new Date(Date.now()-3600000)).length ?? 0
-  } catch {}
+  } catch { /* queue check is best-effort */ }
   checks.push({ name: 'Automation queue', ok: stale===0, detail: stale ? `${stale} stale pending runs` : 'No stale pending runs' })
   return (
     <div className="space-y-4">

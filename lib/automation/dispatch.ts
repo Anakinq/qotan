@@ -10,7 +10,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import type { TriggerType, AutomationCondition, AutomationAction, ActionResultRecord } from './types'
+import type { TriggerType, AutomationCondition, AutomationAction } from './types'
 import { MAX_EXECUTION_DEPTH } from './constants'
 import { evaluateConditions } from './conditions'
 import {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle, Clock, Cpu, Database, Zap } from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle, Cpu, Database, Zap } from 'lucide-react'
 
 interface DiagnosticRecord {
   requestId: string

@@ -280,7 +280,7 @@ async function fetchProductContext(
 function parseGeneratedContent(
   text: string,
   channel: MarketingChannel,
-  contentType: ContentType,
+  _contentType: ContentType,
 ): { subject: string | null; body: string } {
   const trimmed = text.trim()
 

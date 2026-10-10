@@ -5,9 +5,8 @@
  * Status transitions follow the same lifecycle pattern as campaigns.
  */
 
-import type { CampaignStatus, ContentStatus, MarketingChannel, ContentType, CreateContentInput, UpdateContentInput } from './types'
+import type { ContentStatus, CreateContentInput, UpdateContentInput } from './types'
 import { ContentStateError, ContentNotFoundError, CampaignNotFoundError } from './errors'
-import { CONTENT_STATUSES } from './constants'
 import { logger } from '@/lib/logger'
 
 // ---------------------------------------------------------------------------

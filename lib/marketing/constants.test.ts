@@ -16,12 +16,6 @@ import {
 import type {
   CampaignStatus,
   ContentStatus,
-  PublicationStatus,
-  MarketingChannel,
-  PublishableChannel,
-  ContentType,
-  ContentSource,
-  TargetSegment,
 } from './types'
 
 describe('marketing constants', () => {

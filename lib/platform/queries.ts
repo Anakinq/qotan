@@ -8,7 +8,7 @@ export async function getPlatformMetrics(period: 'today'|'7d'|'30d'|'90d'|'all' 
     : period === '90d' ? new Date(Date.now() - 90*24*60*60*1000).toISOString()
     : null
 
-  const [bizAll, bizActive, bizNew, usersAll, convAll, msgAll, prodAll, autoRuns, knowledgeProposals] = await Promise.all([
+  const [bizAll, bizActive, bizNew, usersAll, convAll, msgAll, prodAll, _autoRuns, knowledgeProposals] = await Promise.all([
     admin.from('businesses').select('id', { count: 'exact', head: true }),
     admin.from('businesses').select('id', { count: 'exact', head: true }).eq('status','active'),
     since ? admin.from('businesses').select('id', { count: 'exact', head: true }).gte('created_at', since) : Promise.resolve({ count: 0 } as { count:number|null }),

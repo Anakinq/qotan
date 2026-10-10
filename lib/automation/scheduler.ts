@@ -72,7 +72,7 @@ export async function sweepScheduledRules(
         continue
       }
 
-      const dispatchResult = await dispatchTriggerEvent({
+      await dispatchTriggerEvent({
         supabase,
         businessId: rule.business_id,
         triggerType: 'scheduled_time_reached' as TriggerType,

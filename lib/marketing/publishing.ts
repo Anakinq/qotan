@@ -12,7 +12,7 @@
 import { logger } from '@/lib/logger'
 import { getChannel } from '@/lib/channels/registry'
 import { getChannelOutboundSecret } from '@/lib/channels/secrets'
-import type { ChannelDb, ChannelType, OutboundMessage } from '@/lib/channels/types'
+import type { ChannelType, OutboundMessage } from '@/lib/channels/types'
 
 import {
   PUBLISHABLE_CHANNELS,
@@ -43,13 +43,6 @@ interface PublicationRow {
   claimed_at: string | null
   last_error: Record<string, unknown> | null
   idempotency_key: string
-}
-
-interface ContentRow {
-  id: string
-  body: string
-  subject: string | null
-  channel: string
 }
 
 // ---------------------------------------------------------------------------
