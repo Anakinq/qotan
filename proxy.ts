@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 
+import { matchesAnySecret, readProvidedCronSecret } from '@/lib/cron/secret'
+
 const PUBLIC_ROUTES = ['/auth/login', '/auth/signup']
 const API_PUBLIC_ROUTES = ['/api/auth/login', '/api/auth/signup', '/api/health']
 
@@ -21,6 +23,30 @@ export async function proxy(request: NextRequest) {
   // verifies the signature server-side (fail closed). Everything else under
   // /api/* stays authenticated.
   if (pathname === '/api/webhooks' || pathname.startsWith('/api/webhooks/')) {
+    return NextResponse.next()
+  }
+
+  // Scheduler routes (/api/cron/*) are invoked by an external scheduler, never
+  // by a browser, so they have no session cookie. They are reachable only when
+  // the request carries a secret matching one of the configured per-route cron
+  // secrets; the route handler then re-validates its own specific secret
+  // (defense in depth). Requests without a valid secret fail closed with 401.
+  //
+  // Values are referenced statically so the Edge runtime inlines them.
+  if (pathname === '/api/cron' || pathname.startsWith('/api/cron/')) {
+    const cronSecrets = [
+      process.env.CRON_CHANNELS_SECRET,
+      process.env.CRON_AUTOMATIONS_SECRET,
+      process.env.CRON_MARKETING_SECRET,
+      process.env.CRON_AUDIT_CLEANUP_SECRET,
+    ]
+    const provided = readProvidedCronSecret(request)
+    const authorized = await matchesAnySecret(provided, cronSecrets)
+
+    if (!authorized) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
     return NextResponse.next()
   }
 

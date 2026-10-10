@@ -4,6 +4,15 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-10-06 — Cron auth: shared helper, proxy allowlist, Bearer fallback
+**Context:** Task 1.3 requires `/api/cron/*` to be reachable only with the correct secret, and each cron route to validate its own secret consistently. Four routes each duplicated a local `constantTimeEqual`; `proxy.ts` did not bypass `/api/cron/*`, so unauthenticated sweeps were 401'd before reaching the route.
+**Decision:**
+- Extracted Node-side `constantTimeEqual` + `requireCronSecret(request, envVarName)` into `lib/cron/auth.ts`; all four cron routes now use it (own secret per route: `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET`).
+- Added an Edge-safe module `lib/cron/secret.ts` (`node:crypto`-free, uses Web Crypto) consumed by `proxy.ts`, which allows `/api/cron/*` only when the provided secret matches **any** configured cron secret; it still fails closed (401) otherwise and short-circuits before the session check.
+- The proxy only gates "some valid cron secret"; the route re-validates its own specific secret (defense in depth). Cross-route secret usage therefore passes the proxy but is rejected by the target route.
+- Added an `Authorization: Bearer <secret>` fallback (in addition to `x-qotan-cron-secret`) because Vercel Cron sends the `CRON_SECRET` env var as a Bearer token, not a custom header.
+- Caveat: Vercel Cron supplies a single `CRON_SECRET`. To drive all four routes through Vercel Cron, set each `CRON_*_SECRET` to the same value as Vercel's `CRON_SECRET`; to use distinct per-route secrets, use an external scheduler that can send `x-qotan-cron-secret` per route. Documented in MANUAL_TODO.md.
+
 ## D-2026-10-10-05 — Strict version of "confirm .env* files are gitignored"
 **Context:** `.gitignore` only ignored `.env*.local`; a bare `.env` or `.env.production` would have been tracked.
 **Decision:** Hardened `.gitignore` to ignore `.env`, `.env*.local`, and `.env.*`, with a negation `!.env.example` so the documented template stays tracked. No secret values were read or copied.

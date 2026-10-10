@@ -17,6 +17,7 @@ Ordered by priority. Nothing here blocks the autonomous work; these are things o
 5. **Configure the domain + SSL** in Vercel, then set `NEXT_PUBLIC_APP_URL` to the real domain **before** registering channel webhooks.
 6. **Start channel approvals early**: Meta WhatsApp business verification + app review + message-template approval takes days-to-weeks. Telegram needs none.
 7. **Confirm cron schedules** are active in the Vercel dashboard after deploy (channels, automations, marketing, audit-cleanup, briefing).
+   - Vercel Cron sends a single `Authorization: Bearer $CRON_SECRET`, not per-route headers. Simplest setup: set `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET` all to the same value as Vercel's `CRON_SECRET`. If you want distinct per-route secrets, use an external scheduler (cron-job.org, GitHub Actions, etc.) that can send the `x-qotan-cron-secret` header per job. `vercel.json` holds the schedules.
 8. **Enable Supabase backups + point-in-time recovery**, and document the restore procedure. Export all keys/secrets to a password manager.
 9. **Edit subscription prices** — the seeded plans use placeholder NGN amounts (see DECISIONS.md) and must be replaced with real prices before billing goes live.
 10. **Legal/ops**: publish privacy policy + terms; confirm data-processing notes (you store customer messages); set a support email in `platform_settings`.

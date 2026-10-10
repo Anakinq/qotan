@@ -18,14 +18,15 @@ Branch: `qotan-launch-prep`
 
 ## PHASE 0 — SAFETY SETUP
 
-- [x] 0.1 Git setup: confirmed `.env*.local` ignored, hardened `.gitignore` to ignore `.env`, `.env.*` (except `.env.example`); created branch `qotan-launch-prep` from `master`; existing uncommitted work committed in logical commits. — 2026-10-10
-- [x] 0.2 Created PROGRESS.md, DECISIONS.md, BLOCKED.md, MANUAL_TODO.md. — 2026-10-10
+- [x] 0.1 Git setup: confirmed `.env*.local` ignored, hardened `.gitignore` to ignore `.env`, `.env.*` (except `.env.example`); created branch `qotan-launch-prep` from `master`; existing uncommitted work committed in logical commits. — 2026-10-10 · `acfe7c0`
+- [x] 0.2 Created PROGRESS.md, DECISIONS.md, BLOCKED.md, MANUAL_TODO.md. — 2026-10-10 · `74cbdd0`
 - [x] 0.3 Quality gate baseline recorded above. — 2026-10-10
 
 ## PHASE 1 — LAUNCH BLOCKERS
 
-- [x] 1.1 Fix failing test `tests/integration/product-intelligence-route.test.ts`. Test was wrong (calendar-fragile fixed dates); code follows documented 90-day rule. Fixed test. — 2026-10-10
-- [x] 1.2 Fix 75 ESLint no-unused-vars errors (removed unused code; `_`-prefixed intentional params). Rule untouched. — 2026-10-10
+- [x] 1.1 Fix failing test `tests/integration/product-intelligence-route.test.ts`. Test was wrong (calendar-fragile fixed dates); code follows documented 90-day rule. Fixed test. — 2026-10-10 · `858fd8c`
+- [x] 1.2 Fix 75 ESLint no-unused-vars errors (removed unused code; `_`-prefixed intentional params). Rule untouched. — 2026-10-10 · `cb67944`
+- [x] 1.3 Cron: extracted shared `lib/cron/auth.ts` (+ edge-safe `lib/cron/secret.ts`); all four routes validate their own secret consistently; `proxy.ts` allowlists `/api/cron/*` only with a valid secret and fails closed; added `x-qotan-cron-secret` + `Authorization: Bearer` support; created `vercel.json` with schedules; added tests. — 2026-10-10
 - [ ] 1.3 Cron: proxy allowlist + per-route secret + vercel.json + tests
 - [ ] 1.4 First platform owner bootstrap script + docs
 - [ ] 1.5 Security headers in next.config.mjs

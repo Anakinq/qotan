@@ -1,18 +1,11 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { logger } from '@/lib/logger'
 import { runMarketingSweep } from '@/lib/marketing/scheduler'
+import { requireCronSecret } from '@/lib/cron/auth'
 
 export const dynamic = 'force-dynamic'
-
-function constantTimeEqual(a: string | null | undefined, b: string | null | undefined): boolean {
-  if (!a || !b) return false
-  const hashA = createHash('sha256').update(a).digest()
-  const hashB = createHash('sha256').update(b).digest()
-  return timingSafeEqual(hashA, hashB)
-}
 
 /**
  * Marketing sweep cron endpoint.
@@ -22,12 +15,8 @@ function constantTimeEqual(a: string | null | undefined, b: string | null | unde
  * drains the publication queue.
  */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_MARKETING_SECRET
-  const provided = request.headers.get('x-qotan-cron-secret')
-
-  if (!secret || !provided || !constantTimeEqual(provided, secret)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
+  const unauthorized = requireCronSecret(request, 'CRON_MARKETING_SECRET')
+  if (unauthorized) return unauthorized
 
   try {
     const admin = createAdminSupabaseClient()
