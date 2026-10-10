@@ -26,9 +26,8 @@ Branch: `qotan-launch-prep`
 
 - [x] 1.1 Fix failing test `tests/integration/product-intelligence-route.test.ts`. Test was wrong (calendar-fragile fixed dates); code follows documented 90-day rule. Fixed test. — 2026-10-10 · `858fd8c`
 - [x] 1.2 Fix 75 ESLint no-unused-vars errors (removed unused code; `_`-prefixed intentional params). Rule untouched. — 2026-10-10 · `cb67944`
-- [x] 1.3 Cron: extracted shared `lib/cron/auth.ts` (+ edge-safe `lib/cron/secret.ts`); all four routes validate their own secret consistently; `proxy.ts` allowlists `/api/cron/*` only with a valid secret and fails closed; added `x-qotan-cron-secret` + `Authorization: Bearer` support; created `vercel.json` with schedules; added tests. — 2026-10-10
-- [ ] 1.3 Cron: proxy allowlist + per-route secret + vercel.json + tests
-- [ ] 1.4 First platform owner bootstrap script + docs
+- [x] 1.3 Cron: extracted shared `lib/cron/auth.ts` (+ edge-safe `lib/cron/secret.ts`); all four routes validate their own secret consistently; `proxy.ts` allowlists `/api/cron/*` only with a valid secret and fails closed; added `x-qotan-cron-secret` + `Authorization: Bearer` support; created `vercel.json` with schedules; added tests. — 2026-10-10 · `faccbe6`
+- [x] 1.4 First platform-owner bootstrap: `lib/platform/bootstrap.ts` (testable core) + `scripts/bootstrap-platform-owner.ts` CLI (`npm run bootstrap:owner -- <email>`); idempotent, writes platform audit log; documented in MANUAL_TODO.md; 8 unit tests. — 2026-10-10
 - [ ] 1.5 Security headers in next.config.mjs
 - [ ] 1.6 Whapi in channel labels/dropdowns
 - [ ] 1.7 Consolidate owner suspend logic

@@ -4,6 +4,15 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-10-07 — Bootstrap owner: Node-native TS, logic in lib, no new dependency
+**Context:** Task 1.4 requires `scripts/bootstrap-platform-owner.ts` run via the service-role env to insert a `qotan_owner` and write a platform audit log. The repo has no `tsx`/`ts-node`/`dotenv` and MANUAL_TODO (stale) referenced `npx tsx`.
+**Decision:**
+- Runtime is Node v24, which strips TypeScript types natively, so the CLI runs with `node scripts/bootstrap-platform-owner.ts` — no new dependency and no network install. Env is loaded with Node's built-in `--env-file-if-exists=.env.local` (also no dotenv).
+- Kept the testable core (`bootstrapPlatformOwner`, `BootstrapError`) in `lib/platform/bootstrap.ts` operating on a narrow structural `BootstrapAdminClient` interface, so it is unit-tested against a fake client with no live Supabase (8 tests). The CLI is a thin wrapper that builds the real `@supabase/supabase-js` client and casts it.
+- Added `allowImportingTsExtensions: true` to `tsconfig.json` (valid with `noEmit`) so `tsc` accepts the explicit `.ts` import Node requires at runtime; verified `next build` does not strip the option.
+- The script is idempotent: an existing `platform_admins` row is reported and left untouched. A failed audit-log write still succeeds but returns `auditWarning` (the role grant is not rolled back, since that would leave an untracked owner).
+- Added `bootstrap:owner` npm script with `--disable-warning=MODULE_TYPELESS_PACKAGE_JSON` to silence Node's benign module-detection warning without adding `"type": "module"` project-wide.
+
 ## D-2026-10-10-06 — Cron auth: shared helper, proxy allowlist, Bearer fallback
 **Context:** Task 1.3 requires `/api/cron/*` to be reachable only with the correct secret, and each cron route to validate its own secret consistently. Four routes each duplicated a local `constantTimeEqual`; `proxy.ts` did not bypass `/api/cron/*`, so unauthenticated sweeps were 401'd before reaching the route.
 **Decision:**

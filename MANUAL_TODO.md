@@ -7,11 +7,12 @@ Ordered by priority. Nothing here blocks the autonomous work; these are things o
 ## Before launch
 
 1. **Apply database migrations.** In the production Supabase project, apply `supabase/migrations/001_*.sql` … through the latest new migration, in numeric order. Never run them against a shared/real DB from this agent.
-2. **Seed the first platform owner.** After deploying env vars and applying migrations, run the bootstrap script (added in task 1.4):
+2. **Seed the first platform owner.** After deploying env vars and applying migrations, run the bootstrap script (added in task 1.4). The target person must have signed up first (a `profiles` row must exist):
    ```
-   npx tsx scripts/bootstrap-platform-owner.ts <your-email@example.com>
+   npm run bootstrap:owner -- your-email@example.com
    ```
-   Requires `NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` in the environment. It inserts one `qotan_owner` row and writes a platform audit log. Do not run it more than once per owner.
+   (equivalent: `node --env-file-if-exists=.env.local scripts/bootstrap-platform-owner.ts your-email@example.com`)
+   Requires `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`) + `SUPABASE_SERVICE_ROLE_KEY` in the environment. It inserts one `qotan_owner` row and writes a platform audit log. Idempotent — safe to re-run; an existing platform role is left untouched. Do not share the service-role key.
 3. **Set Vercel environment variables** (Production + Preview) — see `docs/LAUNCH_GUIDE.md` for the full list. At minimum: Supabase URL/keys, `NEXT_PUBLIC_APP_URL`, AI provider key/model, and every cron secret.
 4. **Remove stale env vars from deployed environments** (they are unused by the code): `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `QOTAN_DEMO_BUSINESS_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`. Per-business channel secrets live in Supabase Vault, not env.
 5. **Configure the domain + SSL** in Vercel, then set `NEXT_PUBLIC_APP_URL` to the real domain **before** registering channel webhooks.
