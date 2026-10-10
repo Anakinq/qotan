@@ -4,6 +4,16 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-10-08 — Security headers: non-nonce CSP in next.config.mjs
+**Context:** Task 1.5 asks for CSP + five other headers without breaking the app, Supabase, or Vercel Analytics. The Next 16 docs offer nonce-based CSP (requires dynamic rendering for every page) or a static `headers()` config using `'unsafe-inline'`.
+**Decision:**
+- Use the `headers()` approach in `next.config.mjs` (all routes `/(.*)`), documented in this Next version's `dist/docs/.../content-security-policy.md` under "Without Nonces". Avoided nonces because they would force dynamic rendering of every page (kills static/CDN caching) — a large, unnecessary change.
+- `buildSecurityHeaders()` is exported separately so it is unit tested (6 tests) without booting Next.
+- CSP allows `'self'` + `'unsafe-inline'` for scripts/styles (Next emits inline hydration scripts), `'unsafe-eval'` only in development, and `upgrade-insecure-requests` only outside development (avoids dev/localhost noise).
+- `connect-src` allows `'self'`, `https/wss://*.supabase.co`, the Vercel Analytics endpoints, and the actual `NEXT_PUBLIC_SUPABASE_URL` origin derived at config load (for self-hosted Supabase); placeholders are ignored.
+- puter.js is a dependency but is imported nowhere yet; if Phase 7 wires a browser AI provider, CSP must be extended then (noted here).
+- Verified at runtime: `next start` returns all six headers and `/auth/login` answers 200.
+
 ## D-2026-10-10-07 — Bootstrap owner: Node-native TS, logic in lib, no new dependency
 **Context:** Task 1.4 requires `scripts/bootstrap-platform-owner.ts` run via the service-role env to insert a `qotan_owner` and write a platform audit log. The repo has no `tsx`/`ts-node`/`dotenv` and MANUAL_TODO (stale) referenced `npx tsx`.
 **Decision:**
