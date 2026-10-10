@@ -129,6 +129,8 @@ export interface BusinessContext {
   customerIntelligence: RetrievedCustomerIntelligence | null
 
   provenance: ProvenanceEntry[]
+
+  businessStateSummary?: import('./sources').BusinessStateSummary
 }
 
 export interface RetrievalSourceResult {

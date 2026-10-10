@@ -206,4 +206,56 @@ describe('formatBusinessContext', () => {
     // Delivery is only rendered when present, so absence should not produce a fake fee
     expect(text).not.toContain('delivery fee')
   })
+
+  it('renders businessStateSummary when present', () => {
+    const context = makeContext({
+      intent: 'UNKNOWN',
+      businessStateSummary: {
+        profileConfigured: true,
+        productCount: 3,
+        hoursConfigured: false,
+        deliveryConfigured: true,
+        paymentConfigured: false,
+        policyCount: 0,
+        faqCount: 2,
+      },
+    })
+    const text = formatBusinessContext(context)
+    expect(text).toContain('Business setup status')
+    expect(text).toContain('Profile: configured')
+    expect(text).toContain('Products: 3 configured')
+    expect(text).toContain('Opening hours: not configured')
+    expect(text).toContain('Delivery: configured')
+    expect(text).toContain('Payment methods: not configured')
+    expect(text).toContain('Policies: 0 configured')
+    expect(text).toContain('FAQs: 2 configured')
+  })
+
+  it('omits businessStateSummary when absent', () => {
+    const context = makeContext({ intent: 'UNKNOWN' })
+    const text = formatBusinessContext(context)
+    expect(text).not.toContain('Business setup status')
+  })
+
+  it('renders all-categories-configured summary', () => {
+    const context = makeContext({
+      businessStateSummary: {
+        profileConfigured: true,
+        productCount: 12,
+        hoursConfigured: true,
+        deliveryConfigured: true,
+        paymentConfigured: true,
+        policyCount: 3,
+        faqCount: 5,
+      },
+    })
+    const text = formatBusinessContext(context)
+    expect(text).toContain('Profile: configured')
+    expect(text).toContain('Products: 12 configured')
+    expect(text).toContain('Opening hours: configured')
+    expect(text).toContain('Delivery: configured')
+    expect(text).toContain('Payment methods: configured')
+    expect(text).toContain('Policies: 3 configured')
+    expect(text).toContain('FAQs: 5 configured')
+  })
 })

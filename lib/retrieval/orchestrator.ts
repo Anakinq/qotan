@@ -30,6 +30,7 @@ import {
   getOrderByNumber,
   getPaymentData,
   getBusinessProfileData,
+  getBusinessStateSummary,
   searchKnowledgeBundle,
   searchProducts,
 } from './sources'
@@ -43,6 +44,9 @@ export interface RetrieveContextInput {
   query: string
   customerId?: string | null
   now?: Date
+  /** When true and intent is UNKNOWN, a lightweight business-state summary is
+   *  attached to the context so the LLM can ground completeness questions. */
+  isManager?: boolean
 }
 
 function provenanceEntry(
@@ -219,6 +223,14 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     }
   }
 
+  // For every manager turn, attach a lightweight business-state summary so the
+  // LLM has structural grounding regardless of intent classification.  This is
+  // deliberately skipped for customer-facing turns (isManager is the gate).
+  let businessStateSummary: import('./sources').BusinessStateSummary | undefined
+  if (input.isManager) {
+    businessStateSummary = await getBusinessStateSummary(supabase, businessId)
+  }
+
   return {
     businessId: business.id,
     businessName: business.name,
@@ -246,5 +258,6 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     customerIntelligence: recommendationData?.customerIntelligence ?? null,
 
     provenance,
+    ...(businessStateSummary ? { businessStateSummary } : {}),
   }
 }

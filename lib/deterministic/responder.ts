@@ -22,7 +22,12 @@ import {
   buildOrderStatusResponse,
   buildOrderInformationResponse,
   buildGeneralBusinessResponse,
+  buildCatalogListResponse,
+  buildFilteredProductsResponse,
+  buildCalculationResponse,
+  buildAmbiguousProductClarification,
 } from './templates'
+import { detectPriceConstraint, detectQuantity } from '@/lib/retrieval/product-subintent'
 
 type Supabase = SupabaseClient
 
@@ -30,11 +35,55 @@ export async function respondDeterministically(
   admin: Supabase,
   input: DeterministicResponderInput
 ): Promise<DeterministicResponse> {
-  const { businessId, conversationId, customerId, message, intent, context } = input
+  const { businessId, conversationId, customerId, message, intent, context, productSubIntent } = input
 
-  logger.debug('Deterministic responder processing', { businessId, conversationId, intent, hasCustomer: Boolean(customerId) })
+  logger.debug('Deterministic responder processing', { businessId, conversationId, intent, productSubIntent, hasCustomer: Boolean(customerId) })
 
   try {
+    // Product sub-intent dispatch (takes precedence over generic intent for product queries)
+    if (productSubIntent) {
+      switch (productSubIntent) {
+        case 'CATALOG_BROWSE':
+          return buildCatalogListResponse(context.products)
+
+        case 'FILTER': {
+          const priceConstraint = detectPriceConstraint(message)
+          if (priceConstraint) {
+            let filtered = filterProductsByPrice(context.products, priceConstraint)
+            // For superlatives: sort by price and take the first result
+            if (priceConstraint.type === 'superlative' && filtered.length > 1) {
+              const sorted = [...filtered].sort((a, b) => a.price - b.price)
+              filtered = [sorted[0]]
+            }
+            return buildFilteredProductsResponse(filtered, priceConstraint)
+          }
+          // No price constraint detected — fall through to generic
+          break
+        }
+
+        case 'CALCULATION': {
+          // For now, show product price. Quantity display is informational;
+          // the template layer shows "X item(s) would be ₦Y".
+          if (context.products.length > 0) {
+            const quantity = detectQuantity(message)
+            if (quantity && context.products.length === 1) {
+              return buildCalculationResponse([{ product: context.products[0], quantity }])
+            }
+            // Multiple products or no quantity — fall through to price response
+          }
+          break
+        }
+
+        case 'AMBIGUOUS':
+          return buildAmbiguousProductClarification()
+
+        case 'SPECIFIC_LOOKUP':
+        default:
+          // Fall through to existing intent-based dispatch
+          break
+      }
+    }
+
     switch (intent) {
       case 'BUSINESS_HOURS':
         return buildOpeningHoursResponse(context.hours, context.isOpenNow)
@@ -110,13 +159,31 @@ export async function respondDeterministically(
   }
 }
 
+function filterProductsByPrice<T extends { price: number }>(
+  products: T[],
+  constraint: { type: string; value?: number },
+): T[] {
+  switch (constraint.type) {
+    case 'under':
+      return products.filter((p) => p.price < (constraint.value ?? Infinity))
+    case 'over':
+      return products.filter((p) => p.price > (constraint.value ?? 0))
+    case 'exact':
+      return products.filter((p) => p.price === constraint.value)
+    case 'superlative':
+      return products
+    default:
+      return products
+  }
+}
+
 export async function runDeterministicEngine(
   admin: Supabase,
   businessId: string,
   conversationId: string,
   customerId: string | null,
   message: string
-): Promise<DeterministicResponse> {
+): Promise<DeterministicResponse & { productSubIntent?: import('@/lib/retrieval/product-subintent').ProductSubIntent }> {
   const intent = classifyQuery(message)
 
   const context = await retrieveBusinessContext({
@@ -126,13 +193,22 @@ export async function runDeterministicEngine(
     customerId,
   })
 
-  return respondDeterministically(admin, {
-    businessId,
-    conversationId,
-    customerId,
-    message,
-    intent,
-    context,
-  })
+  // The sub-intent is computed during searchProducts() and carried on the
+  // BusinessContext. We extract it here to pass to the responder and to
+  // tryDeterministicResponse for the AMBIGUOUS early-return check.
+  const productSubIntent = (context as unknown as { productSubIntent?: import('@/lib/retrieval/product-subintent').ProductSubIntent }).productSubIntent
+
+  return {
+    ...await respondDeterministically(admin, {
+      businessId,
+      conversationId,
+      customerId,
+      message,
+      intent,
+      context,
+      productSubIntent,
+    }),
+    productSubIntent,
+  }
 }
 

@@ -17,6 +17,8 @@ import type {
   RetrievedRecommendation,
 } from './types'
 
+import type { BusinessStateSummary } from './sources'
+
 const SOURCE_LABELS: Record<string, string> = {
   products: 'Product',
   inventory: 'Inventory',
@@ -100,6 +102,19 @@ function formatCustomerIntelligence(intelligence: RetrievedCustomerIntelligence)
         .join(', ')}`,
     )
   }
+  return lines.join('\n')
+}
+
+function formatBusinessStateSummary(summary: BusinessStateSummary): string {
+  const lines = [
+    `- Profile: ${summary.profileConfigured ? 'configured' : 'not configured'}`,
+    `- Products: ${summary.productCount} configured`,
+    `- Opening hours: ${summary.hoursConfigured ? 'configured' : 'not configured'}`,
+    `- Delivery: ${summary.deliveryConfigured ? 'configured' : 'not configured'}`,
+    `- Payment methods: ${summary.paymentConfigured ? 'configured' : 'not configured'}`,
+    `- Policies: ${summary.policyCount} configured`,
+    `- FAQs: ${summary.faqCount} configured`,
+  ]
   return lines.join('\n')
 }
 
@@ -239,6 +254,11 @@ export function formatBusinessContext(context: BusinessContext): string {
 
   if (context.customerIntelligence) {
     lines.push(section('Customer intelligence', formatCustomerIntelligence(context.customerIntelligence)))
+    lines.push('')
+  }
+
+  if (context.businessStateSummary) {
+    lines.push(section('Business setup status', formatBusinessStateSummary(context.businessStateSummary)))
     lines.push('')
   }
 
