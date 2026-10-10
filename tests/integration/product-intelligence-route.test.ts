@@ -299,11 +299,17 @@ describe('GET /api/products/[id]/recommendations', () => {
 
 describe('GET /api/customers/[id]/intelligence', () => {
   it('computes metrics and segments from non-cancelled orders', async () => {
+    // Dates are relative to now: the segmentation rules are window-based
+    // (active = last purchase within 90 days), so fixed calendar dates would
+    // silently age out of the "active" window.
+    const now = Date.now()
+    const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString()
+
     db().customers.push(customerRow())
     db().orders.push(
-      orderRow({ id: 'o-1', total: 5000, created_at: '2026-07-01T10:00:00.000Z' }),
-      orderRow({ id: 'o-2', total: 3000, created_at: '2026-07-10T10:00:00.000Z' }),
-      orderRow({ id: 'o-3', total: 9999, status: 'cancelled', created_at: '2026-07-15T10:00:00.000Z' }),
+      orderRow({ id: 'o-1', total: 5000, created_at: daysAgo(20) }),
+      orderRow({ id: 'o-2', total: 3000, created_at: daysAgo(5) }),
+      orderRow({ id: 'o-3', total: 9999, status: 'cancelled', created_at: daysAgo(1) }),
     )
 
     const response = await customerIntelligenceGET(new Request(url('/customers/c-1/intelligence')), params('c-1'))
