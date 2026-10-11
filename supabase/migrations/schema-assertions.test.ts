@@ -683,7 +683,7 @@ describe('migration schema assertions', () => {
 
     for (const fn of ['connector_upsert_product', 'connector_upsert_customer', 'connector_upsert_inventory', 'connector_import_order']) {
       expect(sql).toContain(`create or replace function public.${fn}`)
-      expect(sql).toContain('language plpgsql')
+expect(sql).toContain('language sql')
       expect(sql).toMatch(new RegExp(`revoke execute on function public\\.${fn}\\w*\\([^)]*\\) from public, anon, authenticated`))
       expect(sql).toMatch(new RegExp(`grant execute on function public\\.${fn}\\w*\\([^)]*\\) to service_role`))
     }
@@ -1145,6 +1145,18 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('set search_path = public')
     expect(sql).toContain('revoke all on function public.check_owner_chat_confirmation_rate_limit(uuid) from public')
     expect(sql).toContain('grant execute on function public.check_owner_chat_confirmation_rate_limit(uuid) to service_role')
+  })
+
+  it('032 fixes is_platform_member EXECUTE privileges', () => {
+    const sql = readMigration('032_is_platform_member_fix.sql')
+
+    expect(sql).toContain('revoke execute on function public.is_platform_member(uuid) from public')
+    expect(sql).toContain('revoke execute on function public.is_platform_member(uuid) from anon')
+    expect(sql).toContain('revoke execute on function public.is_platform_member(uuid) from authenticated')
+    expect(sql).toContain('grant execute on function public.is_platform_member(uuid) to service_role')
+    expect(sql).toContain('language sql')
+    expect(sql).toContain('security definer')
+    expect(sql).toContain('set search_path = public')
   })
 
   it('verify.ts has Whapi verification probe', () => {

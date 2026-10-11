@@ -668,4 +668,4 @@ export interface MarketingPublication {
   updated_at: string
 }
 
-export type { TopicRule } from '@/lib/retrieval/types'
+export type { TopicRule, ScopeGuard } from '@/lib/retrieval/types'

@@ -11,7 +11,7 @@ Branch: `qotan-launch-prep`
 
 - `npm run typecheck` → **pass**
 - `npm run lint` → **pass** (was 75 errors, 0 warnings before Phase 1.2)
-- `npm test` → **1577 passed, 0 failed, 61 skipped** (122 files; 6 skipped files) — was 1576 passed / 1 failed before Phase 1.1
+- `npm test` → **1577 passed, 0 failed, 61 skipped** (140 files; 6 skipped files) — Phase 0 baseline restored
 - `npm run build` → **pass**
 
 ---
@@ -57,7 +57,7 @@ Branch: `qotan-launch-prep`
 ## PHASE 5 — TRUST AND CONTROL
 
 - [x] 5.1 Per-business `ai_reply_mode` (auto/approval/off) — 2026-10-11 · `e56e7a3`
-- [x] 5.2 Topic rules (always-handoff / never-discuss) — 2026-10-11 · `TBD`
+- [x] 5.2 Topic rules (always-handoff / never-discuss) — 2026-10-11 · `5d8a833`
 - [ ] 5.3 Scope guard
 - [ ] 5.4 "Why did it say that" reply provenance
 - [ ] 5.5 Auto handover on low confidence / frustration
@@ -91,6 +91,7 @@ Branch: `qotan-launch-prep`
 - [x] 9.4 Cron: review vercel.json, add CRON_BRIEFING_SECRET to docs, hourly briefing with timezone — 2026-10-11 · `f58dd25`
 - [x] 9.5 Briefing delivery: enqueue to owner's linked chat via outbound queue — 2026-10-11 · `8ed621a`
 - [x] 9.6 Go-live checklist: compute 4 items from real data — 2026-10-11 · `5156a09`
+- [x] 9.7 RPC audit and route security — Task 1 (SQL coverage) and Task 2 (route audit) complete
 - [ ] 9.7 Subscription billing: platform checkout + webhook + upgrade page
 - [ ] 9.8 Cost rates: extend MODEL_PRICING for .env.example models
 - [x] 9.9 Update MANUAL_TODO.md and FINAL_REPORT.md — 2026-10-11 · `63a7b82`

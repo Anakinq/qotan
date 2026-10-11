@@ -20,10 +20,37 @@ export interface ModelPricing {
 }
 
 export const MODEL_PRICING: Record<string, ModelPricing> = {
+  // OpenAI models
   'gpt-4o-mini': { inputPer1kUsd: 0.00015, outputPer1kUsd: 0.0006 },
   'gpt-4o': { inputPer1kUsd: 0.0025, outputPer1kUsd: 0.01 },
   'gpt-4.1-mini': { inputPer1kUsd: 0.0004, outputPer1kUsd: 0.0016 },
   'gpt-4.1': { inputPer1kUsd: 0.002, outputPer1kUsd: 0.008 },
+  // OpenRouter models (vendor-prefixed)
+  'openai/gpt-4o-mini': { inputPer1kUsd: 0.00015, outputPer1kUsd: 0.0006 },
+  'openai/gpt-4o': { inputPer1kUsd: 0.0025, outputPer1kUsd: 0.01 },
+  'openai/gpt-4-turbo': { inputPer1kUsd: 0.01, outputPer1kUsd: 0.03 },
+  'openai/gpt-4': { inputPer1kUsd: 0.03, outputPer1kUsd: 0.06 },
+  'openai/gpt-3.5-turbo': { inputPer1kUsd: 0.0005, outputPer1kUsd: 0.0015 },
+  // Anthropic models
+  'anthropic/claude-3.5-sonnet': { inputPer1kUsd: 0.003, outputPer1kUsd: 0.015 },
+  'anthropic/claude-3.5-haiku': { inputPer1kUsd: 0.00025, outputPer1kUsd: 0.00125 },
+  'anthropic/claude-3-opus': { inputPer1kUsd: 0.015, outputPer1kUsd: 0.075 },
+  'anthropic/claude-3-sonnet': { inputPer1kUsd: 0.003, outputPer1kUsd: 0.015 },
+  'anthropic/claude-3-haiku': { inputPer1kUsd: 0.00025, outputPer1kUsd: 0.00125 },
+  // Meta models
+  'meta-llama/llama-3.3-70b-instruct': { inputPer1kUsd: 0.0009, outputPer1kUsd: 0.0009 },
+  'meta-llama/llama-3.1-405b-instruct': { inputPer1kUsd: 0.003, outputPer1kUsd: 0.003 },
+  'meta-llama/llama-3.1-70b-instruct': { inputPer1kUsd: 0.0009, outputPer1kUsd: 0.0009 },
+  'meta-llama/llama-3.1-8b-instruct': { inputPer1kUsd: 0.00018, outputPer1kUsd: 0.00018 },
+  // Google models
+  'google/gemini-pro-1.5': { inputPer1kUsd: 0.0035, outputPer1kUsd: 0.0105 },
+  'google/gemini-flash-1.5': { inputPer1kUsd: 0.000075, outputPer1kUsd: 0.0003 },
+  // Mistral models
+  'mistralai/mistral-large': { inputPer1kUsd: 0.008, outputPer1kUsd: 0.024 },
+  'mistralai/mixtral-8x7b-instruct': { inputPer1kUsd: 0.0007, outputPer1kUsd: 0.0007 },
+  // Cohere models
+  'cohere/command-r-plus': { inputPer1kUsd: 0.003, outputPer1kUsd: 0.015 },
+  'cohere/command-r': { inputPer1kUsd: 0.0005, outputPer1kUsd: 0.0015 },
 }
 
 export const DEFAULT_MODEL_PRICING: ModelPricing = { inputPer1kUsd: 0.0005, outputPer1kUsd: 0.0015 }

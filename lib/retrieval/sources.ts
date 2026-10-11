@@ -23,6 +23,7 @@ import type {
   KnowledgeSearchResult,
   Order,
   TopicRule,
+  ScopeGuard,
 } from '@/lib/types/database'
 
 import type { RetrievedCustomer, RetrievedHoursDay, RetrievedKnowledgeItem, RetrievedOrder, RetrievedProduct } from './types'
@@ -573,4 +574,35 @@ export async function getTopicRules(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }))
+}
+
+/** Fetch scope guard configuration for a business (Phase 5.3). */
+export async function getScopeGuard(
+  supabase: Supabase,
+  businessId: string,
+): Promise<ScopeGuard | null> {
+  const { data, error } = await supabase
+    .from('ai_scope_guard')
+    .select('id, business_id, enabled, allowed_topics, blocked_topics, strictness, redirect_message, created_at, updated_at')
+    .eq('business_id', businessId)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(`Failed to fetch scope guard: ${error.message}`)
+  }
+
+  if (!data) return null
+
+  const row = data as Record<string, unknown>
+  return {
+    id: row.id as string,
+    businessId: row.business_id as string,
+    enabled: row.enabled as boolean,
+    allowedTopics: (row.allowed_topics as string[]) ?? [],
+    blockedTopics: (row.blocked_topics as string[]) ?? [],
+    strictness: row.strictness as 'low' | 'medium' | 'high',
+    redirectMessage: row.redirect_message as string,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+  }
 }

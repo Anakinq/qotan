@@ -33,6 +33,7 @@ import {
   searchKnowledgeBundle,
   searchProducts,
   getTopicRules,
+  getScopeGuard,
 } from './sources'
 import type { BusinessContext, ProvenanceEntry } from './types'
 
@@ -93,6 +94,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     knowledgeBundle,
     customer,
     topicRules,
+    scopeGuard,
   ] = await Promise.all([
     sources.includes('products') || sources.includes('inventory') ? searchProducts(supabase, businessId, query) : null,
     sources.includes('profile') ? getBusinessProfileData(supabase, businessId) : null,
@@ -108,6 +110,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
       ? getCustomerData(supabase, businessId, customerId)
       : null,
     getTopicRules(supabase, businessId),
+    getScopeGuard(supabase, businessId),
   ])
 
   let orders: Awaited<ReturnType<typeof getCustomerOrders>> = []
@@ -260,6 +263,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     customerIntelligence: recommendationData?.customerIntelligence ?? null,
 
     topicRules: topicRules ?? [],
+    scopeGuard: scopeGuard ?? null,
 
     provenance,
     ...(businessStateSummary ? { businessStateSummary } : {}),

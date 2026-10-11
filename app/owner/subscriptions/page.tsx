@@ -1,6 +1,7 @@
 import { Surface } from '@/components/ui/surface'
 import { getPlatformSubscriptions } from '@/lib/platform/queries'
 import { formatMoney } from '@/lib/utils'
+import { UpgradeButton } from '@/components/owner/UpgradeButton'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,6 +50,7 @@ export default async function SubscriptionsPage() {
                 <th className="py-1 pr-4">Seats</th>
                 <th className="py-1 pr-4">Trial</th>
                 <th className="py-1 pr-4">Subscribers</th>
+                <th className="py-1 pr-4">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -56,7 +58,7 @@ export default async function SubscriptionsPage() {
                 const code = String(plan.code)
                 const bucket = summary.byPlan.find((p) => p.code === code)
                 return (
-                  <tr key={code} className="border-t">
+<tr key={code} className="border-t">
                     <td className="py-1.5 pr-4">
                       <span className="font-medium">{String(plan.name)}</span>
                       {plan.is_default ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px]">default</span> : null}
@@ -68,6 +70,11 @@ export default async function SubscriptionsPage() {
                     <td className="py-1.5 pr-4">{limit(plan.max_team_seats)}</td>
                     <td className="py-1.5 pr-4">{Number(plan.trial_days ?? 0)}d</td>
                     <td className="py-1.5 pr-4">{bucket?.count ?? 0}</td>
+                    <td className="py-1.5 pr-4">
+                      {plan.code !== 'free_trial' && (
+                        <UpgradeButton planCode={code} planName={String(plan.name)} _planPriceNgn={Number(plan.price_ngn ?? 0)} />
+                      )}
+                    </td>
                   </tr>
                 )
               })}

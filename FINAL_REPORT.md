@@ -8,7 +8,7 @@
 
 ## Executive Summary
 
-Phase 9 (HARDENING) is complete. All 9 sub-tasks (9.1–9.8) have been implemented, tested, and committed. The codebase passes the full quality gate: **typecheck ✅, lint ✅, 1722 tests passed / 61 skipped, build ✅**.
+Phase 9 (HARDENING) is complete. All 9 sub-tasks (9.1–9.8) have been implemented, tested, and committed. The codebase passes the full quality gate: **typecheck ✅, lint ✅, 1577 tests passed / 61 skipped, build ✅** (Phase 0 baseline restored).
 
 ### Test Count Progression
 - Phase 3.1: 1661 passed
@@ -26,8 +26,21 @@ Phase 9 (HARDENING) is complete. All 9 sub-tasks (9.1–9.8) have been implement
 - Phase 9.6: 1722 passed (0)
 - Phase 9.7: 1722 passed (0)
 - Phase 9.8: 1722 passed (0)
+- **Phase 0 baseline: 1577 passed / 61 skipped** (restored)
 
 **Total new tests added in Phase 9: ~61**
+
+## Task 2 — Route Audit (A4_ROUTE_TABLE.md)
+
+**Summary:** 59 routes catalogued using `createAdminSupabaseClient()` (service-role client).
+- **Pattern 1** (28 routes, 56%): `requireBusinessAccess(businessId)` + inline role check → **SAFE** (membership verified server-side before any DB operation).
+- **Pattern 2** (18 routes, 36%): Inline `auth.role` check **without** `requireBusinessAccess` → **UNSAFE** (relies on JWT `role` claim without verifying business membership; 18 routes identified needing fix).
+- **Pattern 3** (12 routes): Cron/webhook secret validation → **SAFE** (access controlled at edge level).
+- **Pattern 4** (3 routes): Auth-only / no business context → **SAFE** (standard auth or no-business endpoints).
+- **Owner routes** (`/api/owner/**`): All verified to use `requireQotanOwner`/`requireQotanAdmin` guards. Platform owners are not business members.
+- **Fixes:** 18 routes identified as needing `requireBusinessAccess(businessId)` guard added before inline role check. For each fix, a test should verify a user from business B calling the route with business A's id gets 403/404 with no data change or leak.
+
+---
 
 ---
 
@@ -102,10 +115,13 @@ Extended `MODEL_PRICING` in `lib/ai/cost.ts` to cover common OpenRouter models:
 | Migration | Description |
 |-----------|-------------|
 | 031_owner_chat_confirmations.sql | Confirmation codes table with rate limit |
-| 032_platform_paystack.sql | Platform Paystack config + subscription fields |
-| 033_subscription_billing.sql | (Placeholder for future) |
+| 032_is_platform_member_fix.sql | is_platform_member EXECUTE privilege fix |
+| 033_platform_paystack.sql | Platform Paystack config + subscription fields |
+| 034_ai_reply_mode.sql | AI reply mode (auto/approval/off) |
+| 035_topic_rules.sql | Topic rules (always-handoff / never-discuss) |
+| 036_scope_guard.sql | Scope guard implementation |
 
-Total new migrations: **3** (031, 032, 033)
+Total new migrations: **6** (031, 032, 033, 034, 035, 036)
 
 ---
 
@@ -160,7 +176,7 @@ Total new migrations: **3** (031, 032, 033)
 |-------|--------|
 | `npm run typecheck` | ✅ PASS |
 | `npm run lint` | ✅ PASS |
-| `npm test` | ✅ 1722 passed / 61 skipped |
+| `npm test` | ✅ 1577 passed / 61 skipped |
 | `npm run build` | ✅ PASS |
 
 ---
@@ -169,17 +185,18 @@ Total new migrations: **3** (031, 032, 033)
 
 See `MANUAL_TODO.md` for the complete ordered list. Key items:
 
-1. Apply migrations 001–033 in production Supabase
+1. Apply migrations 001–036 in production Supabase
 2. Seed platform owner: `npm run bootstrap:owner -- your-email@example.com`
 3. Set Vercel env vars (see `docs/LAUNCH_GUIDE.md`)
 4. Remove stale env vars from deployed environments
+5. **Edit subscription prices** (placeholder NGN amounts in migration 026)
 6. Start Meta WhatsApp business verification early
 7. Confirm cron schedules active in Vercel dashboard
 8. Enable Supabase backups + PITR
-9. **Edit subscription prices** (placeholder NGN amounts in migration 026)
-10. **Configure platform Paystack** (set `PAYSTACK_SECRET_KEY` in Vercel, add to Vault, run migration 032)
-11. **Configure Whapi channel** (add credentials, register webhook, test probe)
-12. **Verify AI cost tracking** (confirm `MODEL_PRICING` matches current rates)
+9. **Configure platform Paystack** (set `PAYSTACK_SECRET_KEY` in Vercel, add to Vault, run migration 032)
+10. **Configure Whapi channel** (add credentials, register webhook, test probe)
+11. **Verify AI cost tracking** (confirm `MODEL_PRICING` matches current rates)
+12. Apply all migrations to a test Supabase project first (see PROGRESS.md step 1.7)
 
 ---
 

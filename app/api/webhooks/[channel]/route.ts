@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { requireBusinessAccess, isProtectedContext } from '@/lib/auth/route-protection'
 import { withCorrelation } from '@/lib/correlation'
 import { handleWebhookGet, handleWebhookPost } from '@/lib/channels/providers/ingress'
 import { AppError } from '@/lib/errors'
@@ -27,7 +28,14 @@ export const GET = withCorrelation(async (request: Request, { params }: { params
   try {
     const { channel } = await params
     const businessId = new URL(request.url).searchParams.get('businessId')
+
     if (!businessId) {
+      return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
+    }
+
+    const auth = await requireBusinessAccess(businessId)
+    if (!isProtectedContext(auth)) return auth
+    if (!auth) {
       return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
     }
 
@@ -55,7 +63,14 @@ export const POST = withCorrelation(async (request: Request, { params }: { param
   try {
     const { channel } = await params
     const businessId = new URL(request.url).searchParams.get('businessId')
+
     if (!businessId) {
+      return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
+    }
+
+    const auth = await requireBusinessAccess(businessId)
+    if (!isProtectedContext(auth)) return auth
+    if (!auth) {
       return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
     }
 

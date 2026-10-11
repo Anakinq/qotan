@@ -105,6 +105,19 @@ export interface TopicRule {
   updatedAt: string
 }
 
+/** Scope guard configuration (Phase 5.3). */
+export interface ScopeGuard {
+  id: string
+  businessId: string
+  enabled: boolean
+  allowedTopics: string[]
+  blockedTopics: string[]
+  strictness: 'low' | 'medium' | 'high'
+  redirectMessage: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface RetrievedHoursDay {
   dayOfWeek: number
   openTime: string | null
@@ -144,6 +157,8 @@ export interface BusinessContext {
   provenance: ProvenanceEntry[]
 
   businessStateSummary?: import('./sources').BusinessStateSummary
+
+  scopeGuard: ScopeGuard | null
 }
 
 export interface RetrievalSourceResult {
