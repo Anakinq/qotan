@@ -1,5 +1,6 @@
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
-import { getPlatformMetrics } from '@/lib/platform/queries'
+import { getPlatformMetrics, getPlatformSubscriptions } from '@/lib/platform/queries'
+import { formatMoney } from '@/lib/utils'
 import { Surface } from '@/components/ui/surface'
 import Link from 'next/link'
 
@@ -13,6 +14,7 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
   const { period } = await searchParams
   const p = (period as 'today'|'7d'|'30d'|'90d'|'all') ?? '30d'
   const m = await getPlatformMetrics(p)
+  const { summary: subs } = await getPlatformSubscriptions()
   const admin = createAdminSupabaseClient()
   const { data: recentBiz } = await admin.from('businesses').select('id,name,status,created_at').order('created_at', { ascending: false }).limit(5)
   const { data: recentConv } = await admin.from('ai_conversations').select('id,business_id,status,created_at').order('created_at', { ascending: false }).limit(5)
@@ -52,7 +54,10 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
           </ul>
           <div className="mt-4 rounded bg-muted p-2 text-xs">
             <p className="font-semibold">Revenue</p>
-            <p className="text-muted-foreground">Billing not yet integrated — showing “Not available”. Required: subscriptions table + Paystack webhooks. Current MRR: —</p>
+            <p className="text-muted-foreground">
+              MRR: {formatMoney(subs.mrrNgn)} • {subs.active} active • {subs.trials} trials • {subs.pastDue} past due.{' '}
+              <Link href="/owner/subscriptions" className="text-primary hover:underline">Manage subscriptions →</Link>
+            </p>
           </div>
         </Surface>
       </div>

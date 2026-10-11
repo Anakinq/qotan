@@ -26,6 +26,7 @@ import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/
 import { buildSystemPrompt } from '@/lib/ai/prompts'
 import { createGateway } from '@/lib/ai/gateway'
 import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/lib/ai/rate-limit'
+import { assertWithinPlan, type PlanGateResult } from '@/lib/subscriptions'
 import { AiProviderError, type AiGenerateRequest, type AiProvider } from '@/lib/ai/types'
 import { runDeterministicEngine } from '@/lib/deterministic/responder'
 import type { DeterministicResponse } from '@/lib/deterministic/types'
@@ -72,6 +73,16 @@ export class AiRateLimitedError extends AppError {
   }
 }
 
+export class AiPlanLimitError extends AppError {
+  constructor(message?: string) {
+    super(message ?? 'Your plan limit has been reached. Upgrade your plan to continue.', {
+      statusCode: 402,
+      code: 'AI_PLAN_LIMIT',
+    })
+    this.name = 'AiPlanLimitError'
+  }
+}
+
 export interface AgentTurnInput {
   businessId: string
   conversationId: string
@@ -105,6 +116,11 @@ export interface AgentServiceDeps {
   modelConfig: AiModelConfig
   historyLimit: number
   rateLimiter: ConversationRateLimiter
+  /**
+   * Plan gate for the `ai_messages` resource. Optional so unit tests can run
+   * without a subscriptions catalog; when absent the gate is skipped.
+   */
+  assertPlan?: (admin: SupabaseClient, businessId: string) => Promise<PlanGateResult>
 }
 
 export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
@@ -113,6 +129,7 @@ export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
     modelConfig: getAiModelConfig(env),
     historyLimit: getHistoryMessageLimit(env),
     rateLimiter: defaultConversationRateLimiter,
+    assertPlan: (admin, businessId) => assertWithinPlan(admin, { businessId, resource: 'ai_messages' }),
   }
 }
 
@@ -557,6 +574,14 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     throw new AiRateLimitedError(rateLimit.retryAfterSeconds)
   }
 
+  if (deps.assertPlan) {
+    const planGate = await deps.assertPlan(context.admin, input.businessId)
+    if (!planGate.allowed) {
+      logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_PLAN_LIMIT', { businessId: input.businessId, conversationId: input.conversationId })
+      throw new AiPlanLimitError(planGate.message)
+    }
+  }
+
   const userInsert = await supabase
     .from('ai_messages')
     .insert({ conversation_id: input.conversationId, business_id: input.businessId, role: 'user', content: input.message, metadata: {} })
@@ -858,6 +883,14 @@ export async function* streamAgentTurn(
   if (!rateLimit.allowed) {
     logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_RATE_LIMITED', { businessId: input.businessId, conversationId: input.conversationId })
     throw new AiRateLimitedError(rateLimit.retryAfterSeconds)
+  }
+
+  if (deps.assertPlan) {
+    const planGate = await deps.assertPlan(context.admin, input.businessId)
+    if (!planGate.allowed) {
+      logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_PLAN_LIMIT', { businessId: input.businessId, conversationId: input.conversationId })
+      throw new AiPlanLimitError(planGate.message)
+    }
   }
 
   const userInsert = await supabase

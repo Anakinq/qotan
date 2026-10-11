@@ -32,7 +32,7 @@ export type InsertInterceptor = (
   payload: Record<string, unknown>,
 ) => { data?: unknown; error?: { code?: string; message: string } } | null
 
-type Filter = { key: string; value: unknown; op: 'eq' | 'in' | 'is' | 'lt' | 'gt' }
+type Filter = { key: string; value: unknown; op: 'eq' | 'in' | 'is' | 'lt' | 'gt' | 'gte' | 'lte' }
 
 function matches(row: FakeRow, filters: Filter[]): boolean {
   return filters.every((filter) => {
@@ -42,6 +42,8 @@ function matches(row: FakeRow, filters: Filter[]): boolean {
     }
     if (filter.op === 'lt') return (row[filter.key] as string | number) < (filter.value as string | number)
     if (filter.op === 'gt') return (row[filter.key] as string | number) > (filter.value as string | number)
+    if (filter.op === 'gte') return (row[filter.key] as string | number) >= (filter.value as string | number)
+    if (filter.op === 'lte') return (row[filter.key] as string | number) <= (filter.value as string | number)
     return row[filter.key] === filter.value
   })
 }
@@ -86,6 +88,16 @@ export function createFakeSupabase(
 
     gt(key: string, value: unknown) {
       this.filters.push({ key, value, op: 'gt' })
+      return this
+    }
+
+    gte(key: string, value: unknown) {
+      this.filters.push({ key, value, op: 'gte' })
+      return this
+    }
+
+    lte(key: string, value: unknown) {
+      this.filters.push({ key, value, op: 'lte' })
       return this
     }
 
@@ -190,7 +202,7 @@ export function createFakeSupabase(
     ): Promise<unknown> {
       if (this.mode === 'query') {
         const rows = this.resolveQuery()
-        return Promise.resolve({ data: rows, error: null }).then(onFulfilled, onRejected)
+        return Promise.resolve({ data: rows, error: null, count: rows.length }).then(onFulfilled, onRejected)
       }
       if (this.mode === 'update') {
         return Promise.resolve(this.applyUpdate()).then(onFulfilled, onRejected)

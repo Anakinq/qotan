@@ -1024,4 +1024,18 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('grant execute on function public.confirm_order_stock(uuid, uuid) to service_role')
     expect(sql).not.toContain('grant execute on function public.confirm_order_stock(uuid, uuid) to authenticated')
   })
+
+  it('026 adds plans + subscriptions with a seeded default and trial autoprovision', () => {
+    const sql = readMigration('026_subscriptions.sql')
+
+    expect(sql).toContain('create table if not exists public.plans')
+    expect(sql).toContain('create table if not exists public.subscriptions')
+    expect(sql).toContain('uq_subscriptions_active_business')
+    expect(sql).toContain("('free_trial'")
+    expect(sql).toContain("('starter'")
+    expect(sql).toContain("('growth'")
+    expect(sql).toContain('create or replace function public.start_default_subscription')
+    expect(sql).toContain('after insert on public.businesses')
+    expect(sql).toContain('enable row level security')
+  })
 })
