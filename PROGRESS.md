@@ -93,4 +93,4 @@ Branch: `qotan-launch-prep`
 - [x] 9.6 Go-live checklist: compute 4 items from real data — 2026-10-11 · `5156a09`
 - [ ] 9.7 Subscription billing: platform checkout + webhook + upgrade page
 - [ ] 9.8 Cost rates: extend MODEL_PRICING for .env.example models
-- [ ] 9.9 Update MANUAL_TODO.md and FINAL_REPORT.md
+- [x] 9.9 Update MANUAL_TODO.md and FINAL_REPORT.md — 2026-10-11 · `63a7b82`
