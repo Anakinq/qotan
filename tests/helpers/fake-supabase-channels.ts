@@ -18,6 +18,7 @@ export interface FakeChannelStore {
   conversations: FakeRow[]
   customers: FakeRow[]
   auditLogs: FakeRow[]
+  ownerChatLinks: FakeRow[]
   /** secretId -> secret */
   secrets: Map<string, string>
   now: () => string
@@ -96,6 +97,7 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
     conversations: [],
     customers: [],
     auditLogs: [],
+    ownerChatLinks: [],
     secrets: new Map(),
     now,
     queryErrors: {},
@@ -115,6 +117,8 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
         return store.customers
       case 'integration_audit_logs':
         return store.auditLogs
+      case 'owner_chat_links':
+        return store.ownerChatLinks
       default:
         throw new Error(`Fake client has no table "${table}".`)
     }
@@ -147,7 +151,7 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
   }
 
   class Chain implements FakeChain {
-    private filters: Array<{ field: string; value: unknown }> = []
+    private filters: Array<{ field: string; value: unknown; op?: 'eq' | 'is' | `not_${string}` }> = []
     private orderField: string | null = null
     private orderAscending = true
     private columns = '*'
@@ -164,6 +168,16 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
 
     eq(field: string, value: unknown) {
       this.filters.push({ field, value })
+      return this
+    }
+
+    is(field: string, value: unknown) {
+      this.filters.push({ field, value, op: 'is' })
+      return this
+    }
+
+    not(field: string, op: string, value: unknown) {
+      this.filters.push({ field, value, op: `not_${op}` })
       return this
     }
 
@@ -189,7 +203,18 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
     }
 
     private matches(row: FakeRow): boolean {
-      return this.filters.every((filter) => row[filter.field] === filter.value)
+      return this.filters.every((filter) => {
+        if (filter.op === 'is') {
+          return row[filter.field] === filter.value
+        }
+        if (filter.op?.startsWith('not_')) {
+          const op = filter.op.slice(4)
+          if (op === 'eq') return row[filter.field] !== filter.value
+          if (op === 'is') return row[filter.field] !== filter.value
+          return row[filter.field] !== filter.value
+        }
+        return row[filter.field] === filter.value
+      })
     }
 
     private async execute(): Promise<{ rows: FakeRow[]; error: { code: string; message: string } | null }> {

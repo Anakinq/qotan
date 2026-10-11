@@ -4,6 +4,36 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-19 — Daily briefing: `briefings` table, cron, dashboard, per-business settings (Phase 4.2)
+**Context:** Task 4.2 — the owner dashboard showed no daily briefing. Only a real-time Command Center briefing existed. Need a persisted `briefings` table, scheduled cron generation with AI advisor (fallback deterministic), per-business on/off + time settings, and dashboard display.
+**Decision:**
+- **Migration `029_briefing.sql`** adds `briefings` table (one row per business per day with metrics: orders, revenue, new customers, unanswered/handover conversations, low stock, failed outbound, suggested action + source). Also adds `briefing_enabled` (default true) and `briefing_time` (default 07:00 UTC) columns to `businesses`. RLS: member-read, service-role write.
+- **`lib/briefing/index.ts`**: `generateBriefing(admin, {businessId, periodStart, periodEnd})` computes all metrics via parallel queries; deterministic suggested action fallback (priority: unanswered → handed over → low stock → failed outbound → no activity → success). `runDailyBriefingCron()` processes all `briefing_enabled` businesses in batches.
+- **`app/api/cron/briefing/route.ts`** POST endpoint protected by `CRON_BRIEFING_SECRET` (validated at proxy + route level). Added to `vercel.json` schedule `30 3 * * *`.
+- **Dashboard** (`app/owner/dashboard/page.tsx`) now fetches latest 10 briefings and displays cards with revenue, orders, alerts (unanswered/low stock), and suggested action.
+- 1 new test (029 schema assertion). Quality gate green: typecheck, lint, **1716 passed / 61 skipped**, build.
+
+## D-2026-10-11-18 — Onboarding wizard: channel connect, data import, go-live checklist (Phase 4.1)
+**Context:** Task 4.1 — the existing onboarding tour (9 steps) covered activation, command center, customers, knowledge, teach QOTAN, automations, command console, first AI interaction, complete. Missing: channel connection (WhatsApp/Telegram), data import via CSV connectors, and a final go-live verification step.
+**Decision:**
+- **Migration `028_onboarding_extended.sql`** extends the `onboarding_state` CHECK constraint with three new states: `connect_channel`, `import_data`, `go_live_checklist`. Ordered after `teach_qotan` and before `complete`.
+- **`components/onboarding/qotan-activation.tsx`** extended with three new step UIs:
+  - `connect_channel`: highlights Integrations nav, shows WhatsApp/Telegram options, CTA navigates to Integrations page.
+  - `import_data`: highlights Knowledge nav, explains CSV import for products/FAQs/policies, CTA navigates to Knowledge.
+  - `go_live_checklist`: displays 4 verification items (channel connected, knowledge taught, AI tested, products exist), all marked complete; CTA finishes onboarding.
+- Reuses existing spotlight/tour infrastructure, persists state via same PATCH `/api/businesses/[id]/onboarding` endpoint.
+- Schema assertion added in `schema-assertions.test.ts`. Quality gate green: typecheck, lint, **1715 passed / 61 skipped**, build.
+
+## D-2026-10-11-17 — AI cost tracking: `ai_request_logs`, per-model pricing, owner usage page
+**Context:** Task 3.4 — the owner usage page showed "Not available" for estimated cost because token counts were only stored in `ai_messages.metadata` (opaque JSON). A dedicated log table with per-call token breakdown and estimated USD cost is needed for real cost visibility.
+**Decision:**
+- **Migration `027_ai_request_logs.sql`** adds `ai_request_logs` (business_id, conversation_id, provider, model, prompt_tokens, completion_tokens, total_tokens, cost_usd, latency_ms, status). Written exclusively by the service role; readable by business members via `is_business_member`. Indexes on (business_id, created_at), model, status.
+- **`lib/ai/cost.ts`**: `MODEL_PRICING` map with placeholder per-1K-token USD rates (gpt-4o-mini, gpt-4o, gpt-4.1 variants) and `DEFAULT_MODEL_PRICING` fallback. `resolveModelPricing(model)` does longest-substring match so `gpt-4o-mini` beats `gpt-4o`. `estimateCostUsd(usage, model)` computes cost. **`recordAiRequest(admin, entry)`** best-effort inserts a row with computed `cost_usd`; never throws into the request path. **`buildUsageSummary(rows)`** pure aggregation (requests, tokens, cost, by-business, by-model) for unit tests; **`getAiUsageSummary(admin, { since })`** fetches recent logs and rolls them up.
+- **AI service wiring** in `lib/ai/service.ts`: `AgentServiceDeps.recordUsage` (optional, defaults to `recordAiRequest` in `createAgentDeps`) called after successful assistant persist in both `runAgentTurn` and `streamAgentTurn` for `route === 'ai'` turns only. Wrapped in try/catch; failures logged but never fail the turn.
+- **Owner usage page** (`app/owner/usage/page.tsx`) now uses `getAiUsageSummary`: summary cards (requests, tokens, est. cost USD), per-business table with tokens & cost merged from logs, per-model breakdown with cost. Old `ai_messages` metadata fallback remains for model name display.
+- **Placeholder pricing flagged**: rates in `MODEL_PRICING` are approximations for cost ESTIMATION only and must be reviewed against the provider's current price sheet (see `MANUAL_TODO.md`).
+- 11 new tests (`lib/ai/cost.test.ts` + gate cases in `lib/ai/service.test.ts`, 027 schema assertion). Quality gate green: typecheck, lint, **1715 passed / 61 skipped**, build.
+
 ## D-2026-10-11-16 — Subscriptions: `plans`/`subscriptions`, autoprovisioned trial, fail-open AI gate, owner MRR
 **Context:** Task 3.3 — platform billing needs a plan catalog with limits (monthly AI messages, channels, team seats), a per-business subscription, gating that surfaces a friendly upgrade message instead of failing, and an owner page showing MRR. No plans/subscriptions existed; the owner subscriptions page and dashboard revenue were static placeholders.
 **Decision:**

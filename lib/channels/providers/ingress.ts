@@ -33,6 +33,8 @@ import { ingestInboundMessage } from '@/lib/channels/ingest'
 import { getChannel } from '@/lib/channels/registry'
 import { getChannelSecret } from '@/lib/channels/secrets'
 import type { ChannelConnectionLike, ChannelDb, ChannelType } from '@/lib/channels/types'
+import { getOwnerChatLinkByExternal } from '@/lib/owner-chat'
+import { executeOwnerCommand, parseOwnerCommand } from '@/lib/owner-chat/commands'
 
 import { registerConcreteChannelAdapters } from './index'
 import { isMetaChannel, metaPayloadConnectionMismatch, verifyHubChallenge } from './meta/security'
@@ -128,6 +130,47 @@ export async function handleWebhookPost(
 
   let accepted = 0
   for (const message of messages) {
+    // Check if this is an owner chat message (only for telegram/whatsapp)
+    if ((message.channel === 'telegram' || message.channel === 'whatsapp') && message.text) {
+      const ownerLink = await getOwnerChatLinkByExternal(admin, message.channel, message.senderId)
+      if (ownerLink && ownerLink.businessId === businessId) {
+        // Update last_used_at
+        await admin.from('owner_chat_links').update({ last_used_at: new Date().toISOString() }).eq('id', ownerLink.id)
+
+        // Parse and execute owner command
+        const { command, args } = parseOwnerCommand(message.text)
+        if (command) {
+          const result = await executeOwnerCommand(admin, {
+            command,
+            args,
+            businessId,
+            ownerUserId: ownerLink.ownerUserId,
+            linkId: ownerLink.id,
+            confirmation: false,
+          })
+
+          // Send response back via outbound queue
+          const { enqueueOperatorChannelOutbound } = await import('@/lib/channels/outbound/queue')
+          await enqueueOperatorChannelOutbound(admin, {
+            businessId,
+            channelConnectionId: ownerLink.channelConnectionId,
+            channel: ownerLink.channel,
+            channelIdentityId: ownerLink.channelIdentityId,
+            conversationId: '', // Will be resolved by the queue
+            clientMessageId: crypto.randomUUID(),
+            messageType: 'text',
+            text: result.text,
+          })
+
+          // If command requires confirmation, don't count as accepted for AI processing
+          if (!result.requiresConfirmation) {
+            accepted += 1
+          }
+          continue
+        }
+      }
+    }
+
     const result = await ingestInboundMessage(admin, { businessId, message })
     if (result.status === 'accepted') {
       accepted += 1
