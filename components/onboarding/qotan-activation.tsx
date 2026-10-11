@@ -113,6 +113,8 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
   const [aiResponse, setAiResponse] = useState('')
   const [aiError, setAiError] = useState<string | null>(null)
   const [aiConversationId, setAiConversationId] = useState<string | null>(null)
+  const [goLiveChecks, setGoLiveChecks] = useState<{ id: string; label: string; passed: boolean }[]>([])
+  const [goLiveLoading, setGoLiveLoading] = useState(false)
 
   const coreState: CoreState = useMemo(() => {
     if (step === 'activating') return 'thinking'
@@ -201,6 +203,26 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
     if (typeof window === 'undefined') return false
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches
   }, [])
+
+  // Fetch go-live checklist when step becomes active
+  useEffect(() => {
+    if (step === 'go_live_checklist') {
+      setGoLiveLoading(true)
+      fetch(`/api/business/go-live-checklist?businessId=${encodeURIComponent(businessId)}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.ok && data.data) {
+            setGoLiveChecks(data.data.checks)
+          }
+        })
+        .catch(err => {
+          console.error('Failed to fetch go-live checklist', err)
+        })
+        .finally(() => {
+          setGoLiveLoading(false)
+        })
+    }
+  }, [step, businessId])
 
   async function handleTeach() {
     if (!teachInput.trim()) return
@@ -525,23 +547,31 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
               <h2 className="text-base font-semibold">Final check before going live.</h2>
               <p className="text-sm leading-6 text-muted-foreground">Make sure everything is set up and test one more time.</p>
               <div className="space-y-2 text-xs">
-                {[
-                  { id: 'channel', label: 'Messaging channel connected', check: () => true },
-                  { id: 'knowledge', label: 'At least one knowledge item taught', check: () => true },
-                  { id: 'ai_test', label: 'AI responded successfully', check: () => !!aiResponse },
-                  { id: 'products', label: 'Products catalog has items', check: () => true },
-                ].map((item) => (
-                  <div key={item.id} className="flex items-center gap-2">
-                    <span className="size-4 rounded border border-success/30 bg-success/10 grid place-items-center text-success">
-                      <CheckCircle2 className="size-2.5" />
-                    </span>
-                    <span>{item.label}</span>
+                {goLiveLoading ? (
+                  <div className="flex items-center gap-2">
+                    <span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                    <span className="text-muted-foreground">Loading checklist...</span>
                   </div>
-                ))}
+                ) : (
+                  goLiveChecks.map((item) => (
+                    <div key={item.id} className="flex items-center gap-2">
+                      <span className={`size-4 rounded border grid place-items-center ${item.passed ? 'border-success/30 bg-success/10 text-success' : 'border-destructive/30 bg-destructive/10 text-destructive'}`}>
+                        {item.passed ? (
+                          <CheckCircle2 className="size-2.5" />
+                        ) : (
+                          <span className="size-2.5">✕</span>
+                        )}
+                      </span>
+                      <span>{item.label}</span>
+                    </div>
+                  ))
+                )}
               </div>
               <div className="flex justify-between pt-2">
                 <button onClick={goNext} className="text-xs text-muted-foreground underline">Go back</button>
-                <button onClick={goNext} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground">Go live <ChevronRight className="size-4" /></button>
+                <button onClick={goNext} disabled={goLiveLoading || goLiveChecks.some(c => !c.passed)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground disabled:opacity-50">
+                  Go live <ChevronRight className="size-4" />
+                </button>
               </div>
             </div>
           )}
