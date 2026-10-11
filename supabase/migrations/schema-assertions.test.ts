@@ -1038,4 +1038,21 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('after insert on public.businesses')
     expect(sql).toContain('enable row level security')
   })
+
+  it('027 adds ai_request_logs for cost tracking', () => {
+    const sql = readMigration('027_ai_request_logs.sql')
+
+    expect(sql).toContain('create table if not exists public.ai_request_logs')
+    expect(sql).toContain('prompt_tokens integer not null default 0')
+    expect(sql).toContain('completion_tokens integer not null default 0')
+    expect(sql).toContain('total_tokens integer not null default 0')
+    expect(sql).toContain('cost_usd numeric(14,6) not null default 0')
+    expect(sql).toContain('status text not null default')
+    expect(sql).toContain('idx_ai_request_logs_business_created')
+    expect(sql).toContain('idx_ai_request_logs_model')
+    expect(sql).toContain('enable row level security')
+    expect(sql).toContain('ai_request_logs viewable to business members')
+    expect(sql).toContain('grant select on public.ai_request_logs to authenticated')
+    expect(sql).toContain('grant all on public.ai_request_logs to service_role')
+  })
 })

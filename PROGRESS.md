@@ -45,7 +45,7 @@ Branch: `qotan-launch-prep`
 
 - [x] 3.1 In-chat payments (per-business Paystack in Vault + `create_payment_link` tool) — 2026-10-11 · `4888e46`
 - [x] 3.2 Paystack webhook (signature, idempotency, verify, RPC mark paid) — 2026-10-11 · `2f787bf`
-- [ ] 3.3 Subscriptions (plans/subscriptions tables, plan gating, owner page, MRR)
+- [x] 3.3 Subscriptions (plans/subscriptions tables, plan gating, owner page, MRR) — 2026-10-11 · `26959e9`
 - [ ] 3.4 AI cost tracking (`ai_request_logs` + owner usage)
 
 ## PHASE 4 — ONBOARDING, BRIEFING, OWNER-BY-CHAT

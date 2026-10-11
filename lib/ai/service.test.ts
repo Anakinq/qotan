@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   AiDisabledError,
   AiNotConfiguredError,
+  AiPlanLimitError,
   AiRateLimitedError,
   runAgentTurn,
   type AgentTurnContext,
@@ -305,6 +306,36 @@ describe('runAgentTurn orchestration', () => {
     await expect(
       runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
     ).rejects.toThrow(AiRateLimitedError)
+  })
+
+  it('blocks a turn when the plan gate denies it', async () => {
+    const assertPlan = vi.fn(async () => ({
+      allowed: false,
+      resource: 'ai_messages' as const,
+      planCode: 'starter',
+      planName: 'Starter',
+      limit: 3,
+      current: 3,
+      reason: 'limit_reached' as const,
+      message: 'Upgrade to keep chatting.',
+    }))
+    const deps = { ...context().deps, assertPlan }
+
+    await expect(
+      runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
+    ).rejects.toThrow(AiPlanLimitError)
+    expect(assertPlan).toHaveBeenCalledWith(expect.anything(), 'b-1')
+  })
+
+  it('runs the turn when the plan gate allows it', async () => {
+    const assertPlan = vi.fn(async () => ({ allowed: true, resource: 'ai_messages' as const, planCode: 'starter', planName: 'Starter', limit: 3, current: 1 }))
+    const deps = { ...context().deps, assertPlan }
+
+    const result = await runAgentTurn(
+      { ...context(), deps },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'Do you deliver?' },
+    )
+    expect(result.response.text).toBeTruthy()
   })
 
   it('retries transient provider failures within the retry budget', async () => {

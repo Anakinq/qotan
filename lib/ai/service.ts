@@ -27,6 +27,7 @@ import { buildSystemPrompt } from '@/lib/ai/prompts'
 import { createGateway } from '@/lib/ai/gateway'
 import { defaultConversationRateLimiter, type ConversationRateLimiter } from '@/lib/ai/rate-limit'
 import { assertWithinPlan, type PlanGateResult } from '@/lib/subscriptions'
+import { recordAiRequest, type AiRequestLogEntry } from '@/lib/ai/cost'
 import { AiProviderError, type AiGenerateRequest, type AiProvider } from '@/lib/ai/types'
 import { runDeterministicEngine } from '@/lib/deterministic/responder'
 import type { DeterministicResponse } from '@/lib/deterministic/types'
@@ -121,6 +122,11 @@ export interface AgentServiceDeps {
    * without a subscriptions catalog; when absent the gate is skipped.
    */
   assertPlan?: (admin: SupabaseClient, businessId: string) => Promise<PlanGateResult>
+  /**
+   * AI usage recorder. Optional so unit tests can run without the cost module;
+   * when absent the recording is skipped.
+   */
+  recordUsage?: (admin: SupabaseClient, entry: AiRequestLogEntry) => Promise<void>
 }
 
 export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
@@ -130,6 +136,7 @@ export function createAgentDeps(env: AiEnv = process.env): AgentServiceDeps {
     historyLimit: getHistoryMessageLimit(env),
     rateLimiter: defaultConversationRateLimiter,
     assertPlan: (admin, businessId) => assertWithinPlan(admin, { businessId, resource: 'ai_messages' }),
+    recordUsage: recordAiRequest,
   }
 }
 
@@ -790,6 +797,25 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
 
   logAiRequestSummary(timings, route, 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider?.name ?? null, model: response.model, queryType })
 
+  // Record AI usage for cost tracking (AI provider calls only)
+  if (deps.recordUsage && route === 'ai' && deps.provider) {
+    try {
+      await deps.recordUsage(context.admin, {
+        businessId: input.businessId,
+        conversationId: input.conversationId,
+        provider: deps.provider.name,
+        model: response.model,
+        promptTokens: response.usage?.promptTokens ?? null,
+        completionTokens: response.usage?.completionTokens ?? null,
+        totalTokens: response.usage?.totalTokens ?? null,
+        latencyMs: response.latencyMs,
+        status: 'success',
+      })
+    } catch {
+      // recordAiRequest already logs internally; never fail the turn
+    }
+  }
+
   return {
     conversationId: input.conversationId,
     userMessageId: userInsert.data.id,
@@ -1065,6 +1091,25 @@ export async function* streamAgentTurn(
 
   markTiming(timings, 'databaseWriteCompletedAt')
   logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider.name, model: normalized.model, queryType })
+
+  // Record AI usage for cost tracking
+  if (deps.recordUsage) {
+    try {
+      await deps.recordUsage(context.admin, {
+        businessId: input.businessId,
+        conversationId: input.conversationId,
+        provider: deps.provider.name,
+        model: normalized.model,
+        promptTokens: normalized.usage?.promptTokens ?? null,
+        completionTokens: normalized.usage?.completionTokens ?? null,
+        totalTokens: normalized.usage?.totalTokens ?? null,
+        latencyMs: normalized.latencyMs,
+        status: 'success',
+      })
+    } catch {
+      // recordAiRequest already logs internally; never fail the turn
+    }
+  }
 
   // Yield the complete response as a single chunk (agent loop runs synchronously)
   yield { text: finalText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType, sources }
