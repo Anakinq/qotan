@@ -4,6 +4,31 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-21 — RPC permissions hardening for migrations 024-030 (Phase 9.1)
+**Context:** Task 9.1 — verify that every SECURITY DEFINER function in migrations 024-030 has EXECUTE revoked from public, anon, and authenticated, granted only to service_role where intended, and a fixed `search_path = public` on every SECURITY DEFINER function including the `start_default_subscription` trigger.
+**Decision:**
+- **Migration 024** (`024_ai_payments.sql`): Already correct — both `record_payment_intent` and `finalize_payment` have `security definer`, `set search_path = public`, and proper revoke/grant to service_role only.
+- **Migration 025** (`025_order_stock.sql`): Already correct — `confirm_order_stock` has `security definer`, `set search_path = public`, and proper revoke/grant to service_role only.
+- **Migration 026** (`026_subscriptions.sql`): **FIXED** — the `start_default_subscription()` trigger function had `security definer` and `set search_path = public` but was missing the `grant execute on function ... to service_role` statement. Added the missing grant. The function already had revokes from public, anon, authenticated. Updated schema-assertion test to verify the grant.
+- **Migration 027** (`027_ai_request_logs.sql`): No functions — table only.
+- **Migration 029** (`029_briefing.sql`): No functions — table only.
+- **Migration 030** (`030_owner_chat_links.sql`): No functions — table only.
+- **Trigger functions**: The `update_updated_at_column()` trigger function (used by 026, 029, 030) is defined in earlier migrations and already has proper grants.
+- **Schema assertions**: Added assertions in `schema-assertions.test.ts` to verify the grant for `start_default_subscription` and that it has `security definer`, `set search_path = public`, and proper revoke/grant chain.
+- Quality gate green: typecheck, lint, **1717 passed / 61 skipped**, build.
+
+---
+
+## D-2026-10-11-20 — Owner-by-chat: one-time link codes, command handler, AI pause (Phase 4.3)
+**Context:** Task 4.3 — owners need to manage their business via Telegram/WhatsApp without logging into the dashboard. Need a secure one-time link code to bind their chat identity, a command handler with confirmation for writes, and AI pause/resume.
+**Decision:**
+- **Migration `030_owner_chat_links.sql`** adds `owner_chat_links` table (owner_user_id, business_id, channel, channel_connection_id, channel_identity_id, external_user_id, link_code, link_code_expires_at, linked_at, revoked_at). Unique partial index ensures one active link per owner/business/channel. Per-business `ai_paused` flag added to `businesses`.
+- **`lib/owner-chat/index.ts`**: `createOwnerChatLinkCode` (generates 15-min URL-safe code, revokes prior), `consumeOwnerChatLinkCode` (binds external identity + channel_identity), `getOwnerChatLinkByExternal` (for message routing), `toggleBusinessAiPause`.
+- **`lib/owner-chat/commands.ts`**: `executeOwnerCommand` parses `/cmd args`, requires `/yes <code>` confirmation for writes (`mark_in_stock`, `mark_out_of_stock`, `pause_ai`, `resume_ai`). Commands: `sales_today`, `sales_week`, `pending_orders`, `low_stock`, `customer_count`, `send_briefing_now`, `help`. In-memory confirmation store (TTL 5 min).
+- **Ingress wiring** in `lib/channels/providers/ingress.ts`: after message normalization, checks `getOwnerChatLinkByExternal` for Telegram/WhatsApp; if matched, parses command, executes, sends response via outbound queue, skips AI processing.
+- **Fake client updates** in `tests/helpers/fake-supabase-channels.ts`: added `is()`, `not()`, `owner_chat_links` table support.
+- 6 new tests (ingress regression). Quality gate green: typecheck, lint, **1717 passed / 61 skipped**, build.
+
 ## D-2026-10-11-19 — Daily briefing: `briefings` table, cron, dashboard, per-business settings (Phase 4.2)
 **Context:** Task 4.2 — the owner dashboard showed no daily briefing. Only a real-time Command Center briefing existed. Need a persisted `briefings` table, scheduled cron generation with AI advisor (fallback deterministic), per-business on/off + time settings, and dashboard display.
 **Decision:**
