@@ -19,6 +19,19 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-22 — Owner-by-chat persistence: DB-backed confirmation store (Phase 9.2)
+**Context:** Task 9.2 — the in-memory confirmation store for owner chat write commands was not persistent across process restarts and didn't survive deployments. Need a database-backed solution with single-use codes, 5-minute expiry, and rate limiting.
+**Decision:**
+- **Migration `031_owner_chat_confirmations.sql`** adds `owner_chat_confirmations` table (link_id, business_id, owner_user_id, command, args, code, expires_at, consumed_at). Unique code, 5-minute TTL, single-use via `consumed_at` timestamp. Rate limit function `check_owner_chat_confirmation_rate_limit` enforces max 10 pending confirmations per link.
+- **`lib/owner-chat/index.ts`**: Added `createConfirmation` (creates code, checks rate limit), `consumeConfirmation` (validates code, marks consumed), `cleanupExpiredConfirmations` (maintenance).
+- **`lib/owner-chat/commands.ts`**: Replaced in-memory `Map` with database calls. `executeOwnerCommand` now uses `createConfirmation` for write commands and `consumeConfirmation` for `/yes <code>` replies. Confirmation codes are now single-use and survive process restarts.
+- **Schema assertions**: Added test for migration 031 verifying table, indexes, RLS, rate limit function with service-role-only EXECUTE.
+- Quality gate green: typecheck, lint, **1718 passed / 61 skipped**, build.
+
+---
+
+## D-2026-10-11-21 — RPC permissions hardening for migrations 024-030 (Phase 9.1)
+
 ## D-2026-10-11-20 — Owner-by-chat: one-time link codes, command handler, AI pause (Phase 4.3)
 **Context:** Task 4.3 — owners need to manage their business via Telegram/WhatsApp without logging into the dashboard. Need a secure one-time link code to bind their chat identity, a command handler with confirmation for writes, and AI pause/resume.
 **Decision:**
