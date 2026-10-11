@@ -38,7 +38,7 @@ Branch: `qotan-launch-prep`
 
 - [x] 2.1 Rewrite README.md to match real current state. — 2026-10-11 · `e029579`
 - [x] 2.2 docs/LAUNCH_GUIDE.md written. — 2026-10-11 · `2b72347`
-- [ ] 2.3 docs/CHANNEL_SETUP.md
+- [x] 2.3 docs/CHANNEL_SETUP.md written. — 2026-10-11 · `e3bcf4c`
 - [ ] 2.4 docs/ADMIN_GUIDE.md
 
 ## PHASE 3 — MONEY
