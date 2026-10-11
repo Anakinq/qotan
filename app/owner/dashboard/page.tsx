@@ -18,6 +18,11 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
   const admin = createAdminSupabaseClient()
   const { data: recentBiz } = await admin.from('businesses').select('id,name,status,created_at').order('created_at', { ascending: false }).limit(5)
   const { data: recentConv } = await admin.from('ai_conversations').select('id,business_id,status,created_at').order('created_at', { ascending: false }).limit(5)
+  const { data: recentBriefings } = await admin
+    .from('briefings')
+    .select('business_id,period_start,revenue_ngn,orders_count,new_customers,unanswered_conversations,handed_over_conversations,low_stock_products,failed_outbound_messages,suggested_action')
+    .order('period_start', { ascending: false })
+    .limit(10)
 
   return (
     <div className="space-y-6">
@@ -61,6 +66,36 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
           </div>
         </Surface>
       </div>
+      <Surface className="p-4">
+        <h3 className="text-sm font-semibold">Latest briefings</h3>
+        {recentBriefings && recentBriefings.length > 0 ? (
+          <ul className="mt-3 space-y-2">
+            {(recentBriefings as Array<{ business_id: string; period_start: string; revenue_ngn: number; orders_count: number; new_customers: number; unanswered_conversations: number; handed_over_conversations: number; low_stock_products: number; failed_outbound_messages: number; suggested_action: string }>).map((b) => (
+              <li key={`${b.business_id}-${b.period_start}`} className="rounded-lg border border-border p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{new Date(b.period_start).toLocaleDateString()}</span>
+                  <span className="text-muted-foreground">{b.business_id.slice(0, 8)}</span>
+                </div>
+                <div className="mt-1 flex gap-4 text-muted-foreground">
+                  <span>₦{b.revenue_ngn.toLocaleString()} · {b.orders_count} orders</span>
+                  <span>{b.new_customers} new customers</span>
+                </div>
+                {b.unanswered_conversations > 0 && (
+                  <p className="mt-1 text-destructive text-[11px]">⚠ {b.unanswered_conversations} unanswered</p>
+                )}
+                {b.low_stock_products > 0 && (
+                  <p className="mt-1 text-amber-600 text-[11px]">⚠ {b.low_stock_products} low stock</p>
+                )}
+                {b.suggested_action && (
+                  <p className="mt-1 text-primary text-[11px]">💡 {b.suggested_action}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-xs text-muted-foreground">No briefings generated yet. Cron runs daily at 03:30 UTC.</p>
+        )}
+      </Surface>
       <Surface className="p-4">
         <h3 className="text-sm font-semibold">Platform overview answers</h3>
         <ul className="mt-2 list-disc pl-4 text-xs leading-6 text-muted-foreground">

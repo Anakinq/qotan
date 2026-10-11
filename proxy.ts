@@ -39,6 +39,7 @@ export async function proxy(request: NextRequest) {
       process.env.CRON_AUTOMATIONS_SECRET,
       process.env.CRON_MARKETING_SECRET,
       process.env.CRON_AUDIT_CLEANUP_SECRET,
+      process.env.CRON_BRIEFING_SECRET,
     ]
     const provided = readProvidedCronSecret(request)
     const authorized = await matchesAnySecret(provided, cronSecrets)

@@ -1,0 +1,219 @@
+/**
+ * Daily briefing generation (Phase 4.2).
+ *
+ * Computes yesterday's business metrics and provides one suggested action
+ * using deterministic logic. AI-powered advisor integration is deferred
+ * until the analytics snapshot API is wired.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { logger } from '@/lib/logger'
+
+export interface BriefingInput {
+  businessId: string
+  periodStart: Date
+  periodEnd: Date
+}
+
+export interface BriefingData {
+  ordersCount: number
+  revenueNgn: number
+  newCustomers: number
+  unansweredConversations: number
+  handedOverConversations: number
+  lowStockProducts: number
+  failedOutboundMessages: number
+  suggestedAction: string
+  suggestedActionSource: 'ai' | 'deterministic'
+}
+
+/** Generate a briefing for a business for the given period. */
+export async function generateBriefing(
+  admin: SupabaseClient,
+  input: BriefingInput,
+): Promise<BriefingData> {
+  const { businessId, periodStart, periodEnd } = input
+
+  // 1. Core business metrics (orders, revenue, new customers)
+  const [{ count: ordersCount }, { data: orders }, { count: newCustomers }] = await Promise.all([
+    admin
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', businessId)
+      .gte('created_at', periodStart.toISOString())
+      .lt('created_at', periodEnd.toISOString()),
+    admin
+      .from('orders')
+      .select('total')
+      .eq('business_id', businessId)
+      .gte('created_at', periodStart.toISOString())
+      .lt('created_at', periodEnd.toISOString())
+      .in('status', ['confirmed', 'processing', 'ready', 'completed']),
+    admin
+      .from('customers')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', businessId)
+      .gte('created_at', periodStart.toISOString())
+      .lt('created_at', periodEnd.toISOString()),
+  ])
+
+  const revenueNgn = (orders ?? []).reduce((acc: number, r: { total?: number | null }) => acc + Number(r.total ?? 0), 0)
+
+  // 2. Conversation metrics (unanswered, handed over)
+  const [{ count: unansweredConv }, { count: handedOverConv }] = await Promise.all([
+    admin
+      .from('ai_conversations')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', businessId)
+      .eq('status', 'open')
+      .lt('updated_at', new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString()),
+    admin
+      .from('ai_conversations')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', businessId)
+      .eq('status', 'escalated')
+      .gte('updated_at', periodStart.toISOString())
+      .lt('updated_at', periodEnd.toISOString()),
+  ])
+
+  // 3. Low stock products
+  const { count: lowStockProducts } = await admin
+    .from('inventory')
+    .select('id', { count: 'exact', head: true })
+    .eq('business_id', businessId)
+    .lt('quantity', 10)
+
+  // 4. Failed outbound messages (last 24h)
+  const { count: failedOutbound } = await admin
+    .from('channel_outbound_messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('business_id', businessId)
+    .eq('status', 'failed')
+    .gte('created_at', periodStart.toISOString())
+    .lt('created_at', periodEnd.toISOString())
+
+  // 5. Suggested action (deterministic for now; AI advisor integration deferred)
+  const suggestedAction = deterministicSuggestedAction({
+    ordersCount: ordersCount ?? 0,
+    revenueNgn,
+    newCustomers: newCustomers ?? 0,
+    unansweredConversations: unansweredConv ?? 0,
+    handedOverConversations: handedOverConv ?? 0,
+    lowStockProducts: lowStockProducts ?? 0,
+    failedOutboundMessages: failedOutbound ?? 0,
+  })
+
+  return {
+    ordersCount: ordersCount ?? 0,
+    revenueNgn,
+    newCustomers: newCustomers ?? 0,
+    unansweredConversations: unansweredConv ?? 0,
+    handedOverConversations: handedOverConv ?? 0,
+    lowStockProducts: lowStockProducts ?? 0,
+    failedOutboundMessages: failedOutbound ?? 0,
+    suggestedAction,
+    suggestedActionSource: 'deterministic',
+  }
+}
+
+interface DeterministicInput {
+  ordersCount: number
+  revenueNgn: number
+  newCustomers: number
+  unansweredConversations: number
+  handedOverConversations: number
+  lowStockProducts: number
+  failedOutboundMessages: number
+}
+
+/** Deterministic suggested action — single, specific, actionable. */
+function deterministicSuggestedAction(input: DeterministicInput): string {
+  const { unansweredConversations, handedOverConversations, lowStockProducts, failedOutboundMessages, newCustomers, ordersCount, revenueNgn } = input
+
+  if (unansweredConversations > 0) {
+    return `You have ${unansweredConversations} unanswered conversation${unansweredConversations > 1 ? 's' : ''} older than 4 hours. Reply or hand over to avoid losing customers.`
+  }
+  if (handedOverConversations > 0) {
+    return `${handedOverConversations} conversation${handedOverConversations > 1 ? 's were' : ' was'} handed over yesterday. Review them to ensure resolution.`
+  }
+  if (lowStockProducts > 0) {
+    return `${lowStockProducts} product${lowStockProducts > 1 ? 's are' : ' is'} below 10 units. Restock to avoid stockouts.`
+  }
+  if (failedOutboundMessages > 0) {
+    return `${failedOutboundMessages} outbound message${failedOutboundMessages > 1 ? 's failed' : ' failed'} yesterday. Check channel connections and retry.`
+  }
+  if (newCustomers === 0 && ordersCount === 0) {
+    return 'No new customers or orders yesterday. Consider a promotion or outreach to re-engage.'
+  }
+  if (ordersCount > 0) {
+    return `Great day — ${ordersCount} order${ordersCount > 1 ? 's' : ''} (₦${revenueNgn.toLocaleString()}). Follow up with new customers for reviews.`
+  }
+  return 'Business is quiet. Consider a marketing push or new product launch.'
+}
+
+/** Persist the briefing to the database. */
+export async function persistBriefing(
+  admin: SupabaseClient,
+  businessId: string,
+  data: BriefingData,
+  periodStart: Date,
+  periodEnd: Date,
+): Promise<void> {
+  const { error } = await admin.from('briefings').insert({
+    business_id: businessId,
+    period_start: periodStart.toISOString(),
+    period_end: periodEnd.toISOString(),
+    orders_count: data.ordersCount,
+    revenue_ngn: data.revenueNgn,
+    new_customers: data.newCustomers,
+    unanswered_conversations: data.unansweredConversations,
+    handed_over_conversations: data.handedOverConversations,
+    low_stock_products: data.lowStockProducts,
+    failed_outbound_messages: data.failedOutboundMessages,
+    suggested_action: data.suggestedAction,
+    suggested_action_source: data.suggestedActionSource,
+    metadata: {},
+  })
+
+  if (error) {
+    logger.error('Briefing persist failed', { businessId, error: error.message })
+  }
+}
+
+/** Generate and persist briefing for a single business. */
+export async function runBriefingForBusiness(businessId: string): Promise<void> {
+  const admin = createAdminSupabaseClient()
+  const now = new Date()
+  const periodEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const periodStart = new Date(periodEnd.getTime() - 24 * 60 * 60 * 1000)
+
+  try {
+    const data = await generateBriefing(admin, { businessId, periodStart, periodEnd })
+    await persistBriefing(admin, businessId, data, periodStart, periodEnd)
+    logger.info('Daily briefing generated', { businessId, ...data })
+  } catch (error) {
+    logger.error('Daily briefing generation failed', { businessId, error: error instanceof Error ? error.message : 'unknown' })
+  }
+}
+
+/** Cron entry point — generates briefings for all businesses with briefing_enabled=true. */
+export async function runDailyBriefingCron(): Promise<void> {
+  const admin = createAdminSupabaseClient()
+  const { data: businesses } = await admin
+    .from('businesses')
+    .select('id')
+    .eq('briefing_enabled', true)
+
+  if (!businesses || businesses.length === 0) {
+    logger.info('Daily briefing cron: no businesses with briefing_enabled')
+    return
+  }
+
+  const batchSize = 10
+  for (let i = 0; i < businesses.length; i += batchSize) {
+    const batch = businesses.slice(i, i + batchSize)
+    await Promise.all(batch.map((b) => runBriefingForBusiness(b.id)))
+  }
+}
