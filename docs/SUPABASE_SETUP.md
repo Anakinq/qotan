@@ -57,23 +57,7 @@ You have two options:
 1. Open your Supabase project dashboard
 2. Go to **SQL Editor**
 3. Click **New Query**
-4. Copy the entire contents of `supabase/migrations/001_foundation_tables.sql`
-5. Paste into the query editor
-6. Click **Run**
-7. Repeat for `supabase/migrations/002_enhance_rls_and_audit.sql`
-8. Repeat for `supabase/migrations/003_foundation_repair.sql`
-9. Repeat for `supabase/migrations/004_business_core.sql`
-
-Migration 003 enables the Supabase Vault extension (`supabase_vault`) and creates
-the `create_secret` / `get_business_secret` RPCs used to store integration
-credentials. It also adds `businesses.owner_id`, the last-owner guard trigger,
-and tightened `business_members` policies.
-
-Migration 004 adds the Phase 2 business core: categories, products, inventory
-(+ movements), customers, orders, order items, and payments — all behind RLS —
-plus the SECURITY DEFINER RPCs that own the mutations (`create_order`,
-`set_order_status`, `set_payment_status`, `adjust_inventory`,
-`set_inventory_threshold`, `set_order_notes`).
+4. Run migrations in order: `001_foundation_tables.sql`, `002_enhance_rls_and_audit.sql`, `003_foundation_repair.sql`, `004_business_core.sql`, then continue through `023_whapi_channel.sql` (and any `024+` if present) — all live in `supabase/migrations/`.
 
 **Result:** You'll see "Success" and the tables will appear under **Tables** in the left sidebar
 
