@@ -36,7 +36,7 @@ import { isMetaChannel, verifyConnectionCredentials, type ConnectionVerification
 
 /** Channels that have a server-side verification probe (4.4E). */
 export function hasVerificationProbe(channel: ChannelType): boolean {
-  return channel === 'telegram' || isMetaChannel(channel)
+  return channel === 'telegram' || isMetaChannel(channel) || channel === 'whapi'
 }
 
 function connectionHealthReason(code: string): string {

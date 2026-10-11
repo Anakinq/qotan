@@ -1123,4 +1123,47 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('revoke all on function public.check_owner_chat_confirmation_rate_limit(uuid) from public')
     expect(sql).toContain('grant execute on function public.check_owner_chat_confirmation_rate_limit(uuid) to service_role')
   })
+
+  it('031 adds owner_chat_confirmations table with rate limit function', () => {
+    const sql = readMigration('031_owner_chat_confirmations.sql')
+
+    expect(sql).toContain('create table if not exists public.owner_chat_confirmations')
+    expect(sql).toContain('link_id uuid not null references public.owner_chat_links')
+    expect(sql).toContain('code text not null unique')
+    expect(sql).toContain('expires_at timestamptz not null')
+    expect(sql).toContain('consumed_at timestamptz')
+    expect(sql).toContain('idx_owner_chat_confirmations_link')
+    expect(sql).toContain('idx_owner_chat_confirmations_code')
+    expect(sql).toContain('idx_owner_chat_confirmations_expires')
+    expect(sql).toContain('enable row level security')
+    expect(sql).toContain('owner_chat_confirmations owner read')
+    expect(sql).toContain('grant select on public.owner_chat_confirmations to authenticated')
+    expect(sql).toContain('grant all on public.owner_chat_confirmations to service_role')
+    expect(sql).toContain('create or replace function public.check_owner_chat_confirmation_rate_limit')
+    expect(sql).toContain('language plpgsql')
+    expect(sql).toContain('security definer')
+    expect(sql).toContain('set search_path = public')
+    expect(sql).toContain('revoke all on function public.check_owner_chat_confirmation_rate_limit(uuid) from public')
+    expect(sql).toContain('grant execute on function public.check_owner_chat_confirmation_rate_limit(uuid) to service_role')
+  })
+
+  it('verify.ts has Whapi verification probe', () => {
+    const sql = readFileSync(join(process.cwd(), 'lib', 'channels', 'verify.ts'), 'utf8')
+    expect(sql).toContain('async function verifyWhapi')
+    expect(sql).toContain('channel ===')
+    expect(sql).toContain('return verifyWhapi')
+    expect(sql).toContain("'whapi'")
+  })
+
+  it('health.ts includes Whapi in verification probe', () => {
+    const sql = readFileSync(join(process.cwd(), 'lib', 'channels', 'health.ts'), 'utf8')
+    expect(sql).toContain("channel === 'whapi'")
+  })
+
+  it('provisioning.ts has Whapi webhook registration', () => {
+    const sql = readFileSync(join(process.cwd(), 'lib', 'channels', 'provisioning.ts'), 'utf8')
+    expect(sql).toContain("connection.channel === 'whapi'")
+    expect(sql).toContain('WHAPI_BASE_URL')
+    expect(sql).toContain("CHANNEL_WEBHOOK_CREDENTIAL_MISSING")
+  })
 })

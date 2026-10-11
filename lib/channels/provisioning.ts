@@ -28,6 +28,7 @@ import {
 } from './secrets'
 import type { ChannelDb, ChannelType } from './types'
 import { isMetaChannel, verifyConnectionCredentials, type ConnectionVerification } from './verify'
+import { WHAPI_BASE_URL } from './providers/meta/whapi'
 
 export interface ProvisionSecretsInput {
   /** Inbound webhook-verification secret. null = leave unchanged. */
@@ -320,6 +321,82 @@ export async function registerWebhook(
     return {
       registered: true,
       channel: 'telegram',
+      webhookUrl,
+      secretConfigured: Boolean(secretToken),
+    }
+  }
+
+  if (connection.channel === 'whapi') {
+    const token = await getChannelOutboundSecret(admin, connectionId)
+    if (!token) {
+      throw new ChannelProvisioningError(
+        'No Whapi token is configured. Store the outbound secret first.',
+        'CHANNEL_WEBHOOK_CREDENTIAL_MISSING',
+        422,
+      )
+    }
+    const secretToken = await getChannelSecret(admin, connectionId)
+    const payload: Record<string, unknown> = {
+      url: webhookUrl,
+      // Whapi doesn't have a direct equivalent to Telegram's allowed_updates,
+      // but we can set up the webhook to receive messages.
+    }
+    if (secretToken) {
+      payload.secret_token = secretToken
+    }
+
+    const { outboundFetch } = await import('./outbound/http')
+    let response
+    try {
+      response = await outboundFetch(`${WHAPI_BASE_URL}/channels/webhook`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      })
+    } catch {
+      await logChannelEvent(admin, {
+        businessId,
+        channel: connection.channel,
+        action: CHANNEL_AUDIT_EVENTS.webhookRegisterFailed,
+        actor,
+        metadata: { connectionId, reason: 'provider_unreachable' },
+      })
+      throw new ChannelProvisioningError(
+        'Whapi could not be reached for webhook registration.',
+        'CHANNEL_WEBHOOK_REGISTER_FAILED',
+        422,
+      )
+    }
+
+    const body = typeof response.body === 'object' && response.body !== null ? (response.body as Record<string, unknown>) : null
+    if (!body || body.ok !== true) {
+      await logChannelEvent(admin, {
+        businessId,
+        channel: connection.channel,
+        action: CHANNEL_AUDIT_EVENTS.webhookRegisterFailed,
+        actor,
+        metadata: { connectionId, reason: 'provider_rejected' },
+      })
+      throw new ChannelProvisioningError(
+        'Whapi rejected the webhook registration.',
+        'CHANNEL_WEBHOOK_REGISTER_FAILED',
+        422,
+      )
+    }
+
+    await logChannelEvent(admin, {
+      businessId,
+      channel: connection.channel,
+      action: CHANNEL_AUDIT_EVENTS.webhookRegistered,
+      actor,
+      metadata: { connectionId, webhookUrl },
+    })
+    return {
+      registered: true,
+      channel: 'whapi',
       webhookUrl,
       secretConfigured: Boolean(secretToken),
     }
