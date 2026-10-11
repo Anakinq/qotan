@@ -1055,4 +1055,14 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('grant select on public.ai_request_logs to authenticated')
     expect(sql).toContain('grant all on public.ai_request_logs to service_role')
   })
+
+  it('028 adds extended onboarding states for guided wizard', () => {
+    const sql = readMigration('028_onboarding_extended.sql')
+
+    expect(sql).toContain('businesses_onboarding_state_check')
+    expect(sql).toContain("'connect_channel'")
+    expect(sql).toContain("'import_data'")
+    expect(sql).toContain("'go_live_checklist'")
+    expect(sql).not.toContain("DROP COLUMN")
+  })
 })

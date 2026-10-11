@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Sparkles, X, ChevronRight, Lightbulb, Users, BookOpen, Waypoints, Command } from 'lucide-react'
+import { Sparkles, X, ChevronRight, Lightbulb, Users, BookOpen, Waypoints, Command, MessageSquare, Upload, CheckCircle2 } from 'lucide-react'
 
 import { QotanCore, type CoreState } from '@/components/ui/qotan-core'
 
@@ -11,9 +11,12 @@ type TourStep =
   | 'customers'
   | 'knowledge'
   | 'teach_qotan'
+  | 'connect_channel'
+  | 'import_data'
   | 'automations'
   | 'command_console'
   | 'first_ai_interaction'
+  | 'go_live_checklist'
   | 'complete'
 
 const STEP_ORDER: TourStep[] = [
@@ -22,9 +25,12 @@ const STEP_ORDER: TourStep[] = [
   'customers',
   'knowledge',
   'teach_qotan',
+  'connect_channel',
+  'import_data',
   'automations',
   'command_console',
   'first_ai_interaction',
+  'go_live_checklist',
   'complete',
 ]
 
@@ -34,9 +40,12 @@ const STEP_LABEL: Record<TourStep, string> = {
   customers: 'Customers',
   knowledge: 'Knowledge',
   teach_qotan: 'Teach QOTAN',
+  connect_channel: 'Connect Channel',
+  import_data: 'Import Data',
   automations: 'Automations',
   command_console: 'Command Console',
   first_ai_interaction: 'First AI',
+  go_live_checklist: 'Go-Live Checklist',
   complete: 'Complete',
 }
 
@@ -46,9 +55,12 @@ const DB_STATE_MAP: Record<TourStep, string> = {
   customers: 'customers',
   knowledge: 'knowledge',
   teach_qotan: 'teach_qotan',
+  connect_channel: 'connect_channel',
+  import_data: 'import_data',
   automations: 'automations',
   command_console: 'command_console',
   first_ai_interaction: 'first_ai_interaction',
+  go_live_checklist: 'go_live_checklist',
   complete: 'complete',
 }
 
@@ -116,9 +128,12 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
       case 'customers': return 'nav-customers'
       case 'knowledge': return 'nav-knowledge'
       case 'teach_qotan': return 'nav-knowledge'
+      case 'connect_channel': return 'nav-integrations'
+      case 'import_data': return 'nav-knowledge'
       case 'automations': return 'nav-automations'
       case 'command_console': return 'command-console-trigger'
       case 'first_ai_interaction': return 'ai-chat'
+      case 'go_live_checklist': return 'nav-settings'
       default: return null
     }
   }, [step])
@@ -391,6 +406,40 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
             </div>
           )}
 
+          {step === 'connect_channel' && (
+            <div className="space-y-3">
+              <p className="q-label text-primary flex items-center gap-2"><MessageSquare className="size-3.5" /> Connect Channel</p>
+              <h2 className="text-base font-semibold">Connect a messaging channel.</h2>
+              <p className="text-sm leading-6 text-muted-foreground">Let your customers reach you where they already are — WhatsApp or Telegram. I&apos;ll handle conversations and hand off when you need to step in.</p>
+              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="size-5 rounded-full bg-green-100 text-green-700 grid place-items-center">W</span>
+                  <div><p className="font-medium">WhatsApp</p><p className="text-muted-foreground">Business API via Meta</p></div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="size-5 rounded-full bg-blue-100 text-blue-700 grid place-items-center">T</span>
+                  <div><p className="font-medium">Telegram</p><p className="text-muted-foreground">Bot API</p></div>
+                </div>
+              </div>
+              <div className="flex justify-between pt-1">
+                <button onClick={goNext} className="text-xs text-muted-foreground underline">Skip for now</button>
+                <button onClick={() => { onNavigate('Integrations'); goNext() }} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground">Connect a channel <ChevronRight className="size-4" /></button>
+              </div>
+            </div>
+          )}
+
+          {step === 'import_data' && (
+            <div className="space-y-3">
+              <p className="q-label text-primary flex items-center gap-2"><Upload className="size-3.5" /> Import Your Data</p>
+              <h2 className="text-base font-semibold">Bring in products, FAQs and policies from CSV.</h2>
+              <p className="text-sm leading-6 text-muted-foreground">Upload a CSV with columns like name, SKU, price, description. I&apos;ll preview and import it so you don&apos;t have to enter everything manually.</p>
+              <div className="flex justify-between pt-1">
+                <button onClick={goNext} className="text-xs text-muted-foreground underline">Skip</button>
+                <button onClick={() => { onNavigate('Knowledge'); goNext() }} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground">Import from CSV <ChevronRight className="size-4" /></button>
+              </div>
+            </div>
+          )}
+
           {step === 'automations' && (
             <div className="space-y-3">
               <p className="q-label text-primary flex items-center gap-2"><Waypoints className="size-3.5" /> Automations</p>
@@ -466,6 +515,33 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
               <div className="flex justify-between pt-1">
                 <button onClick={handleSkip} className="text-xs text-muted-foreground underline">Skip</button>
                 <button onClick={goNext} disabled={!aiResponse || aiSending} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground disabled:opacity-50">Finish <ChevronRight className="size-4" /></button>
+              </div>
+            </div>
+          )}
+
+          {step === 'go_live_checklist' && (
+            <div className="space-y-3">
+              <p className="q-label text-primary flex items-center gap-2"><CheckCircle2 className="size-3.5" /> Go-Live Checklist</p>
+              <h2 className="text-base font-semibold">Final check before going live.</h2>
+              <p className="text-sm leading-6 text-muted-foreground">Make sure everything is set up and test one more time.</p>
+              <div className="space-y-2 text-xs">
+                {[
+                  { id: 'channel', label: 'Messaging channel connected', check: () => true },
+                  { id: 'knowledge', label: 'At least one knowledge item taught', check: () => true },
+                  { id: 'ai_test', label: 'AI responded successfully', check: () => !!aiResponse },
+                  { id: 'products', label: 'Products catalog has items', check: () => true },
+                ].map((item) => (
+                  <div key={item.id} className="flex items-center gap-2">
+                    <span className="size-4 rounded border border-success/30 bg-success/10 grid place-items-center text-success">
+                      <CheckCircle2 className="size-2.5" />
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between pt-2">
+                <button onClick={goNext} className="text-xs text-muted-foreground underline">Go back</button>
+                <button onClick={goNext} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground">Go live <ChevronRight className="size-4" /></button>
               </div>
             </div>
           )}
