@@ -217,3 +217,43 @@ export async function runDailyBriefingCron(): Promise<void> {
     await Promise.all(batch.map((b) => runBriefingForBusiness(b.id)))
   }
 }
+
+/** Hourly cron entry point — generates briefings for businesses whose briefing_time matches the current UTC hour. */
+export async function runHourlyBriefingCron(): Promise<void> {
+  const admin = createAdminSupabaseClient()
+  const now = new Date()
+  const currentUtcHour = now.getUTCHours()
+
+  // Fetch businesses with briefing_enabled and their briefing_time
+  const { data: businesses } = await admin
+    .from('businesses')
+    .select('id, briefing_time')
+    .eq('briefing_enabled', true)
+
+  if (!businesses || businesses.length === 0) {
+    logger.info('Hourly briefing cron: no businesses with briefing_enabled')
+    return
+  }
+
+  // Filter businesses whose briefing_time matches current UTC hour
+  // Default timezone is Africa/Lagos (UTC+1)
+  const matchingBusinesses = businesses.filter((b) => {
+    const briefingTime = b.briefing_time ? b.briefing_time.toString() : '07:00:00'
+    const [hour] = briefingTime.split(':').map(Number)
+    // Convert business local hour to UTC: Africa/Lagos is UTC+1
+    // So if business wants 7:00 AM local (UTC+1), that's 6:00 UTC
+    const utcHour = (hour - 1 + 24) % 24
+    return utcHour === currentUtcHour
+  })
+
+  if (matchingBusinesses.length === 0) {
+    logger.info('Hourly briefing cron: no businesses matching current hour', { currentUtcHour })
+    return
+  }
+
+  const batchSize = 10
+  for (let i = 0; i < matchingBusinesses.length; i += batchSize) {
+    const batch = matchingBusinesses.slice(i, i + batchSize)
+    await Promise.all(batch.map((b) => runBriefingForBusiness(b.id)))
+  }
+}
