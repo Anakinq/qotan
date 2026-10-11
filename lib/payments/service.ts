@@ -81,6 +81,49 @@ export async function recordPaymentIntent(
   return (data ?? { ok: false, error: 'unknown_rpc_error' }) as RecordPaymentIntentResult
 }
 
+export interface FinalizePaymentInput {
+  businessId: string
+  provider: string
+  providerReference: string
+  status: 'successful' | 'failed'
+  paidAt?: string | null
+}
+
+export interface FinalizePaymentResult {
+  ok: boolean
+  error?: string
+  unchanged?: boolean
+  orderId?: string
+  paymentStatus?: string
+}
+
+/**
+ * Settle a previously-recorded intent through the service-role RPC. Idempotent
+ * by (business, provider, reference); the order is marked paid only on success
+ * and never downgraded. Called by the Paystack webhook after it re-verifies the
+ * transaction.
+ */
+export async function finalizePayment(
+  admin: SupabaseClient,
+  input: FinalizePaymentInput,
+): Promise<FinalizePaymentResult> {
+  const args: Record<string, unknown> = {
+    p_business_id: input.businessId,
+    p_provider: input.provider,
+    p_provider_reference: input.providerReference,
+    p_status: input.status,
+  }
+  if (input.paidAt) args.p_paid_at = input.paidAt
+
+  const { data, error } = await admin.rpc('finalize_payment', args)
+
+  if (error) {
+    return { ok: false, error: error.message }
+  }
+
+  return (data ?? { ok: false, error: 'unknown_rpc_error' }) as FinalizePaymentResult
+}
+
 export interface PaymentLinkDeps {
   getSecretKey: typeof getPaystackSecretKey
   initialize: typeof initializePaystackTransaction

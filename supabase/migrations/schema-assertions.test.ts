@@ -1015,4 +1015,13 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('grant execute on function public.finalize_payment(uuid, text, text, text, timestamptz) to service_role')
     expect(sql).not.toContain('grant execute on function public.record_payment_intent(uuid, uuid, text, text) to authenticated')
   })
+
+  it('025 adds a service-role-only stock confirmation RPC', () => {
+    const sql = readMigration('025_order_stock.sql')
+
+    expect(sql).toContain('create or replace function public.confirm_order_stock')
+    expect(sql).toContain("'SALE', 'order_paid'")
+    expect(sql).toContain('grant execute on function public.confirm_order_stock(uuid, uuid) to service_role')
+    expect(sql).not.toContain('grant execute on function public.confirm_order_stock(uuid, uuid) to authenticated')
+  })
 })

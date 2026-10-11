@@ -33,6 +33,7 @@ export {
 export {
   createPaymentLink,
   recordPaymentIntent,
+  finalizePayment,
   buildCustomerEmail,
   isOrderPayable,
 } from './service'
@@ -41,4 +42,24 @@ export type {
   PaymentLinkDeps,
   CreatePaymentLinkResult,
   CreatePaymentLinkFailureReason,
+  FinalizePaymentInput,
+  FinalizePaymentResult,
 } from './service'
+
+export {
+  settlePaidOrder,
+  confirmOrderStock,
+  notifyOwner,
+  notifyCustomer,
+  resolveCustomerRecipient,
+} from './settlement'
+export type {
+  SettlePaidOrderInput,
+  SettlePaidOrderResult,
+  PaymentSettlementDeps,
+  ConfirmStockResult,
+  CustomerRecipient,
+} from './settlement'
+
+export { handlePaystackWebhook, verifyPaystackSignature } from './webhook'
+export type { PaystackWebhookDeps, WebhookResult } from './webhook'
