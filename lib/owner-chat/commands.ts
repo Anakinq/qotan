@@ -8,7 +8,7 @@
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { runBriefingForBusiness } from '@/lib/briefing'
-import { toggleBusinessAiPause } from './index'
+import { toggleBusinessAiPause, createConfirmation, consumeConfirmation } from './index'
 import { writePlatformAudit } from '@/lib/platform/auth'
 import { formatMoney } from '@/lib/utils'
 import type { ChannelDb } from '@/lib/channels/types'
@@ -58,27 +58,12 @@ export function parseOwnerCommand(text: string): { command: OwnerCommand | null;
   return { command: cmd, args: parts.slice(1) }
 }
 
-/** In-memory confirmation store (TTL 5 min). In production, use Redis or DB. */
-const confirmationStore = new Map<string, { businessId: string; command: OwnerCommand; args: string[]; expiresAt: number }>()
-
-function createConfirmationId(): string {
-  return Math.random().toString(36).slice(2, 10)
-}
-
-function cleanupConfirmations(): void {
-  const now = Date.now()
-  for (const [id, c] of confirmationStore.entries()) {
-    if (c.expiresAt < now) confirmationStore.delete(id)
-  }
-}
-
 /** Execute an owner command. Returns result text or confirmation prompt. */
 export async function executeOwnerCommand(
   admin: ChannelDb,
   input: OwnerCommandInput,
 ): Promise<OwnerCommandResult> {
-  const { command, args, businessId, ownerUserId, confirmation } = input
-  cleanupConfirmations()
+  const { command, args, businessId, ownerUserId, linkId, confirmation } = input
 
   const argsArray = args ?? []
 
@@ -88,14 +73,24 @@ export async function executeOwnerCommand(
   ]
 
   if (writeCommands.includes(command) && !confirmation) {
-    const confirmId = createConfirmationId()
-    confirmationStore.set(confirmId, { businessId, command, args: argsArray, expiresAt: Date.now() + 5 * 60 * 1000 })
+    const created = await createConfirmation(admin, {
+      linkId,
+      businessId,
+      ownerUserId,
+      command,
+      args: argsArray,
+      ttlMinutes: 5,
+    })
+
+    if (!created) {
+      return { text: '❌ Too many pending confirmations. Please wait for existing ones to expire or be used.' }
+    }
 
     const confirmText = getConfirmationPrompt(command, argsArray)
     return {
-      text: `⚠️ ${confirmText}\n\nReply with \`/yes ${confirmId}\` within 5 minutes to confirm.`,
+      text: `⚠️ ${confirmText}\n\nReply with \`/yes ${created.code}\` within 5 minutes to confirm.`,
       requiresConfirmation: true,
-      confirmationId: confirmId,
+      confirmationId: created.code,
     }
   }
 
@@ -107,16 +102,18 @@ export async function executeOwnerCommand(
   // Check if this is a confirmation reply
   const firstArg = argsArray[0]
   if (!confirmation && firstArg && (firstArg === 'yes' || firstArg.startsWith('yes_'))) {
-    const confirmId = firstArg.replace('yes_', '')
-    const stored = confirmationStore.get(confirmId)
-    if (!stored || stored.businessId !== businessId || stored.expiresAt < Date.now()) {
+    const code = firstArg.replace('yes_', '')
+    const confirmed = await consumeConfirmation(admin, code)
+
+    if (!confirmed || confirmed.businessId !== businessId) {
       return { text: '❌ Confirmation expired or invalid. Please try the command again.' }
     }
+
     // Re-execute with confirmation
     return executeOwnerCommand(admin, {
       ...input,
-      command: stored.command,
-      args: stored.args,
+      command: confirmed.command as OwnerCommand,
+      args: confirmed.args,
       confirmation: true,
     })
   }

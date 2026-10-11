@@ -259,3 +259,109 @@ export async function toggleBusinessAiPause(
     throw new Error('Failed to toggle AI pause')
   }
 }
+
+export interface OwnerChatConfirmation {
+  id: string
+  linkId: string
+  businessId: string
+  ownerUserId: string
+  command: string
+  args: string[]
+  code: string
+  expiresAt: string
+  consumedAt: string | null
+  createdAt: string
+}
+
+export interface CreateConfirmationInput {
+  linkId: string
+  businessId: string
+  ownerUserId: string
+  command: string
+  args: string[]
+  ttlMinutes?: number
+}
+
+/** Create a one-time confirmation code for a write command. */
+export async function createConfirmation(
+  admin: ChannelDb,
+  input: CreateConfirmationInput,
+): Promise<{ code: string; expiresAt: string } | null> {
+  const ttlMinutes = input.ttlMinutes ?? 5
+  const now = new Date()
+  const expiresAt = new Date(now.getTime() + ttlMinutes * 60 * 1000)
+  const code = Math.random().toString(36).slice(2, 10)
+
+  // Check rate limit
+  const { data: rateOk } = await admin.rpc('check_owner_chat_confirmation_rate_limit', { p_link_id: input.linkId })
+  if (!rateOk) {
+    return null
+  }
+
+  const { error } = await admin.from('owner_chat_confirmations').insert({
+    link_id: input.linkId,
+    business_id: input.businessId,
+    owner_user_id: input.ownerUserId,
+    command: input.command,
+    args: input.args,
+    code: code,
+    expires_at: expiresAt.toISOString(),
+  })
+
+  if (error) {
+    logger.error('Owner chat confirmation creation failed', { linkId: input.linkId, error: error.message })
+    return null
+  }
+
+  return { code, expiresAt: expiresAt.toISOString() }
+}
+
+/** Validate and consume a confirmation code. */
+export async function consumeConfirmation(
+  admin: ChannelDb,
+  code: string,
+): Promise<{ command: string; args: string[]; businessId: string; ownerUserId: string } | null> {
+  const now = new Date().toISOString()
+
+  const { data, error } = await admin
+    .from('owner_chat_confirmations')
+    .select('*')
+    .eq('code', code)
+    .is('consumed_at', null)
+    .gt('expires_at', now)
+    .maybeSingle()
+
+  if (error || !data) {
+    return null
+  }
+
+  const row = data as Record<string, unknown>
+
+  // Mark as consumed
+  const { error: updateError } = await admin
+    .from('owner_chat_confirmations')
+    .update({ consumed_at: now })
+    .eq('id', row.id)
+
+  if (updateError) {
+    logger.error('Owner chat confirmation consume failed', { code, error: updateError.message })
+    return null
+  }
+
+  const rowData = row as Record<string, unknown>
+  return {
+    command: rowData.command as string,
+    args: (rowData.args as string[]) ?? [],
+    businessId: rowData.business_id as string,
+    ownerUserId: rowData.owner_user_id as string,
+  }
+}
+
+/** Clean up expired confirmations (can be run periodically). */
+export async function cleanupExpiredConfirmations(admin: ChannelDb): Promise<void> {
+  const now = new Date().toISOString()
+  await admin
+    .from('owner_chat_confirmations')
+    .delete()
+    .lt('expires_at', now)
+}

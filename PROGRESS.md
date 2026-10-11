@@ -85,8 +85,8 @@ Branch: `qotan-launch-prep`
 
 ## PHASE 9 — HARDENING
 
-- [x] 9.1 RPC permissions: verify/fix migrations 024, 025, 026, 027, 029, 030 for EXECUTE grants — 2026-10-11 · `TBD`
-- [ ] 9.2 Owner-by-chat persistence: replace in-memory confirmation store with DB table
+- [x] 9.1 RPC permissions: verify/fix migrations 024, 025, 026, 027, 029, 030 for EXECUTE grants — 2026-10-11 · `9355549`
+- [x] 9.2 Owner-by-chat persistence: replace in-memory confirmation store with DB table — 2026-10-11 · `TBD`
 - [ ] 9.3 Whapi completion: verification probe + webhook registration
 - [ ] 9.4 Cron: review vercel.json, add CRON_BRIEFING_SECRET to docs, hourly briefing with timezone
 - [ ] 9.5 Briefing delivery: enqueue to owner's linked chat via outbound queue
