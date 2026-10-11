@@ -17,6 +17,32 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 - **Schema assertions**: Added assertions in `schema-assertions.test.ts` to verify the grant for `start_default_subscription` and that it has `security definer`, `set search_path = public`, and proper revoke/grant chain.
 - Quality gate green: typecheck, lint, **1717 passed / 61 skipped**, build.
 
+- Quality gate green: typecheck, lint, **1718 passed / 61 skipped**, build.
+
+---
+
+## D-2026-10-11-23 — Whapi completion: verification probe + webhook registration (Phase 9.3)
+**Context:** Task 9.3 — Whapi (WhatsApp gateway) was missing a verification probe in `lib/channels/verify.ts` and webhook registration in `lib/channels/provisioning.ts`, so connections could not reach "connected" through the UI. Also needed to ensure Whapi credentials never go to Meta endpoints.
+**Decision:**
+- **`lib/channels/verify.ts`**: Added `verifyWhapi(token, expectedChannelId)` function that calls `GET ${WHAPI_BASE_URL}/channels` with the token to resolve the channel ID and name. Added `channel === 'whapi'` branch in `verifyConnectionCredentials`.
+- **`lib/channels/health.ts`**: Updated `hasVerificationProbe()` to include `'whapi'`.
+- **`lib/channels/provisioning.ts`**: Added `connection.channel === 'whapi'` branch in `registerWebhook()` that POSTs to `${WHAPI_BASE_URL}/channels/webhook` with the outbound token and optional secret token. Uses the same audit logging pattern as other channels.
+- **Credential isolation**: Whapi adapter already uses `WHAPI_BASE_URL` (`gate.whapi.cloud`) and separate Vault secrets. The `verifyConnectionCredentials` function routes Whapi to its own probe, never to Meta. Outbound `sendMessage` in `WhapiAdapter` uses `WHAPI_BASE_URL` exclusively.
+- **Missing credential error**: `verifyConnectionCredentials` throws `CHANNEL_VERIFY_CREDENTIAL_MISSING` with message "No outbound credential is configured for verification." for all channels including Whapi. `WhapiAdapter.sendMessage` throws `OUTBOUND_NOT_CONFIGURED` if secret is missing.
+- **Schema assertions**: Added tests in `schema-assertions.test.ts` verifying Whapi probe exists in verify.ts, health.ts includes Whapi, and provisioning.ts has Whapi webhook registration.
+- **Tests**: 4 new unit tests for Whapi verification. Quality gate green: typecheck, lint, **1722 passed / 61 skipped**, build.
+
+---
+
+## D-2026-10-11-24 — Hourly briefing cron with timezone support (Phase 9.4)
+**Context:** Task 9.4 — the daily briefing cron ran once at 3:30 UTC and generated briefings for all businesses regardless of their preferred delivery time. Need an hourly cron that only generates briefings for businesses whose `briefing_time` (in their timezone, default Africa/Lagos) matches the current UTC hour.
+**Decision:**
+- **`vercel.json`**: Changed briefing cron schedule from `30 3 * * *` (daily 3:30 UTC) to `0 * * * *` (hourly at minute 0).
+- **`app/api/cron/briefing/route.ts`**: Updated to call new `runHourlyBriefingCron` function.
+- **`lib/briefing/index.ts`**: Added `runHourlyBriefingCron()` that filters businesses by comparing their `briefing_time` (converted from local timezone, default Africa/Lagos UTC+1) to the current UTC hour. Only matching businesses receive briefings. `runDailyBriefingCron()` retained for backward compatibility.
+- **Timezone handling**: Default timezone is Africa/Lagos (UTC+1). A business configured for 07:00 local time receives briefings at 06:00 UTC. The cron runs hourly and only processes businesses whose configured hour matches the current UTC hour.
+- Quality gate green: typecheck, lint, **1722 passed / 61 skipped**, build.
+
 ---
 
 ## D-2026-10-11-22 — Owner-by-chat persistence: DB-backed confirmation store (Phase 9.2)
