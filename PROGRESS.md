@@ -32,11 +32,11 @@ Branch: `qotan-launch-prep`
 - [x] 1.6 Whapi in channel labels/dropdowns: added `whapi` to `ChannelType` in `lib/types/database.ts`, to `channelTypeSchema` (create + inbox filter), and `CHANNEL_LABELS` in `components/integrations-panel.tsx` + `components/inbox-panel.tsx` (label "WhatsApp (Whapi)"). 3 unit tests. Noted remaining backend gaps (verify probe / webhook registration) in DECISIONS. — 2026-10-10 · `f7020b2`
 - [x] 1.7 Consolidated owner suspend logic: single `toggleBusinessSuspension` in `lib/platform/businesses.ts` (status flip + platform audit, NotFound handled); the API route is the one code path and the detail page calls it via a client component (`components/owner/business-actions.tsx`) that surfaces errors, replacing the duplicated silent server action. 4 unit tests. — 2026-10-10 · `a9c8041`
 - [x] 1.8 AI config safety validation + diagnostics surface: new `lib/ai/safety.ts` `validateAiConfig()` flags provider/key-slot mismatches (incl. the PHASE19 OpenRouter-key-in-OpenAI-slot failure), vendor-prefixed models against raw OpenAI, and timeouts over the 60s serverless ceiling; surfaced as a "Configuration safety" section in the AI diagnostics panel via `/api/ai/diagnostics`. 16 unit tests. Also fixed stale "default openai" docstrings in `lib/ai/config.ts` + `provider-factory.ts` (default is openrouter). — 2026-10-11 · `ab6669b`
-- [x] 1.9 Clean `.env.example` (removed `NEXTAUTH_*`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `QOTAN_DEMO_BUSINESS_ID`, `PAYSTACK_SECRET_KEY`, `WHATSAPP_*`; documented all real vars incl. the four `CRON_*_SECRET`), package renamed `my-project` → `qotan` (package.json + lockfile), stale vars added to MANUAL_TODO.md as "remove from deployed env" (`PAYSTACK_SECRET_KEY` noted as returning in Phase 3). — 2026-10-11
+- [x] 1.9 Clean `.env.example` (removed `NEXTAUTH_*`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `QOTAN_DEMO_BUSINESS_ID`, `PAYSTACK_SECRET_KEY`, `WHATSAPP_*`; documented all real vars incl. the four `CRON_*_SECRET`), package renamed `my-project` → `qotan` (package.json + lockfile), stale vars added to MANUAL_TODO.md as "remove from deployed env" (`PAYSTACK_SECRET_KEY` noted as returning in Phase 3). — 2026-10-11 · `66ed4e9`
 
 ## PHASE 2 — LAUNCH DOCS
 
-- [ ] 2.1 Rewrite README.md
+- [x] 2.1 Rewrite README.md to match real current state. — 2026-10-11 · `94876d8`
 - [ ] 2.2 docs/LAUNCH_GUIDE.md
 - [ ] 2.3 docs/CHANNEL_SETUP.md
 - [ ] 2.4 docs/ADMIN_GUIDE.md
