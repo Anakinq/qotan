@@ -12,6 +12,13 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 - Fixed two stale comments that claimed the default provider is `openai` (it is `'openrouter'`) in `lib/ai/config.ts` and `lib/ai/provider-factory.ts` — misleading guidance contributed to the key-in-wrong-slot confusion.
 - 16 unit tests in `lib/ai/safety.test.ts`.
 
+## D-2026-10-11-12 — Env example cleanup + package rename
+**Context:** Task 1.9 — `.env.example` listed stale vars (`WHATSAPP_*`, `PAYSTACK_SECRET_KEY`) that nothing reads (audit §116-117, §346), and the package still carried the scaffold name `"my-project"` (audit §118). The master plan separately reintroduces `PAYSTACK_SECRET_KEY` at the platform level in Phase 3.3.
+**Decision:**
+- Rewrote `.env.example`: removed the "FUTURE INTEGRATIONS" block (`WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `PAYSTACK_SECRET_KEY`) — channel credentials live in Supabase Vault, payment keys return with Phase 3 — and removed the never-used `NEXTAUTH_*`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `QOTAN_DEMO_BUSINESS_ID` (none are read by any code; `NEXT_PUBLIC_SUPABASE_ANON_KEY` is the real one). Documented every variable QOTAN actually reads, with provider-selection guidance (key slot must match `AI_PROVIDER`; plain model name for `openai`, vendor-prefixed slug for `openrouter`) and all four `CRON_*_SECRET` entries with the Vercel-single-secret note.
+- Renamed the package to `qotan` in `package.json` and both name fields of `package-lock.json`; build/test output now shows `qotan@0.1.0`.
+- MANUAL_TODO.md stale-env checklist now includes `PAYSTACK_SECRET_KEY` and notes it returns in Phase 3.3 (platform billing).
+
 ## D-2026-10-10-10 — Owner suspend: one shared service, errors surfaced, no silent no-op
 **Context:** Task 1.7 (audit §: "Suspension logic duplicated", "Silent-failure guards") — business suspend existed both as a server action in `app/owner/businesses/[businessId]/page.tsx` and as `app/api/owner/businesses/[businessId]/suspend/route.ts`. The server action `if (role !== 'qotan_owner') return` on non-owner, so a `qotan_admin` (who can view the page, the owner layout allows owner+admin) clicking Suspend got a silent no-op.
 **Decision:**
