@@ -4,6 +4,14 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-10-10 — Owner suspend: one shared service, errors surfaced, no silent no-op
+**Context:** Task 1.7 (audit §: "Suspension logic duplicated", "Silent-failure guards") — business suspend existed both as a server action in `app/owner/businesses/[businessId]/page.tsx` and as `app/api/owner/businesses/[businessId]/suspend/route.ts`. The server action `if (role !== 'qotan_owner') return` on non-owner, so a `qotan_admin` (who can view the page, the owner layout allows owner+admin) clicking Suspend got a silent no-op.
+**Decision:**
+- Extracted the single code path into `lib/platform/businesses.ts` `toggleBusinessSuspension(admin, businessId, actor)`: reads current status, computes next (`suspended` ↔ else), updates `businesses.status`, and writes the `platform_audit_logs` row (BUSINESS_SUSPENDED / BUSINESS_REACTIVATED). Audit failure is logged, never fails the committed change (matches `writePlatformAudit` behavior). Throws `NotFoundError`/`AppError` for typed 404/500 mapping.
+- `lib/platform/businesses.ts` imports no Next/supabase-server modules (injected structural `PlatformBusinessDb`, mirroring `bootstrap.ts` and `ChannelDb`) so it stays unit-testable against the in-memory fake (4 tests).
+- The API route now owns the whole operation (guarded by `requireQotanOwner` → 401/403) and delegates to the service. The detail page's duplicated server action was deleted; the page uses a small client component `components/owner/business-actions.tsx` that POSTs to the API and displays the returned error (`Forbidden: owner access required`, network, or server errors) instead of failing silently, then `router.refresh()`s on success.
+- `writePlatformAudit` in `lib/platform/auth.ts` remains as the generic audit util for future platform mutations (currently no caller besides the now-consolidated path).
+
 ## D-2026-10-10-09 — Whapi in the channel UI; backend verify/webhook gaps documented
 **Context:** Task 1.6 asks to add Whapi to channel labels and the add-channel dropdown. Investigation found the audit's "backend done, UI gap" was optimistic: `whapi` is a first-class channel (adapter, migration 023, DB check constraints, registry) but three things omitted it — `ChannelType` in `lib/types/database.ts`, `channelTypeSchema` in `lib/validation/schemas.ts` (so the create API would 400), and the two panels' `CHANNEL_LABELS`.
 **Decision:**

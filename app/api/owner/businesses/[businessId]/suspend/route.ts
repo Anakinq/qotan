@@ -1,17 +1,37 @@
 import { NextResponse } from 'next/server'
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
-import { requireQotanOwner, writePlatformAudit } from '@/lib/platform/auth'
+import { AppError } from '@/lib/errors'
+import { logger } from '@/lib/logger'
+import { requireQotanOwner } from '@/lib/platform/auth'
+import { toggleBusinessSuspension } from '@/lib/platform/businesses'
 
-export async function POST(req: Request, { params }: { params: Promise<{ businessId: string }> }) {
+/**
+ * Owner-only: toggle a business between 'suspended' and 'active'. The status
+ * flip and its platform-audit entry happen in one shared code path
+ * (`toggleBusinessSuspension`); a non-owner is rejected here with 403 rather
+ * than failing silently.
+ */
+export async function POST(_req: Request, { params }: { params: Promise<{ businessId: string }> }) {
   const auth = await requireQotanOwner()
   if (auth instanceof NextResponse) return auth
+
   const { businessId } = await params
-  const admin = createAdminSupabaseClient()
-  const { data: biz } = await admin.from('businesses').select('status').eq('id', businessId).maybeSingle()
-  if (!biz) return NextResponse.json({ error: 'Business not found' }, { status: 404 })
-  const next = biz.status === 'suspended' ? 'active' : 'suspended'
-  const { error } = await admin.from('businesses').update({ status: next }).eq('id', businessId)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  await writePlatformAudit(auth.userId, auth.email, next==='suspended'?'BUSINESS_SUSPENDED':'BUSINESS_REACTIVATED', { targetType:'business', targetId: businessId, businessId, metadata: { from: biz.status, to: next } })
-  return NextResponse.json({ ok: true, status: next })
+
+  try {
+    const admin = createAdminSupabaseClient()
+    const result = await toggleBusinessSuspension(admin, businessId, {
+      userId: auth.userId,
+      email: auth.email,
+    })
+    return NextResponse.json({ ok: true, status: result.status })
+  } catch (error) {
+    if (error instanceof AppError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode })
+    }
+    logger.error('Business suspension error', {
+      businessId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    })
+    return NextResponse.json({ error: 'Unable to update business status' }, { status: 500 })
+  }
 }
