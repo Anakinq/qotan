@@ -4,6 +4,14 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-11 — AI config safety: static validation surfaced in diagnostics
+**Context:** Task 1.8 asks for a startup/health validation that detects AI key/provider/model mismatches (e.g. an OpenRouter-style key with `AI_PROVIDER=openai`) and timeouts too high for the host, surfaced in the AI diagnostics panel. PROJECT_AUDIT traces real 503s to an OpenRouter key sitting in `OPENAI_API_KEY` (`docs/PHASE19_STAGE1_REPORT.md`).
+**Decision:**
+- New stateless `lib/ai/safety.ts` `validateAiConfig(env)` — no network calls, never throws, returns `{severity: 'error' | 'warning', code, message}[]`. Checks: `AI_KEY_MISSING` (error; no usable key in the active provider's slot), `AI_KEY_PROVIDER_MISMATCH` (error; the active slot holds a key of the wrong provider type — `sk-or-v1-…` in `OPENAI_API_KEY`, `sk-proj-…` in `OPENROUTER_API_KEY`), `AI_KEY_WRONG_SLOT` (error; active slot empty but a real key sits in another provider's slot — the quiet PHASE19 failure), `AI_MODEL_PROVIDER_MISMATCH` (error; raw OpenAI with a vendor-prefixed `vendor/model` slug), `AI_MODEL_UNPREFIXED` (warning; OpenRouter with a non-OpenAI unprefixed slug), `AI_KEY_IGNORED` (warning; a key for a non-active provider, only when an active key is present to avoid double-reporting), `AI_TIMEOUT_TOO_HIGH` (warning; `OPENAI_TIMEOUT_MS` above the 60s `MAX_RECOMMENDED_TIMEOUT_MS` serverless ceiling). Messages name env-var keys, never key values.
+- Exposed as a `safety` array from `GET /api/ai/diagnostics` and rendered as a "Configuration safety" section in `components/ai-diagnostics-panel.tsx` (green "looks safe" vs. amber/red finding list). The diagnostics GET is the health surface for the panel; no separate startup hook needed.
+- Fixed two stale comments that claimed the default provider is `openai` (it is `'openrouter'`) in `lib/ai/config.ts` and `lib/ai/provider-factory.ts` — misleading guidance contributed to the key-in-wrong-slot confusion.
+- 16 unit tests in `lib/ai/safety.test.ts`.
+
 ## D-2026-10-10-10 — Owner suspend: one shared service, errors surfaced, no silent no-op
 **Context:** Task 1.7 (audit §: "Suspension logic duplicated", "Silent-failure guards") — business suspend existed both as a server action in `app/owner/businesses/[businessId]/page.tsx` and as `app/api/owner/businesses/[businessId]/suspend/route.ts`. The server action `if (role !== 'qotan_owner') return` on non-owner, so a `qotan_admin` (who can view the page, the owner layout allows owner+admin) clicking Suspend got a silent no-op.
 **Decision:**

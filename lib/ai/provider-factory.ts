@@ -2,7 +2,7 @@
  * Provider factory — the single place Qotan chooses a model provider.
  *
  * Delegates to the provider registry using the AI_PROVIDER env var (default:
- * 'openai'). Returns null (never throws) when AI is not configured, so the
+ * 'openrouter'). Returns null (never throws) when AI is not configured, so the
  * dashboard and all non-AI features keep working without an API key. The API
  * key is consumed server-side here and never escapes.
  */

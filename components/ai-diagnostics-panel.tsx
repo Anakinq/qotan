@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle, Cpu, Database, Zap } from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle, Cpu, Database, ShieldAlert, Zap } from 'lucide-react'
+
+import type { AiConfigIssue } from '@/lib/ai/safety'
 
 interface DiagnosticRecord {
   requestId: string
@@ -40,6 +42,7 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
   const [health, setHealth] = useState<Record<string, unknown> | null>(null)
   const [healthLoading, setHealthLoading] = useState(false)
   const [healthError, setHealthError] = useState<string | null>(null)
+  const [safety, setSafety] = useState<AiConfigIssue[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -54,6 +57,7 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
       setRecent(data.data.recent ?? [])
       setStats(data.data.stats ?? null)
       setConfig(data.data.config ?? null)
+      setSafety(data.data.safety ?? [])
     } catch {
       setError('Unable to load diagnostics')
     } finally {
@@ -137,6 +141,26 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
           <p className="mt-3 text-[11px] leading-4 text-muted-foreground/80">Streaming: not implemented (non-streaming only). Frontend has no AbortController timeout. Provider SDK timeout is {config.timeoutMs}ms with {config.retryCount} retries.</p>
         </div>
       )}
+
+      {/* Configuration safety */}
+      <div className={`rounded-xl border p-5 ${safety.length === 0 ? 'border-success/30 bg-success/10' : 'border-warning/40 bg-card'}`}>
+        <div className="flex items-center gap-2">
+          {safety.length === 0 ? <CheckCircle className="size-4 text-success" /> : <ShieldAlert className="size-4 text-warning" />}
+          <p className="text-xs font-semibold">{safety.length === 0 ? '✓ Configuration looks safe' : `Configuration checks: ${safety.length} finding${safety.length === 1 ? '' : 's'}`}</p>
+        </div>
+        {safety.length > 0 && (
+          <ul className="mt-3 space-y-2">
+            {safety.map((issue, i) => (
+              <li
+                key={`${issue.code}-${i}`}
+                className={`rounded-lg border px-3 py-2 text-[11px] leading-4 ${issue.severity === 'error' ? 'border-destructive/35 bg-destructive/10 text-destructive' : 'border-warning/40 bg-warning/10 text-warning'}`}
+              >
+                <span className="font-mono font-semibold">{issue.code}</span> <span>{issue.message}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {/* Health result */}
       {health && (

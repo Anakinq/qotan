@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireBusinessAccess, isProtectedContext } from '@/lib/auth/route-protection'
 import { getRecentDiagnostics, getDiagnosticsStats } from '@/lib/ai/diagnostics'
 import { getRuntimeConfig } from '@/lib/ai/health'
+import { validateAiConfig } from '@/lib/ai/safety'
 import { logger } from '@/lib/logger'
 
 // GET /api/ai/diagnostics?businessId=xxx  — recent requests + stats + runtime config
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
     } : { total: 0, successful: 0, failed: 0, timeouts: 0, deterministic: 0, ai: 0 }
 
     const config = getRuntimeConfig(process.env)
+    const safety = validateAiConfig(process.env)
 
     return NextResponse.json({
       ok: true,
@@ -42,6 +44,7 @@ export async function GET(request: Request) {
         globalStats: stats,
         recent: filtered,
         config,
+        safety,
       },
     })
   } catch (err) {

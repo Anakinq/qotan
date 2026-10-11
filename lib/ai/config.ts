@@ -82,8 +82,8 @@ export function getHistoryMessageLimit(env: AiEnv = process.env): number {
 }
 
 /**
- * Name of the active AI provider (e.g. 'openai', 'anthropic', 'openrouter').
- * Defaults to 'openai' when not set. The gateway uses this to select the
+ * Name of the active AI provider (e.g. 'openai', 'openrouter').
+ * Defaults to 'openrouter' when not set. The gateway uses this to select the
  * correct provider from the registry.
  */
 export function getProviderName(env: AiEnv = process.env): string {
