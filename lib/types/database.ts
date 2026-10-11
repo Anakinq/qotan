@@ -468,6 +468,7 @@ export interface AiAgentSettings {
   greeting: string
   tone: string
   instructions: string | null
+  reply_mode: 'auto' | 'approval' | 'off'
   created_at: string
   updated_at: string
 }

@@ -14,6 +14,7 @@ export interface AgentSettingsView {
   greeting: string
   tone: string
   instructions: string | null
+  replyMode: 'auto' | 'approval' | 'off'
 }
 
 export const DEFAULT_AGENT_SETTINGS: AgentSettingsView = {
@@ -22,6 +23,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettingsView = {
   greeting: 'Hello! How can I help you today?',
   tone: 'friendly',
   instructions: null,
+  replyMode: 'auto',
 }
 
 export function normalizeAgentSettings(row: AiAgentSettings | null): AgentSettingsView {
@@ -32,5 +34,6 @@ export function normalizeAgentSettings(row: AiAgentSettings | null): AgentSettin
     greeting: row.greeting || DEFAULT_AGENT_SETTINGS.greeting,
     tone: row.tone || DEFAULT_AGENT_SETTINGS.tone,
     instructions: row.instructions,
+    replyMode: row.reply_mode || DEFAULT_AGENT_SETTINGS.replyMode,
   }
 }

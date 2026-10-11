@@ -110,6 +110,8 @@ export interface AgentTurnResult {
   queryType: string
   /** Present when the turn was handled by the action engine. */
   action: ActionTurnResult | null
+  /** Present when the response was saved as a draft pending approval. */
+  isDraft?: boolean
 }
 
 export interface AgentServiceDeps {
@@ -575,6 +577,12 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     throw new AiDisabledError()
   }
 
+  // Check reply mode
+  if (settings.replyMode === 'off') {
+    logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_DISABLED', { businessId: input.businessId, conversationId: input.conversationId })
+    throw new AiDisabledError()
+  }
+
   const rateLimit = deps.rateLimiter.check(context.rateLimitKey ?? `${userId}:${input.businessId}`)
   if (!rateLimit.allowed) {
     logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_RATE_LIMITED', { businessId: input.businessId, conversationId: input.conversationId })
@@ -764,24 +772,31 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   markTiming(timings, 'databaseWriteStartedAt')
   logAiRequestStage(timings, 'database_write_started')
 
+  // Handle approval mode: save as draft instead of sending
+  const isApprovalMode = settings.replyMode === 'approval'
+  const assistantContent = isApprovalMode ? '' : response.text
+  const assistantMetadata = {
+    provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider!.name,
+    model: response.model,
+    latency_ms: response.latencyMs,
+    usage: response.usage ?? null,
+    query_type: queryType,
+    sources,
+    retrieval_latency_ms: retrievalLatencyMs,
+    deterministic: response.model === 'deterministic-engine',
+    is_draft: isApprovalMode,
+    draft_content: isApprovalMode ? response.text : undefined,
+    ...(actionTurn ? { action: actionTurn } : {}),
+  }
+
   const assistantInsert = await admin
     .from('ai_messages')
     .insert({
       conversation_id: input.conversationId,
       business_id: input.businessId,
       role: 'assistant',
-      content: response.text,
-      metadata: {
-        provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider!.name,
-        model: response.model,
-        latency_ms: response.latencyMs,
-        usage: response.usage ?? null,
-        query_type: queryType,
-        sources,
-        retrieval_latency_ms: retrievalLatencyMs,
-        deterministic: response.model === 'deterministic-engine',
-        ...(actionTurn ? { action: actionTurn } : {}),
-      },
+      content: assistantContent,
+      metadata: assistantMetadata,
     })
     .select('id')
     .single()
@@ -820,10 +835,11 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     conversationId: input.conversationId,
     userMessageId: userInsert.data.id,
     assistantMessageId: assistantInsert.data.id,
-    response,
+    response: isApprovalMode ? { ...response, text: 'Your response has been saved as a draft and is pending approval.' } : response,
     sources,
     queryType,
     action: actionTurn,
+    isDraft: isApprovalMode,
   }
 }
 
@@ -868,6 +884,7 @@ export interface AgentStreamChunk {
   sources?: string[]
   error?: string
   errorCode?: string
+  isDraft?: boolean
 }
 
 /**
@@ -904,6 +921,19 @@ export async function* streamAgentTurn(
     logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_DISABLED', { businessId: input.businessId, conversationId: input.conversationId })
     throw new AiDisabledError()
   }
+
+  // Check reply mode
+  if (settings.replyMode === 'off') {
+    logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_DISABLED', { businessId: input.businessId, conversationId: input.conversationId })
+    throw new AiDisabledError()
+  }
+
+  // Determine approval mode once for the entire function
+  const isApprovalMode = settings.replyMode === 'approval'
+
+  // Variables for approval mode handling (reassigned in each block)
+  let responseText = ''
+  let draftContent: string | undefined = undefined
 
   const rateLimit = deps.rateLimiter.check(context.rateLimitKey ?? `${userId}:${input.businessId}`)
   if (!rateLimit.allowed) {
@@ -948,13 +978,15 @@ export async function* streamAgentTurn(
   const actionContext: ActionContext = { supabase, businessId: input.businessId, conversationId: input.conversationId, customerId, userId }
   const pendingTurn = await handlePendingTurn(actionContext, input.message)
   if (pendingTurn) {
-    const response = { text: pendingTurn.message, model: 'action-engine' as const }
+    responseText = isApprovalMode ? '' : pendingTurn.message
+    draftContent = isApprovalMode ? pendingTurn.message : undefined
+    const response = { text: responseText, model: 'action-engine' as const }
     const assistantInsert = await admin.from('ai_messages').insert({
-      conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: response.text,
-      metadata: { provider: 'action-engine', model: response.model, latency_ms: 0, usage: null, query_type: `action.${pendingTurn.status}`, sources: [], retrieval_latency_ms: 0, deterministic: false, action: pendingTurn },
+      conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+      metadata: { provider: 'action-engine', model: response.model, latency_ms: 0, usage: null, query_type: `action.${pendingTurn.status}`, sources: [], retrieval_latency_ms: 0, deterministic: false, action: pendingTurn, is_draft: isApprovalMode, draft_content: draftContent },
     }).select('id').single()
     logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'action-engine', model: response.model, queryType: `action.${pendingTurn.status}` })
-    yield { text: response.text, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: response.model, queryType: `action.${pendingTurn.status}`, sources: [] }
+    yield { text: responseText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: response.model, queryType: `action.${pendingTurn.status}`, sources: [] }
     yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: response.model, queryType: `action.${pendingTurn.status}`, sources: [] }
     return
   }
@@ -967,17 +999,19 @@ export async function* streamAgentTurn(
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await confirmKnowledgeProposal(teachCtx, pendingProposal.id)
       let text: string
-      if (result.ok) text = `Done. I've saved that to your business information. ${result.message}`
-      else {
-        logger.error('Teach confirm failed (stream)', { businessId: input.businessId, conversationId: input.conversationId, error: result.error })
-        text = `I understood the change, but I couldn't save it right now. Nothing was changed. (${result.error})`
-      }
+if (result.ok) text = `Done. I've saved that to your business information. ${result.message}`
+        else {
+          logger.error('Teach confirm failed (stream)', { businessId: input.businessId, conversationId: input.conversationId, error: result.error })
+          text = `I understood the change, but I couldn't save it right now. Nothing was changed. (${result.error})`
+        }
+      responseText = isApprovalMode ? '' : text
+      draftContent = isApprovalMode ? text : undefined
       const assistantInsert = await admin.from('ai_messages').insert({
-        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
-        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: 'teach.confirm', sources: ['knowledge_proposals'], retrieval_latency_ms: 0, deterministic: false },
+        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: 'teach.confirm', sources: ['knowledge_proposals'], retrieval_latency_ms: 0, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent },
       }).select('id').single()
       logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'teach-engine', model: 'teach-engine', queryType: 'teach.confirm' })
-      yield { text, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.confirm', sources: ['knowledge_proposals'] }
+      yield { text: responseText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.confirm', sources: ['knowledge_proposals'] }
       yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.confirm', sources: ['knowledge_proposals'] }
       return
     }
@@ -985,12 +1019,14 @@ export async function* streamAgentTurn(
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await rejectKnowledgeProposal(teachCtx, pendingProposal.id)
       const text = result.ok ? `Okay, I won't save that. ${result.message}` : `Failed to reject proposal: ${result.error}`
+      const draftContent = isApprovalMode ? text : undefined
+      const responseText = isApprovalMode ? '' : text
       const assistantInsert = await admin.from('ai_messages').insert({
-        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
-        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: 'teach.reject', sources: ['knowledge_proposals'], retrieval_latency_ms: 0, deterministic: false },
+        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: 'teach.reject', sources: ['knowledge_proposals'], retrieval_latency_ms: 0, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent },
       }).select('id').single()
       logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'teach-engine', model: 'teach-engine', queryType: 'teach.reject' })
-      yield { text, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.reject', sources: ['knowledge_proposals'] }
+      yield { text: responseText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.reject', sources: ['knowledge_proposals'] }
       yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.reject', sources: ['knowledge_proposals'] }
       return
     }
@@ -998,9 +1034,11 @@ export async function* streamAgentTurn(
       const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
       const result = await createKnowledgeProposal(teachCtx, input.message)
       const text = result.ok ? result.message : result.error
+      const draftContent = isApprovalMode ? text : undefined
+      const responseText = isApprovalMode ? '' : text
       const assistantInsert = await admin.from('ai_messages').insert({
-        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
-        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: result.ok ? 'teach.create' : 'teach.error', sources: result.ok ? ['knowledge_proposals'] : [], retrieval_latency_ms: 0, deterministic: false },
+        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: result.ok ? 'teach.create' : 'teach.error', sources: result.ok ? ['knowledge_proposals'] : [], retrieval_latency_ms: 0, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent },
       }).select('id').single()
       logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'teach-engine', model: 'teach-engine', queryType: result.ok ? 'teach.create' : 'teach.error' })
       yield { text, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: result.ok ? 'teach.create' : 'teach.error', sources: result.ok ? ['knowledge_proposals'] : [] }
@@ -1016,13 +1054,14 @@ export async function* streamAgentTurn(
   markTiming(timings, 'routeDecidedAt')
 
   if (deterministicResult?.response) {
-    const text = deterministicResult.response
+    draftContent = isApprovalMode ? deterministicResult.response : undefined
+    responseText = isApprovalMode ? '' : deterministicResult.response
     const assistantInsert = await admin.from('ai_messages').insert({
-      conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: text,
-      metadata: { provider: 'deterministic', model: 'deterministic-engine', latency_ms: 0, usage: null, query_type: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source], retrieval_latency_ms: 0, deterministic: true },
+      conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+      metadata: { provider: 'deterministic', model: 'deterministic-engine', latency_ms: 0, usage: null, query_type: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source], retrieval_latency_ms: 0, deterministic: true, is_draft: isApprovalMode, draft_content: draftContent },
     }).select('id').single()
     logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'deterministic', model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic' })
-    yield { text, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source] }
+    yield { text: responseText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source] }
     yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'deterministic-engine', queryType: deterministicResult.intent ?? 'deterministic', sources: [deterministicResult.source] }
     return
   }
@@ -1079,9 +1118,12 @@ export async function* streamAgentTurn(
     ? `${businessContext.intent}.agent(${agentResult.toolNames.join(',')})`
     : businessContext.intent
 
+  draftContent = isApprovalMode ? finalText : undefined
+  responseText = isApprovalMode ? '' : finalText
+
   const assistantInsert = await admin.from('ai_messages').insert({
-    conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: finalText,
-    metadata: { provider: deps.provider.name, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: queryType, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, ...(actionTurn ? { action: actionTurn } : {}) },
+    conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+    metadata: { provider: deps.provider.name, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: queryType, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent, ...(actionTurn ? { action: actionTurn } : {}) },
   }).select('id').single()
 
   if (assistantInsert.error || !assistantInsert.data) {
@@ -1112,6 +1154,7 @@ export async function* streamAgentTurn(
   }
 
   // Yield the complete response as a single chunk (agent loop runs synchronously)
-  yield { text: finalText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType, sources }
+  responseText = isApprovalMode ? '' : finalText
+  yield { text: responseText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType, sources }
   yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data.id, model: normalized.model, queryType, sources }
 }
