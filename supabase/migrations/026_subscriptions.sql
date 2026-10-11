@@ -121,6 +121,7 @@ $$;
 revoke all on function public.start_default_subscription() from public;
 revoke all on function public.start_default_subscription() from anon;
 revoke all on function public.start_default_subscription() from authenticated;
+grant execute on function public.start_default_subscription() to service_role;
 
 drop trigger if exists businesses_start_subscription on public.businesses;
 create trigger businesses_start_subscription after insert on public.businesses

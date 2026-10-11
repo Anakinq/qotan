@@ -1037,6 +1037,16 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('create or replace function public.start_default_subscription')
     expect(sql).toContain('after insert on public.businesses')
     expect(sql).toContain('enable row level security')
+    // Function has SECURITY DEFINER, fixed search_path, and service-role-only EXECUTE
+    expect(sql).toContain('language plpgsql')
+    expect(sql).toContain('security definer')
+    expect(sql).toContain('set search_path = public')
+    expect(sql).toContain('revoke all on function public.start_default_subscription() from public')
+    expect(sql).toContain('revoke all on function public.start_default_subscription() from anon')
+    expect(sql).toContain('revoke all on function public.start_default_subscription() from authenticated')
+    expect(sql).toContain('grant execute on function public.start_default_subscription() to service_role')
+    // Trigger is created for the function
+    expect(sql).toContain('create trigger businesses_start_subscription after insert on public.businesses')
   })
 
   it('027 adds ai_request_logs for cost tracking', () => {

@@ -52,7 +52,7 @@ Branch: `qotan-launch-prep`
 
 - [x] 4.1 Guided onboarding wizard — 2026-10-11 · `74175b1`
 - [x] 4.2 Daily briefing + `/api/cron/briefing` — 2026-10-11 · `6aede42`
-- [ ] 4.3 Owner-by-chat command handler
+- [x] 4.3 Owner-by-chat command handler — 2026-10-11 · `296d122`
 
 ## PHASE 5 — TRUST AND CONTROL
 
@@ -80,3 +80,17 @@ Branch: `qotan-launch-prep`
 - [ ] 8.1 Final quality gate
 - [ ] 8.2 FINAL_REPORT.md
 - [ ] 8.3 Update PROGRESS.md and stop
+
+---
+
+## PHASE 9 — HARDENING
+
+- [x] 9.1 RPC permissions: verify/fix migrations 024, 025, 026, 027, 029, 030 for EXECUTE grants — 2026-10-11 · `TBD`
+- [ ] 9.2 Owner-by-chat persistence: replace in-memory confirmation store with DB table
+- [ ] 9.3 Whapi completion: verification probe + webhook registration
+- [ ] 9.4 Cron: review vercel.json, add CRON_BRIEFING_SECRET to docs, hourly briefing with timezone
+- [ ] 9.5 Briefing delivery: enqueue to owner's linked chat via outbound queue
+- [ ] 9.6 Go-live checklist: compute 4 items from real data
+- [ ] 9.7 Subscription billing: platform checkout + webhook + upgrade page
+- [ ] 9.8 Cost rates: extend MODEL_PRICING for .env.example models
+- [ ] 9.9 Update MANUAL_TODO.md and FINAL_REPORT.md
