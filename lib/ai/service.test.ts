@@ -22,6 +22,7 @@ interface FakeDb {
     greeting: string
     tone: string
     instructions: string | null
+    reply_mode?: 'auto' | 'approval' | 'off'
   } | null
   history: { role: string; content: string; created_at: string }[]
   businessName: string | null
@@ -32,6 +33,7 @@ interface FakeDb {
   delivery: Record<string, unknown> | null
   customer: { id: string; name: string } | null
   order: Record<string, unknown> | null
+  topicRules: { rule_type: 'always_handoff' | 'never_discuss'; topic: string }[]
 }
 
 function fakeSupabase(
@@ -97,6 +99,11 @@ function fakeSupabase(
           return db.settings
         case 'ai_messages':
           return db.history
+        case 'ai_topic_rules':
+          return db.topicRules?.filter(r =>
+            (!this.filters.rule_type || r.rule_type === this.filters.rule_type) &&
+            (!this.filters.topic || r.topic.toLowerCase().includes(this.filters.topic.toLowerCase()))
+          ) ?? []
         case 'businesses':
           return db.businessName ? { id: this.filters.id ?? 'b-1', name: db.businessName, slug: null, description: null } : null
         case 'business_profiles':
@@ -149,6 +156,7 @@ const baseDb: FakeDb = {
     greeting: 'Hello!',
     tone: 'friendly',
     instructions: null,
+    reply_mode: 'auto',
   },
   history: [{ role: 'user', content: 'Do you deliver?', created_at: '2026-01-01T00:00:00Z' }],
   businessName: 'Zuma Collections',
@@ -159,6 +167,12 @@ const baseDb: FakeDb = {
   delivery: null,
   customer: null,
   order: null,
+  topicRules: [
+    { rule_type: 'always_handoff', topic: 'refunds' },
+    { rule_type: 'always_handoff', topic: 'complaints' },
+    { rule_type: 'never_discuss', topic: 'politics' },
+    { rule_type: 'never_discuss', topic: 'religion' },
+  ],
 }
 
 function context(overrides: Partial<AgentTurnContext> = {}): AgentTurnContext {

@@ -667,3 +667,5 @@ export interface MarketingPublication {
   created_at: string
   updated_at: string
 }
+
+export type { TopicRule } from '@/lib/retrieval/types'

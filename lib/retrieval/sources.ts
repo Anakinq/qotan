@@ -22,6 +22,7 @@ import type {
   Customer,
   KnowledgeSearchResult,
   Order,
+  TopicRule,
 } from '@/lib/types/database'
 
 import type { RetrievedCustomer, RetrievedHoursDay, RetrievedKnowledgeItem, RetrievedOrder, RetrievedProduct } from './types'
@@ -546,3 +547,30 @@ export async function getBusinessStateSummary(
 }
 
 export type { Customer, Order }
+
+/** Fetch topic rules for a business (always_handoff and never_discuss). */
+export async function getTopicRules(
+  supabase: Supabase,
+  businessId: string,
+): Promise<TopicRule[]> {
+  const { data, error } = await supabase
+    .from('ai_topic_rules')
+    .select('id, business_id, rule_type, topic, description, created_at, updated_at')
+    .eq('business_id', businessId)
+    .order('rule_type', { ascending: true })
+    .order('topic', { ascending: true })
+
+  if (error) {
+    throw new Error(`Failed to fetch topic rules: ${error.message}`)
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    businessId: row.business_id,
+    ruleType: row.rule_type,
+    topic: row.topic,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }))
+}

@@ -16,7 +16,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { NotFoundError } from '@/lib/errors'
-
 import { extractOrderNumbers } from './extract'
 import { classifyQuery, INTENT_SOURCES, type QueryIntent } from './intents'
 import { getRecommendationSourceData, type RecommendationSourceData } from './recommendations'
@@ -33,6 +32,7 @@ import {
   getBusinessStateSummary,
   searchKnowledgeBundle,
   searchProducts,
+  getTopicRules,
 } from './sources'
 import type { BusinessContext, ProvenanceEntry } from './types'
 
@@ -92,6 +92,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     payment,
     knowledgeBundle,
     customer,
+    topicRules,
   ] = await Promise.all([
     sources.includes('products') || sources.includes('inventory') ? searchProducts(supabase, businessId, query) : null,
     sources.includes('profile') ? getBusinessProfileData(supabase, businessId) : null,
@@ -106,6 +107,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     sources.includes('customer') || (sources.includes('recommendations') && Boolean(customerId))
       ? getCustomerData(supabase, businessId, customerId)
       : null,
+    getTopicRules(supabase, businessId),
   ])
 
   let orders: Awaited<ReturnType<typeof getCustomerOrders>> = []
@@ -256,6 +258,8 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     customer,
     recommendations: recommendationData?.recommendations ?? [],
     customerIntelligence: recommendationData?.customerIntelligence ?? null,
+
+    topicRules: topicRules ?? [],
 
     provenance,
     ...(businessStateSummary ? { businessStateSummary } : {}),

@@ -94,6 +94,17 @@ export interface RetrievedCustomerIntelligence {
   segments: string[]
 }
 
+/** Topic rule for AI behavior control (Phase 5.2). */
+export interface TopicRule {
+  id: string
+  businessId: string
+  ruleType: 'always_handoff' | 'never_discuss'
+  topic: string
+  description: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface RetrievedHoursDay {
   dayOfWeek: number
   openTime: string | null
@@ -127,6 +138,8 @@ export interface BusinessContext {
   customer: RetrievedCustomer | null
   recommendations: RetrievedRecommendation[]
   customerIntelligence: RetrievedCustomerIntelligence | null
+
+  topicRules: TopicRule[]
 
   provenance: ProvenanceEntry[]
 
