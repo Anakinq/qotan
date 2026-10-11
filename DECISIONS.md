@@ -4,6 +4,23 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-28 — Topic rules: always-handoff / never-discuss with deterministic enforcement (Phase 5.2)
+**Context:** Task 5.2 — businesses need to control which topics the AI can discuss and which must always be handed off to a human. Default always-handoff topics: refunds, complaints, legal, medical. Default never-discuss topics: politics, religion, adult content, financial advice, medical advice.
+**Decision:**
+- **Migration `035_topic_rules.sql`** adds `ai_topic_rules` table with `rule_type` (always_handoff / never_discuss), topic, description. Unique constraint on (business_id, rule_type, topic). Seeds default topics. RLS: member-read, service-role write.
+- **`lib/retrieval/types.ts`**: Added `TopicRule` interface. **`lib/retrieval/types.ts`**: Added `topicRules: TopicRule[]` to `BusinessContext`. **`lib/retrieval/types.ts`**: Added `TopicRule` export via `lib/types/database.ts` re-export.
+- **`lib/retrieval/sources.ts`**: Added `getTopicRules` function to fetch rules from `ai_topic_rules`.
+- **`lib/retrieval/orchestrator.ts`**: Added `topicRules` to `Promise.all` fetch and included in `BusinessContext` return.
+- **`lib/ai/service.ts`**: Updated `runAgentTurn` and `streamAgentTurn` to fetch topic rules and enforce:
+  - `always_handoff`: Escalates to human immediately, saves handover message with `handoff_topic` metadata.
+  - `never_discuss`: Returns polite refusal, does not call LLM.
+  - Both checks run deterministically before any LLM call.
+- **Schema assertions**: Added test for migration 035 in `schema-assertions.test.ts`.
+- **Tests**: Updated `lib/ai/service.test.ts` with `topicRules` in fake DB, updated fake Supabase client to handle `ai_topic_rules` table.
+- Quality gate green: typecheck, lint, **1722 passed / 61 skipped**, build.
+
+---
+
 ## D-2026-10-11-27 — AI reply mode: auto/approval/off with draft support (Phase 5.1)
 **Context:** Task 5.1 — businesses need control over how AI responses are delivered: automatic (current behavior), approval-required (drafts saved for owner review), or disabled (human-only).
 **Decision:**
