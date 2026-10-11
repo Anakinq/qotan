@@ -1004,4 +1004,15 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('idx_mp_business')
     expect(sql).toContain('idx_mp_content')
   })
+
+  it('024 adds service-role-only AI payment RPCs with a provider-reference index', () => {
+    const sql = readMigration('024_ai_payments.sql')
+
+    expect(sql).toContain('create or replace function public.record_payment_intent')
+    expect(sql).toContain('create or replace function public.finalize_payment')
+    expect(sql).toContain('idx_payments_provider_reference')
+    expect(sql).toContain('grant execute on function public.record_payment_intent(uuid, uuid, text, text) to service_role')
+    expect(sql).toContain('grant execute on function public.finalize_payment(uuid, text, text, text, timestamptz) to service_role')
+    expect(sql).not.toContain('grant execute on function public.record_payment_intent(uuid, uuid, text, text) to authenticated')
+  })
 })

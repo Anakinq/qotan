@@ -31,6 +31,7 @@ TOOL USAGE GUIDELINES:
 - Use tools proactively when you need business information to answer a question.
 - For customer questions about products, prices, availability: use search_products or list_products.
 - For questions about hours, delivery, payment: use get_business_hours, get_delivery_information, get_payment_methods.
+- When a customer wants to pay for an existing order or asks for a payment link, use create_payment_link. The amount always comes from the order — never ask for or state an amount as the source of truth.
 - For questions about the business: use get_business_profile or get_business_overview.
 - For questions about orders: use get_order_status.
 - For policy/refund questions: use get_policies.

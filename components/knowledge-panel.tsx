@@ -647,7 +647,8 @@ function PaymentTab({ businessId }: { businessId: string }) {
   }
 
   return (
-    <div className="max-w-3xl rounded-xl border border-border bg-card p-5">
+    <div className="grid max-w-3xl gap-4">
+    <div className="rounded-xl border border-border bg-card p-5">
       <ErrorBanner message={error} />
       <SuccessBanner message={message} />
       <h3 className="text-sm font-semibold">How customers pay you</h3>
@@ -683,6 +684,115 @@ function PaymentTab({ businessId }: { businessId: string }) {
           <div className="flex justify-end">
             <button onClick={handleSubmit} disabled={busy} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
               {busy ? 'Saving…' : 'Save payment information'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+    <PaystackCard businessId={businessId} />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Paystack (online payments)
+// ---------------------------------------------------------------------------
+
+function PaystackCard({ businessId }: { businessId: string }) {
+  const [configured, setConfigured] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [secretKey, setSecretKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    jsonFetch(`/api/business/paystack?businessId=${encodeURIComponent(businessId)}`).then((res) => {
+      if (cancelled) return
+      if (res.ok) setConfigured(Boolean(res.data?.data?.configured))
+      setLoaded(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [businessId])
+
+  async function handleSave() {
+    setError(null)
+    setMessage(null)
+    setBusy(true)
+    try {
+      const res = await jsonFetch(`/api/business/paystack?businessId=${encodeURIComponent(businessId)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secretKey: secretKey.trim() }),
+      })
+      if (!res.ok) {
+        setError(res.data.error ?? 'Unable to save Paystack secret key')
+        return
+      }
+      setConfigured(true)
+      setSecretKey('')
+      setMessage('Paystack connected — customers can now pay with a payment link')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDisconnect() {
+    setError(null)
+    setMessage(null)
+    setBusy(true)
+    try {
+      const res = await jsonFetch(`/api/business/paystack?businessId=${encodeURIComponent(businessId)}`, { method: 'DELETE' })
+      if (!res.ok) {
+        setError(res.data.error ?? 'Unable to disconnect Paystack')
+        return
+      }
+      setConfigured(false)
+      setMessage('Paystack disconnected')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-5">
+      <ErrorBanner message={error} />
+      <SuccessBanner message={message} />
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">Online payments (Paystack)</h3>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${configured ? 'bg-success/12 text-success' : 'bg-muted text-foreground/75'}`}>
+          {configured ? 'Connected' : 'Not connected'}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground/80">
+        Store your Paystack secret key so the AI can create secure payment links for orders. The key is kept in Supabase Vault and never shown again.
+      </p>
+      {!loaded ? (
+        <p className="mt-4 text-xs text-muted-foreground/80">Loading…</p>
+      ) : (
+        <div className="mt-4 grid gap-4">
+          <label className="text-xs font-medium text-foreground/75">
+            Secret key
+            <input
+              type="password"
+              value={secretKey}
+              onChange={(e) => setSecretKey(e.target.value)}
+              placeholder="sk_live_… or sk_test_…"
+              autoComplete="off"
+              className={inputClass}
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            {configured && (
+              <button onClick={handleDisconnect} disabled={busy} className="rounded-lg border border-border px-4 py-2.5 text-xs font-semibold text-foreground/75 disabled:opacity-60">
+                Disconnect
+              </button>
+            )}
+            <button onClick={handleSave} disabled={busy || secretKey.trim().length < 8} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+              {busy ? 'Saving…' : configured ? 'Replace key' : 'Connect Paystack'}
             </button>
           </div>
         </div>

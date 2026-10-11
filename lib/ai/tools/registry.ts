@@ -17,6 +17,7 @@ import { listProducts, searchProductsTool } from './implementations/products'
 import { getBusinessHours } from './implementations/hours'
 import { getDeliveryInformation } from './implementations/delivery'
 import { getPaymentMethods } from './implementations/payment'
+import { createPaymentLinkTool } from './implementations/payment-link'
 import { getPolicies } from './implementations/policies'
 import { getFaqs } from './implementations/faqs'
 import { getOrderStatus } from './implementations/orders'
@@ -40,6 +41,7 @@ registerTool(searchProductsTool)
 registerTool(getBusinessHours)
 registerTool(getDeliveryInformation)
 registerTool(getPaymentMethods)
+registerTool(createPaymentLinkTool)
 registerTool(getPolicies)
 registerTool(getFaqs)
 registerTool(getOrderStatus)
