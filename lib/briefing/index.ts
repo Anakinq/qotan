@@ -10,6 +10,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { logger } from '@/lib/logger'
+import { enqueueOperatorChannelOutbound } from '@/lib/channels/outbound/queue'
+import { resolveConversation } from '@/lib/channels/conversation'
 
 export interface BriefingInput {
   businessId: string
@@ -182,7 +184,7 @@ export async function persistBriefing(
   }
 }
 
-/** Generate and persist briefing for a single business. */
+/** Generate and persist briefing for a single business, then deliver to owner's linked chat. */
 export async function runBriefingForBusiness(businessId: string): Promise<void> {
   const admin = createAdminSupabaseClient()
   const now = new Date()
@@ -193,9 +195,72 @@ export async function runBriefingForBusiness(businessId: string): Promise<void> 
     const data = await generateBriefing(admin, { businessId, periodStart, periodEnd })
     await persistBriefing(admin, businessId, data, periodStart, periodEnd)
     logger.info('Daily briefing generated', { businessId, ...data })
+
+    // Deliver briefing to owner's linked chat (idempotent per business per day)
+    await deliverBriefingToOwner(admin, businessId, data)
   } catch (error) {
     logger.error('Daily briefing generation failed', { businessId, error: error instanceof Error ? error.message : 'unknown' })
   }
+}
+
+/** Deliver the briefing to the owner's linked chat via outbound queue. Idempotent per business per day. */
+async function deliverBriefingToOwner(admin: SupabaseClient, businessId: string, data: BriefingData): Promise<void> {
+  try {
+    // Find active owner chat link for this business
+    const { data: link } = await admin
+      .from('owner_chat_links')
+      .select('id, channel, channel_connection_id, channel_identity_id, owner_user_id, external_user_id')
+      .eq('business_id', businessId)
+      .is('revoked_at', null)
+      .not('linked_at', 'is', null)
+      .maybeSingle()
+
+    if (!link) {
+      logger.debug('No active owner chat link for business', { businessId })
+      return
+    }
+
+    // Resolve or create conversation for this owner's channel identity
+    const conversation = await resolveConversation(admin, businessId, link.channel, link.channel_identity_id, null)
+
+    // Format briefing as a message
+    const briefingText = formatBriefingMessage(data)
+
+    // Enqueue the briefing via outbound queue (idempotent per business per day)
+    const today = new Date().toISOString().split('T')[0]
+    const clientMessageId = `briefing-${businessId}-${today}`
+
+    const result = await enqueueOperatorChannelOutbound(admin, {
+      businessId,
+      channelConnectionId: link.channel_connection_id,
+      channel: link.channel,
+      channelIdentityId: link.channel_identity_id,
+      conversationId: conversation.conversationId,
+      clientMessageId,
+      messageType: 'text',
+      text: briefingText,
+    })
+
+    if (result.status === 'queued') {
+      logger.info('Briefing delivered to owner chat', { businessId, linkId: link.id, outboundMessageId: result.outboundMessageId })
+    } else if (result.status === 'duplicate') {
+      logger.info('Briefing already delivered today', { businessId, linkId: link.id })
+    }
+  } catch (error) {
+    logger.error('Failed to deliver briefing to owner chat', { businessId, error: error instanceof Error ? error.message : 'unknown' })
+  }
+}
+
+/** Format the briefing data as a human-readable message. */
+function formatBriefingMessage(data: BriefingData): string {
+  const lines = [
+    '📊 *Daily Briefing*',
+    `Revenue: ₦${data.revenueNgn.toLocaleString()} · Orders: ${data.ordersCount}`,
+    `New Customers: ${data.newCustomers} · Unanswered: ${data.unansweredConversations} · Low Stock: ${data.lowStockProducts}`,
+    '',
+    `💡 *Suggested Action:* ${data.suggestedAction}`,
+  ]
+  return lines.join('\n')
 }
 
 /** Cron entry point — generates briefings for all businesses with briefing_enabled=true. */
