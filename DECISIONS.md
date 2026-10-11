@@ -4,6 +4,21 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-27 — AI reply mode: auto/approval/off with draft support (Phase 5.1)
+**Context:** Task 5.1 — businesses need control over how AI responses are delivered: automatic (current behavior), approval-required (drafts saved for owner review), or disabled (human-only).
+**Decision:**
+- **Migration `034_ai_reply_mode.sql`** adds `reply_mode` column to `ai_agent_settings` with values `auto` (default), `approval`, `off`. Includes CHECK constraint and index.
+- **`lib/ai/context.ts`**: Extended `AgentSettingsView` and `normalizeAgentSettings` to include `replyMode` field with default `'auto'`.
+- **`lib/ai/service.ts`**: Updated both `runAgentTurn` and `streamAgentTurn` to respect `replyMode`:
+  - `off`: Throws `AiDisabledError` (same as `enabled: false`)
+  - `approval`: AI response saved as draft (`is_draft=true`, empty `content`, full text in `draft_content` metadata), not sent to user
+  - `auto`: Normal behavior (unchanged)
+- **Schema assertions**: Added test for migration 034 in `schema-assertions.test.ts`.
+- All assistant message insertions updated to support `is_draft` and `draft_content` metadata fields.
+- Quality gate green: typecheck, lint, **1722 passed / 61 skipped**, build.
+
+---
+
 ## D-2026-10-11-21 — RPC permissions hardening for migrations 024-030 (Phase 9.1)
 **Context:** Task 9.1 — verify that every SECURITY DEFINER function in migrations 024-030 has EXECUTE revoked from public, anon, and authenticated, granted only to service_role where intended, and a fixed `search_path = public` on every SECURITY DEFINER function including the `start_default_subscription` trigger.
 **Decision:**

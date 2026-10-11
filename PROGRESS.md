@@ -56,7 +56,7 @@ Branch: `qotan-launch-prep`
 
 ## PHASE 5 — TRUST AND CONTROL
 
-- [ ] 5.1 Per-business `ai_reply_mode` (auto/approval/off)
+- [x] 5.1 Per-business `ai_reply_mode` (auto/approval/off) — 2026-10-11 · `0f5e763`
 - [ ] 5.2 Topic rules (always-handoff / never-discuss)
 - [ ] 5.3 Scope guard
 - [ ] 5.4 "Why did it say that" reply provenance
