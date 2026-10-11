@@ -37,7 +37,7 @@ Branch: `qotan-launch-prep`
 ## PHASE 2 — LAUNCH DOCS
 
 - [x] 2.1 Rewrite README.md to match real current state. — 2026-10-11 · `e029579`
-- [ ] 2.2 docs/LAUNCH_GUIDE.md
+- [x] 2.2 docs/LAUNCH_GUIDE.md written. — 2026-10-11 · `2b72347`
 - [ ] 2.3 docs/CHANNEL_SETUP.md
 - [ ] 2.4 docs/ADMIN_GUIDE.md
 
