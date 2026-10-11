@@ -36,10 +36,10 @@ Branch: `qotan-launch-prep`
 
 ## PHASE 2 — LAUNCH DOCS
 
-- [x] 2.1 Rewrite README.md to match real current state. — 2026-10-11 · `e029579`
-- [x] 2.2 docs/LAUNCH_GUIDE.md written. — 2026-10-11 · `2b72347`
-- [x] 2.3 docs/CHANNEL_SETUP.md written. — 2026-10-11 · `e3bcf4c`
-- [x] 2.4 docs/ADMIN_GUIDE.md written. — 2026-10-11 · `4a6f3e5`
+- [x] 2.1 Rewrite README.md to match real current state (+ `docs/SUPABASE_SETUP.md` migration range + `docs/INDEX.md` date). — 2026-10-11 · `7f087b8`
+- [x] 2.2 docs/LAUNCH_GUIDE.md written (ordered launch checklist: Supabase, migrations 001–023+, Vercel env, domain/SSL, cron, first owner, backups). — 2026-10-11 · `0b5ebed`
+- [x] 2.3 docs/CHANNEL_SETUP.md written (WhatsApp Meta Cloud, Whapi, Telegram, ngrok, webhook paths, troubleshooting). — 2026-10-11 · `6291979`
+- [x] 2.4 docs/ADMIN_GUIDE.md written (owner console pages, access/bootstrap, suspend behavior, audit). — 2026-10-11 · `7845c1a`
 
 ## PHASE 3 — MONEY
 

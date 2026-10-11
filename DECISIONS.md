@@ -12,6 +12,16 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 - Fixed two stale comments that claimed the default provider is `openai` (it is `'openrouter'`) in `lib/ai/config.ts` and `lib/ai/provider-factory.ts` — misleading guidance contributed to the key-in-wrong-slot confusion.
 - 16 unit tests in `lib/ai/safety.test.ts`.
 
+## D-2026-10-11-13 — Phase 2 launch docs: real state, English-only, four new/rewritten docs
+**Context:** Phase 2 asks for docs that match reality (`README.md`), an ordered launch checklist (`docs/LAUNCH_GUIDE.md`), channel setup instructions (`docs/CHANNEL_SETUP.md`), and an owner/admin guide (`docs/ADMIN_GUIDE.md`). The old README was heavily stale (claimed "Phase 2 — Business Core", migrations 001–004, listed mock/Obsolete sections, two competing "Testing"/"Environment" sections at the bottom), and `docs/INDEX.md` showed mojibake (`�?"`) and a 2024 date.
+**Decision:**
+- Rewrote `README.md` from scratch against the actual tree: accurate status (launch prep), Node v24.13.0, real scripts, real migrations range (001–023+), the real feature set (auth/tenancy, business core, AI customer agent, channels incl. Whapi, outbound, marketing, automations, teach, platform owner), real env vars (incl. `AI_PROVIDER` default `openrouter`, all four `CRON_*_SECRET`), testing note (1624 passed / 61 skipped).
+- Added `docs/LAUNCH_GUIDE.md`: ordered checklist (Supabase project + migrations, Vercel env vars grouped as required/AI/cron, domain+SSL, webhook registration order, owner bootstrap, cron verification, stale-env removal, backups, go-live checks).
+- Added `docs/CHANNEL_SETUP.md`: Meta WhatsApp Cloud API (business account, app, phone number id, permanent token, webhook URL + verify token, templates, verification), Whapi, Telegram (BotFather, token, secret token, webhook registration), plus ngrok local testing and troubleshooting — using this repo's real webhook path `/api/webhooks/[channel]` and per-business Vault secret storage.
+- Added `docs/ADMIN_GUIDE.md`: what each `/owner/*` page does, access via `platform_admins` + bootstrap, consolidated suspend behavior, platform audit.
+- Fixed `docs/SUPABASE_SETUP.md` (migration instructions now reference 001→latest incl. 023+) and `docs/INDEX.md` date (2024 → 2026-10-11). Left the pre-existing `docs/INDEX.md` mojibake arrows untouched — a cosmetic encoding artifact outside Phase 2 scope.
+- No code changed; quality gate re-run green (typecheck, lint, 1624 passed / 61 skipped, build).
+
 ## D-2026-10-11-12 — Env example cleanup + package rename
 **Context:** Task 1.9 — `.env.example` listed stale vars (`WHATSAPP_*`, `PAYSTACK_SECRET_KEY`) that nothing reads (audit §116-117, §346), and the package still carried the scaffold name `"my-project"` (audit §118). The master plan separately reintroduces `PAYSTACK_SECRET_KEY` at the platform level in Phase 3.3.
 **Decision:**
