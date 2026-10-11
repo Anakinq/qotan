@@ -90,7 +90,7 @@ Branch: `qotan-launch-prep`
 - [x] 9.3 Whapi completion: verification probe + webhook registration — 2026-10-11 · `ea7bafe`
 - [x] 9.4 Cron: review vercel.json, add CRON_BRIEFING_SECRET to docs, hourly briefing with timezone — 2026-10-11 · `f58dd25`
 - [x] 9.5 Briefing delivery: enqueue to owner's linked chat via outbound queue — 2026-10-11 · `8ed621a`
-- [ ] 9.6 Go-live checklist: compute 4 items from real data
+- [x] 9.6 Go-live checklist: compute 4 items from real data — 2026-10-11 · `5156a09`
 - [ ] 9.7 Subscription billing: platform checkout + webhook + upgrade page
 - [ ] 9.8 Cost rates: extend MODEL_PRICING for .env.example models
 - [ ] 9.9 Update MANUAL_TODO.md and FINAL_REPORT.md

@@ -45,6 +45,16 @@ Autonomous decisions made while executing `OPENCODE_MASTER_PLAN.md`. Newest firs
 
 ---
 
+## D-2026-10-11-26 — Go-live checklist: real data computation (Phase 9.6)
+**Context:** Task 9.6 — the onboarding wizard's go-live checklist showed all 4 items as complete regardless of actual business state. Need to compute each item from real data: (1) channel connected, (2) knowledge taught, (3) AI responded, (4) products exist.
+**Decision:**
+- **`app/api/business/go-live-checklist/route.ts`**: New endpoint that checks 4 conditions via parallel Supabase queries: (1) `channel_connections` with `status='connected'` for telegram/whatsapp/whapi, (2) `business_faqs` count > 0, (3) `ai_messages` with `role='assistant'` count > 0, (4) `products` with `status='active'` count > 0. Returns structured `{checks, allPassed}`.
+- **`components/onboarding/qotan-activation.tsx`**: Updated `go_live_checklist` step to fetch checklist on step activation via `fetch('/api/business/go-live-checklist?businessId=...')`, show loading state, render each check with pass/fail icons, disable "Go live" button until all checks pass.
+- **Idempotency**: Checklist is read-only; safe to re-fetch.
+- Quality gate green: typecheck, lint, **1722 passed / 61 skipped**, build.
+
+---
+
 ## D-2026-10-11-22 — Owner-by-chat persistence: DB-backed confirmation store (Phase 9.2)
 **Context:** Task 9.2 — the in-memory confirmation store for owner chat write commands was not persistent across process restarts and didn't survive deployments. Need a database-backed solution with single-use codes, 5-minute expiry, and rate limiting.
 **Decision:**
