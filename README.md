@@ -83,6 +83,7 @@ Bootstrap: `npm run bootstrap:owner -- owner@example.com` (uses service role; sa
 
 ## Docs
 
+- `docs/USER_GUIDE.md` — complete business-user, AI, channel, payment, and deployment guide
 - `docs/SUPABASE_SETUP.md` — setup guide
 - `docs/ARCHITECTURE.md` — system design
 - `docs/SECURITY.md` — security model

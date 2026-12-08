@@ -30,6 +30,8 @@ All channel credentials are stored per-business in Supabase Vault (via the chann
 7. Message templates: create and get approved for outbound messages requiring templates (depending on region/policy).
 8. In the app (Business → Channels), connect WhatsApp Meta Cloud API and store secrets in Vault. Use the per-business channel UI to verify connectivity and webhook registration.
 
+**Production limitation:** QOTAN currently uses the same stored inbound secret as Meta's GET verification token and its POST signature key. Meta expects a distinct webhook verify token and App Secret, and QOTAN does not yet collect them separately. Do not enable Meta WhatsApp for public customers until the application supports separate values and the full webhook handshake/signature flow has been verified. See [USER_GUIDE.md](USER_GUIDE.md#whatsapp-with-meta-cloud-api).
+
 ### Notes
 - Webhook verification is handled by the channel's webhook route; verify token is retrieved from Vault for the business/channel.
 - Raw body is needed for signature verification where applicable — the app receives the body as-is for verification.
