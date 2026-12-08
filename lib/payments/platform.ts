@@ -6,6 +6,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 
 import { logger } from '@/lib/logger'
 
@@ -13,12 +14,19 @@ const PAYSTACK_BASE_URL = 'https://api.paystack.co'
 
 export interface PlatformPaystackConfig {
   secretKey: string
-  webhookSecret: string | null
+  mode: 'test' | 'live'
+  /** Legacy x-paystack-signature uses the API secret key. */
+  webhookSecret: string
+  /** New Paystack-Signature uses the separate whsec_ signing secret. */
+  webhookSigningSecret: string | null
 }
 
 export interface CheckoutSessionInput {
   businessId: string
   planCode: string
+  planId: string
+  amountNgn: number
+  billingInterval: string
   customerEmail: string
   successUrl: string
   cancelUrl: string
@@ -36,26 +44,19 @@ export interface WebhookEvent {
   data: Record<string, unknown>
 }
 
-/** Fetch platform Paystack config from Vault. */
-export async function getPlatformPaystackConfig(admin: SupabaseClient): Promise<PlatformPaystackConfig | null> {
-  const { data: config } = await admin
-    .from('platform_paystack_config')
-    .select('secret_key_secret_id, webhook_secret')
-    .eq('active', true)
-    .maybeSingle()
-
-  if (!config) return null
-
-  const { data: secret } = await admin.rpc('get_business_secret', {
-    p_business_id: '00000000-0000-0000-0000-000000000000', // platform
-    p_provider: 'paystack'
-  })
-
-  if (!secret) return null
+/** Load the platform key from server-only environment configuration. */
+export function getPlatformPaystackConfig(env: Record<string, string | undefined> = process.env): PlatformPaystackConfig | null {
+  const secretKey = env.PAYSTACK_SECRET_KEY?.trim()
+  const mode = (env.PAYSTACK_MODE?.trim().toLowerCase() || 'test') as 'test' | 'live'
+  if (!secretKey || !['test', 'live'].includes(mode)) return null
+  if (mode === 'test' && !secretKey.startsWith('sk_test_')) return null
+  if (mode === 'live' && !secretKey.startsWith('sk_live_')) return null
 
   return {
-    secretKey: secret as string,
-    webhookSecret: config.webhook_secret,
+    secretKey,
+    mode,
+    webhookSecret: secretKey,
+    webhookSigningSecret: env.PAYSTACK_WEBHOOK_SECRET?.trim() || null,
   }
 }
 
@@ -65,16 +66,23 @@ export async function createCheckoutSession(
   config: PlatformPaystackConfig,
   input: CheckoutSessionInput,
 ): Promise<CheckoutSessionResult> {
+  const amount = Math.round(input.amountNgn * 100)
+  if (!Number.isFinite(input.amountNgn) || input.amountNgn <= 0 || !Number.isSafeInteger(amount)) {
+    throw new Error('A positive, valid plan price is required')
+  }
+
+  const reference = `sub_${input.businessId}_${randomUUID()}`
   const payload = {
     email: input.customerEmail,
-    amount: 0, // amount will be set via plan
+    amount,
     currency: 'NGN',
-    reference: `sub_${input.businessId}_${Date.now()}`,
+    reference,
     callback_url: input.successUrl,
     metadata: {
+      ...input.metadata,
       businessId: input.businessId,
       planCode: input.planCode,
-      ...input.metadata,
+      planId: input.planId,
     },
     channels: ['card', 'bank', 'ussd', 'qr', 'mobile_money', 'bank_transfer'],
   }
@@ -90,24 +98,61 @@ export async function createCheckoutSession(
 
   const data = await response.json()
 
-  if (!response.ok || data.status !== true) {
-    throw new Error(data.message ?? 'Failed to create checkout session')
+  if (!response.ok || data.status !== true || !data.data?.authorization_url || !data.data?.access_code) {
+    throw new Error('Paystack could not initialize this checkout')
   }
+
+  const { error: pendingError } = await admin.from('subscriptions').insert({
+    business_id: input.businessId,
+    plan_id: input.planId,
+    status: 'pending',
+    provider: 'paystack',
+    provider_reference: reference,
+  })
+  if (pendingError) throw new Error('Could not record the pending subscription')
 
   return {
     authorizationUrl: data.data.authorization_url,
     accessCode: data.data.access_code,
-    reference: data.data.reference,
+    reference,
   }
 }
 
 /** Verify a Paystack webhook signature. */
 export function verifyPaystackWebhookSignature(rawBody: string, signature: string | null, secret: string): boolean {
-  if (!signature || !secret) return false
+  if (!signature || !secret || !/^[a-f0-9]{128}$/i.test(signature)) return false
+  const expected = createHmac('sha512', secret).update(rawBody, 'utf8').digest()
+  const supplied = Buffer.from(signature, 'hex')
+  return supplied.length === expected.length && timingSafeEqual(expected, supplied)
+}
 
-  const crypto = require('crypto')
-  const hash = crypto.createHmac('sha512', secret).update(rawBody).digest('hex')
-  return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(signature))
+/** Verify current timestamped Paystack signing secrets and legacy API-key signatures. */
+export function verifyPaystackWebhookRequest(
+  rawBody: string,
+  headers: Pick<Headers, 'get'>,
+  config: PlatformPaystackConfig,
+  nowMs: number = Date.now(),
+): boolean {
+  const signingHeader = headers.get('paystack-signature')
+  if (signingHeader && config.webhookSigningSecret) {
+    const fields = signingHeader.split(',').map((part) => part.trim())
+    const timestamp = fields.find((part) => part.startsWith('t='))?.slice(2)
+    const seconds = Number(timestamp)
+    if (timestamp && /^\d+$/.test(timestamp) && Number.isSafeInteger(seconds)
+      && Math.abs(Math.floor(nowMs / 1000) - seconds) <= 300) {
+      const expected = createHmac('sha512', config.webhookSigningSecret)
+        .update(`${timestamp}.${rawBody}`, 'utf8')
+        .digest()
+      for (const field of fields.filter((part) => part.startsWith('v1='))) {
+        const candidate = field.slice(3).split(':').at(-1) ?? ''
+        if (!/^[a-f0-9]{128}$/i.test(candidate)) continue
+        const supplied = Buffer.from(candidate, 'hex')
+        if (supplied.length === expected.length && timingSafeEqual(expected, supplied)) return true
+      }
+    }
+  }
+
+  return verifyPaystackWebhookSignature(rawBody, headers.get('x-paystack-signature'), config.webhookSecret)
 }
 
 /** Process a Paystack webhook event. */
@@ -116,116 +161,154 @@ export async function processPaystackWebhook(
   config: PlatformPaystackConfig,
   event: WebhookEvent,
 ): Promise<{ ok: boolean; error?: string }> {
-  // Store event for audit
-  const { error: insertError } = await admin.from('platform_subscription_events').insert({
-    event_type: event.event,
-    business_id: null,
-    provider: 'paystack',
-    provider_event_id: event.data.id as string | null,
-    payload: event.data,
-  })
-
-  if (insertError) {
-    logger.error('Failed to store webhook event', { error: insertError.message })
-  }
-
-  // Process based on event type
   switch (event.event) {
     case 'charge.success':
-      return handleChargeSuccess(admin, event.data)
-    case 'subscription.create':
-      return handleSubscriptionCreate(admin, event.data)
-    case 'subscription.disable':
-    case 'subscription.not_renew':
-      return handleSubscriptionDisable(admin, event.data)
-    case 'invoice.payment_failed':
-      return handlePaymentFailed(admin, event.data)
+      return handleChargeSuccess(admin, config, event.data)
+    case 'charge.failed':
+      return handleChargeFailed(admin, event.data)
     default:
       return { ok: true }
   }
 }
 
-async function handleChargeSuccess(admin: SupabaseClient, data: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
-  const reference = data.reference as string
-  const customer = data.customer as Record<string, unknown>
-  const plan = data.plan as Record<string, unknown>
+interface VerifiedTransaction {
+  id?: number | string
+  reference: string
+  status: string
+  amount: number
+  currency: string
+  customer?: { customer_code?: string }
+  metadata?: Record<string, unknown>
+}
 
-  if (!reference || !reference.startsWith('sub_')) {
-    return { ok: true }
+async function verifyPaystackTransaction(config: PlatformPaystackConfig, reference: string): Promise<VerifiedTransaction | null> {
+  const response = await fetch(`${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`, {
+    headers: { Authorization: `Bearer ${config.secretKey}` },
+  })
+  const result = await response.json().catch(() => null)
+  if (!response.ok || result?.status !== true || result.data?.status !== 'success') return null
+  return result.data as VerifiedTransaction
+}
+
+function getPeriodEnd(start: Date, interval: string): Date {
+  const end = new Date(start)
+  if (interval === 'year') {
+    const day = end.getUTCDate()
+    end.setUTCDate(1)
+    end.setUTCFullYear(end.getUTCFullYear() + 1)
+    end.setUTCDate(Math.min(day, new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate()))
+    return end
   }
+  if (interval === 'week') {
+    end.setUTCDate(end.getUTCDate() + 7)
+    return end
+  }
+  if (interval === 'day') {
+    end.setUTCDate(end.getUTCDate() + 1)
+    return end
+  }
+  const day = end.getUTCDate()
+  end.setUTCDate(1)
+  end.setUTCMonth(end.getUTCMonth() + 1)
+  end.setUTCDate(Math.min(day, new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate()))
+  return end
+}
 
-  const businessId = reference.replace('sub_', '').split('_')[0]
+async function recordPlatformSubscriptionEvent(
+  admin: SupabaseClient,
+  eventType: string,
+  subscription: { id: string; business_id: string },
+  transaction: VerifiedTransaction | Record<string, unknown>,
+) {
+  const safePayload = {
+    reference: transaction.reference,
+    amount: transaction.amount,
+    currency: transaction.currency,
+    status: transaction.status,
+  }
+  const { error } = await admin.from('platform_subscription_events').insert({
+    event_type: eventType,
+    business_id: subscription.business_id,
+    subscription_id: subscription.id,
+    provider: 'paystack',
+    provider_event_id: transaction.id == null ? null : String(transaction.id),
+    payload: safePayload,
+    processed: true,
+    processed_at: new Date().toISOString(),
+  })
+  if (error) logger.error('Failed to record Paystack subscription event', { error: error.message, businessId: subscription.business_id })
+}
 
-  const { data: subscription } = await admin
+async function handleChargeSuccess(
+  admin: SupabaseClient,
+  config: PlatformPaystackConfig,
+  eventData: Record<string, unknown>,
+): Promise<{ ok: boolean; error?: string }> {
+  const reference = typeof eventData.reference === 'string' ? eventData.reference : ''
+  if (!reference.startsWith('sub_')) return { ok: true }
+
+  const { data: subscription, error: subscriptionError } = await admin
     .from('subscriptions')
-    .select('id, plan_id')
-    .eq('business_id', businessId)
+    .select('id, business_id, plan_id, status, provider_reference')
     .eq('provider', 'paystack')
     .eq('provider_reference', reference)
     .maybeSingle()
+  if (subscriptionError || !subscription) return { ok: false, error: 'Payment reference is not recognized' }
+  if (subscription.status === 'active') return { ok: true }
+  if (subscription.status !== 'pending') return { ok: false, error: 'Subscription is not awaiting payment' }
 
-  if (subscription) {
-    // Update existing subscription
-    await admin
-      .from('subscriptions')
-      .update({
-        status: 'active',
-        provider_subscription_id: data.subscription_code as string,
-        provider_customer_id: customer?.customer_code as string,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', subscription.id)
-  } else {
-    // Create new subscription record
-    const { data: planData } = await admin
-      .from('plans')
-      .select('id')
-      .eq('code', plan?.plan_code as string)
-      .maybeSingle()
+  const { data: plan, error: planError } = await admin
+    .from('plans')
+    .select('code, price_ngn, billing_interval')
+    .eq('id', subscription.plan_id)
+    .maybeSingle()
+  if (planError || !plan) return { ok: false, error: 'Subscription plan could not be verified' }
 
-    if (planData) {
-      await admin.from('subscriptions').insert({
-        business_id: businessId,
-        plan_id: planData.id,
-        status: 'active',
-        provider: 'paystack',
-        provider_reference: reference,
-        provider_subscription_id: data.subscription_code as string,
-        provider_customer_id: customer?.customer_code as string,
-        current_period_start: new Date().toISOString(),
-        current_period_end: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-    }
+  const verified = await verifyPaystackTransaction(config, reference)
+  if (!verified || verified.reference !== reference) return { ok: false, error: 'Paystack could not verify this payment' }
+  const expectedAmount = Math.round(Number(plan.price_ngn) * 100)
+  if (verified.amount !== expectedAmount || verified.currency !== 'NGN') {
+    return { ok: false, error: 'Payment amount does not match the selected plan' }
+  }
+  const metadata = verified.metadata ?? {}
+  if ((metadata.businessId && metadata.businessId !== subscription.business_id)
+    || (metadata.planId && metadata.planId !== subscription.plan_id)
+    || (metadata.planCode && metadata.planCode !== plan.code)) {
+    return { ok: false, error: 'Payment metadata does not match the pending subscription' }
   }
 
-  return { ok: true }
-}
-
-async function handleSubscriptionCreate(_admin: SupabaseClient, _data: Record<string, unknown>): Promise<{ ok: boolean }> {
-  // Similar to charge.success but for explicit subscription creation
-  return { ok: true }
-}
-
-async function handleSubscriptionDisable(admin: SupabaseClient, data: Record<string, unknown>): Promise<{ ok: boolean }> {
-  const subscriptionCode = data.subscription_code as string
-  await admin
+  const now = new Date()
+  const customer = verified.customer as { customer_code?: string } | undefined
+  const { error: updateError } = await admin
     .from('subscriptions')
-    .update({ status: 'cancelled', cancel_at_period_end: true })
-    .eq('provider_subscription_id', subscriptionCode)
+    .update({
+      status: 'active',
+      current_period_start: now.toISOString(),
+      current_period_end: getPeriodEnd(now, String(plan.billing_interval || 'month')).toISOString(),
+      provider_customer_id: customer?.customer_code ?? null,
+      updated_at: now.toISOString(),
+    })
+    .eq('id', subscription.id)
+    .eq('status', 'pending')
+  if (updateError) return { ok: false, error: 'Could not activate the paid subscription' }
+
+  await recordPlatformSubscriptionEvent(admin, 'charge.success', subscription, verified)
   return { ok: true }
 }
 
-async function handlePaymentFailed(admin: SupabaseClient, _data: Record<string, unknown>): Promise<{ ok: boolean }> {
-  const reference = _data.reference as string
-  if (reference.startsWith('sub_')) {
-    const businessId = reference.replace('sub_', '').split('_')[0]
-    await admin
-      .from('subscriptions')
-      .update({ status: 'past_due' })
-      .eq('business_id', businessId)
-      .eq('provider', 'paystack')
-      .eq('provider_reference', reference)
-  }
+async function handleChargeFailed(admin: SupabaseClient, eventData: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const reference = typeof eventData.reference === 'string' ? eventData.reference : ''
+  if (!reference.startsWith('sub_')) return { ok: true }
+  const { data: subscription } = await admin
+    .from('subscriptions')
+    .select('id, business_id, status')
+    .eq('provider', 'paystack')
+    .eq('provider_reference', reference)
+    .maybeSingle()
+  if (!subscription || subscription.status !== 'pending') return { ok: true }
+  const { error } = await admin.from('subscriptions').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('id', subscription.id).eq('status', 'pending')
+  if (error) return { ok: false, error: 'Could not record the failed payment' }
+  await recordPlatformSubscriptionEvent(admin, 'charge.failed', subscription, eventData)
   return { ok: true }
 }
 

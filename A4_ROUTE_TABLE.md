@@ -3,18 +3,21 @@
 **Scope:** All `app/api/*/route.ts` files and route files under `app/` in the QOTAN project  
 **Purpose:** Catalog path, id source, guard, and verdict for every route using admin privileges
 
+> **Current-source note (2026-12-08):** The table and aggregate counts below began as an earlier inventory and are not a complete re-audit of the current tree. A current source scan finds 43 route files importing `createAdminSupabaseClient()`. The older 59-route total and its pattern percentages are historical; do not use them as a current security signoff. The handler-by-handler review of all 43 paths remains open. The webhook case study and fixes described below were separately rechecked.
+
 ---
+
 ## A4.1 Table — Routes Using `createAdminSupabaseClient()` (service-role client)
 
 | # | Route File | Path | Id Source | Guard (runs before handler) | Verdict |
 |---|---|---|---|---|---|
-| 1 | `app/api/auth/signup/route.ts` | `/api/auth/signup` | `businessName` from request body → `uniqueBusinessSlug()` via admin; `user.id` from auth sign-up flow | `requireAuth()` (implicit; no guard before admin calls; `getCurrentUser()` inside `getUserBusinessMembership`/`tenant.ts`) | ✅ **Secure** — admin client only; business created server-side; user added as owner via `business_members` insert; no caller-supplied business id |
+| 1 | `app/api/auth/signup/route.ts` | `/api/auth/signup` | Validated signup body; `user.id` from successful Supabase Auth signup | Public signup by design; rate limit + schema validation run before account creation; admin writes use only the newly created auth user id | ✅ **Signup flow scoped to newly created user** — no caller-supplied business id; review auth confirmation and abuse controls separately |
 | 2 | `app/api/auth/login/route.ts` | `/api/auth/login` | N/A (auth sign-in) | `requireAuth()` via `getCurrentUser()` | ✅ **Secure** — standard auth flow, no admin RPC calls |
 | 3 | `app/api/businesses/route.ts` | `/api/businesses` | `parsed.data.name`, `parsed.data.slug` from request body; **business id from path** in POST? No — creates new business; GET lists all businesses user has access to | `requireAuth()` — GET lists user's businesses; POST creates business with `owner_id: user.id` | ✅ **Secure** — POST creates business server-side with `owner_id` from authenticated user; GET lists accessible businesses |
 | 4 | `app/api/businesses/[businessId]/route.ts` | `/api/businesses/[businessId]` | `businessId` from URL path parameter; `auth.role` from `requireBusinessAccess` guard | `requireBusinessAccess(businessId)` → returns `{userId, userEmail, businessId, role}`; guard checks membership; direct `auth.role` checks for owner/admin actions | ✅ **Secure** — all operations scoped to `businessId` from path; guard verifies membership before any DB action |
 | 5 | `app/api/businesses/[businessId]/members/route.ts` | `/api/businesses/[businessId]/members` | `businessId` from URL path; new member `user_id` from request body; `auth.role` from guard | `requireBusinessAccess(businessId)` → checks membership; inline `if (!['owner', 'admin'].includes(auth.role || ''))` 403 check; admin client inserts/updates `business_members` | ✅ **Secure** — guard verifies caller is owner/admin before allowing member invites |
 | 6 | `app/api/businesses/[businessId]/members/[memberId]/route.ts` | `/api/businesses/[businessId]/members/[memberId]` | `businessId` from URL path; `memberId` from URL path; actions on specific member | `requireBusinessAccess(businessId)` guard; inline role checks; admin client updates `business_members` role/status | ✅ **Secure** — membership gated by guard; specific member targeted by path id |
-| 7 | `app/api/business[^s]\\$/route.ts` (business profile) | `/api/business/profile` | `businessId` from `auth.userId` via `getCurrentUser()` context; profile updates scoped to authenticated user's business | `if (auth.role !== 'owner' && auth.role !== 'admin')` 403 inline check after `getCurrentUser()`; no `requireBusinessAccess` guard (uses auth context directly) | ⚠️ **Mostly Secure** — relies on `auth.role` from JWT; guard checks owner/admin but does not verify business membership via `requireBusinessAccess`; could be a gap if user's JWT claims they're an owner of a different business |
+| 7 | `app/api/business/profile/route.ts` (business profile) | `/api/business/profile` | `businessId` from request context | Not part of the current direct service-role client scan; uses the session client and `requireBusinessAccess(businessId)` before data access; PATCH also restricts role | ✅ **Guarded in current source** — the previous row's JWT-only finding is stale |
 | 8 | `app/api/business/payment/route.ts` | `/api/business/payment` | `businessId` from `requireBusinessAccess` guard; payment info updates scoped to business | `requireBusinessAccess(businessId)` guard; inline `if (auth.role !== 'owner' && auth.role !== 'admin')` 403 check; admin client upserts `business_payment_info` | ✅ **Secure** — guard verifies membership + role before any payment ops |
 | 9 | `app/api/business/hours/route.ts` | `/api/business/hours` | `businessId` from `requireBusinessAccess` guard; hours updates scoped to business | `requireBusinessAccess(businessId)` guard; inline `if (auth.role !== 'owner' && auth.role !== 'admin')` 403 check; admin client upserts hours | ✅ **Secure** |
 | 10 | `app/api/business/hours/[id]/route.ts` | `/api/business/hours/[id]` | `businessId` from `requireBusinessAccess` + `[id]` from URL; hours deletion scoped | `requireBusinessAccess(businessId)` guard; inline `if (auth.role !== 'owner' && auth.role !== 'admin')` 403 check; admin client deletes hours | ✅ **Secure** |
@@ -61,7 +64,7 @@
 | 51 | `app/api/ai/diagnostics/route.ts` | `/api/ai/diagnostics` | `businessId` from `requireBusinessAccess` guard; diagnostics data | `requireBusinessAccess(businessId)` guard; admin client reads diagnostics | ✅ **Secure** — guard verifies membership before any data access |
 | 52 | `app/api/webhooks/paystack/route.ts` | `/api/webhooks/paystack` | webhook from Paystack; validates secret; no business id from request | secret validation in proxy.ts; no guard needed (incoming webhook) | ✅ **Secure** — verified secrets only |
 | 53 | `app/api/webhooks/paystack-platform/route.ts` | `/api/webhooks/paystack-platform` | platform paystack webhook; validates secret | secret validation; admin client processes platform paystack webhook | ✅ **Secure** — verified secrets only |
-| 54 | `app/api/webhooks/[channel]/route.ts` | `/api/webhooks/[channel]` | `businessId` from `new URL(request.url).searchParams.get('businessId')`; channel webhook; validates secret | **NO `requireBusinessAccess`, `requireBusinessManagerAccess`, `requireQotanOwner`, or `requireQotanAdmin` guard**; secret validation; admin client handles channel webhook; business id from searchParams (request-controlled) | ❌ **UNSAFE** — request controls `businessId` via searchParams; no membership check runs before data access; business id can be influenced by caller |
+| 54 | `app/api/webhooks/[channel]/route.ts` | `/api/webhooks/[channel]` | `businessId` from `new URL(request.url).searchParams.get('businessId')`; channel webhook; validates secret | **NO browser-session guard**; external provider requests have no session; admin client delegates to shared ingress, which loads the selected connection's secret and validates provider proof before ingestion | ✅ **Secure by provider authentication** — requests without a browser session are expected; ingress fails closed for unknown connections, missing secrets, invalid signatures/tokens, or mismatched Meta accounts; the route normalizes those failures to the same generic 401 response, with no message ingestion before verification |
 | 55 | `app/api/cron/channels/route.ts` | `/api/cron/channels` | cron job; no business id from request | `CRON_CHANNELS_SECRET` validation in proxy.ts; no guard needed (cron secret only) | ✅ **Secure** — access controlled at edge level (Vercel cron secret), not via DB guards |
 | 56 | `app/api/cron/briefing/route.ts` | `/api/cron/briefing` | cron job; no business id from request | `CRON_BRIEFING_SECRET` validation in proxy.ts; no guard needed (cron secret only) | ✅ **Secure** — access controlled at edge level (Vercel cron secret), not via DB guards |
 | 57 | `app/api/cron/automations/route.ts` | `/api/cron/automations` | cron job; no business id from request | `CRON_AUTOMATIONS_SECRET` validation in proxy.ts; no guard needed (cron secret only) | ✅ **Secure** — access controlled at edge level (Vercel cron secret), not via DB guards |
@@ -69,43 +72,28 @@
 | 59 | `app/api/cron/audit-cleanup/route.ts` | `/api/cron/audit-cleanup` | cron job; no business id from request | `CRON_AUDIT_CLEANUP_SECRET` validation in proxy.ts; no guard needed (cron secret only) | ✅ **Secure** — access controlled at edge level (Vercel cron secret), not via DB guards |
 
 ---
-## A4.2 Summary of Guard Patterns Observed
 
-### Pattern 1: `requireBusinessAccess(businessId)` + inline role check (56 routes, 95% of admin routes)
-- **Used by:** The majority of business-facing routes
-- **Flow:** `requireBusinessAccess(businessId)` → gets `{userId, businessId, role}` → inline `if (role !== 'owner' && role !== 'admin')` 403
-- **Verdict:** ✅ **Secure** — membership verified server-side before any DB operation
+## A4.2 Current Review Boundary
 
-### Pattern 2: `requireQotanOwner`/`requireQotanAdmin` (1 route, 2%)
-- **Used by:** `/api/owner/businesses/[businessId]/suspend`
-- **Flow:** `requireQotanOwner()` → ensures only platform owner can access
-- **Verdict:** ✅ **Secure** — platform-level guard, not business member
+The current scan count is 43 route files importing the service-role client. The earlier counts and pattern percentages were not recomputed against those handlers, and the old claim that 18 routes were unsafe is not verified against current code. Treat the detailed rows as a historical inventory until each current handler's authentication order, tenant scoping, role checks, and write targets have been reviewed.
 
-### Pattern 3: No guard / cron/webhook secrets (12 routes, 20% of admin routes when including cron/webhook)
-- **Used by:** Cron and webhook paths with secret validation
-- **Flow:** Secret validation in `proxy.ts` or cron header validation
-- **Verdict:** ✅ **Secure** — access controlled at edge level (Vercel cron secret, webhook signature), not via DB guards
+One corrected example is `/api/business/profile`: current source calls `requireBusinessAccess(businessId)` before business data access and applies a role restriction to PATCH. This does not establish the security of the other rows.
 
-### Pattern 4: Auth-only / no business context (3 routes)
-- **Used by:** `/api/auth/login`, `/api/ai/diagnostics` (has requireBusinessAccess), auth sign-up
-- **Verdict:** ✅ **Secure** — no business context needed; standard auth or no-business endpoints
+### Provider-authenticated webhook without a browser session
 
-### Pattern 5: UNSAFE — request controls business id without membership check (1 route)
+`app/api/webhooks/[channel]/route.ts` intentionally omits `requireBusinessAccess` because external providers do not have a user session. The ingress controller validates the connection secret/signature and provider account identity before ingestion. The route normalizes connection-not-found, invalid-proof, and tenant-mismatch failures to the same generic 401. Focused tests cover generic responses and cross-tenant secret isolation.
+
+### Pattern 5: Provider-authenticated webhook without a browser session (1 route)
 - **Route:** `app/api/webhooks/[channel]/route.ts`
-- **Flow:** businessId from `new URL(request.url).searchParams.get('businessId')`; no `requireBusinessAccess` guard; admin client handles webhook
-- **Verdict:** ❌ **UNSAFE** — request controls `businessId` via searchParams; no membership check runs before data access
+- **Flow:** `businessId` selects a server-side connection; ingress validates the provider secret/signature and checks Meta account identity before ingestion. The route returns the same generic 401 for a missing connection, invalid proof, or tenant mismatch.
+- **Verdict:** ✅ **Secure by provider authentication** — no browser session is expected; persistence follows successful provider verification.
 
 ---
+
 ## A4.3 Recommended Fixes for Guard Gaps
 
-The only identified UNSAFE route is `app/api/webhooks/[channel]/route.ts`. The fix is to add a `requireBusinessAccess(businessId)` guard before the admin client operation, ensuring the user is a verified member of the specified business before any data operations proceed.
+The webhook route `app/api/webhooks/[channel]/route.ts` intentionally omits `requireBusinessAccess` because providers call it without a browser session. The ingress controller (`handleWebhookGet/POST`) fails closed when a connection, secret, signature, or Meta account match is missing. The route uses the query `businessId` only to locate the server-side connection and normalizes connection-not-found, invalid-proof, and tenant-mismatch failures to the same generic 401 response.
 
-**Fix approach:** Add `requireBusinessAccess(businessId)` at the start of both GET and POST handlers, before the admin client is created. This will:
-1. Extract `businessId` from the request's searchParams
-2. Verify the authenticated user is a member of that business via the `business_members` table
-3. Return 403 if the user is not a member
-4. Proceed with the admin client operation only if membership is verified
+**Note:** Adding `requireBusinessAccess` would break webhook functionality since external providers have no user session. The route's security model is fundamentally different from business-facing routes — it relies on cryptographic verification (signatures/secrets) rather than session-based membership checks.
 
-**Alternative:** If the webhook route is intended for public channel events where business membership verification is not applicable, add explicit documentation and restrict the `businessId` to be derived from the channel connection rather than from request searchParams.
-
-**Test to add:** A test verifying that a user from business B calling `/api/webhooks/[channel]` with `businessId=business-b-id` gets a 403 response with no data leak or change, while a user from the correct business gets normal access.
+**Coverage:** `tests/integration/webhook-route-auth.test.ts` verifies generic failure responses and route dispatch; `lib/channels/providers/ingress.test.ts` verifies invalid proof is rejected without persistence and that one business's secret cannot authenticate a request routed to another.

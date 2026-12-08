@@ -1,9 +1,13 @@
 import { createHmac } from 'node:crypto'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { handleWebhookGet, handleWebhookPost } from './ingress'
 import { createFakeChannelClient, seedConnection } from '@/tests/helpers/fake-supabase-channels'
+
+vi.mock('@/lib/channels/ai/bridge', () => ({
+  processPendingChannelMessages: vi.fn().mockResolvedValue([]),
+}))
 
 const BUSINESS = 'bus-1'
 const SECRET = 'secret-token'
@@ -22,9 +26,9 @@ function setup(channel: string, options: { secret?: string | null; externalAccou
   return { client, connection }
 }
 
-function telegramUpdate() {
+function telegramUpdate(updateId = 1) {
   return {
-    update_id: 1,
+    update_id: updateId,
     message: {
       message_id: 7,
       from: { id: 123456789, is_bot: false, first_name: 'Ada' },
@@ -35,10 +39,10 @@ function telegramUpdate() {
   }
 }
 
-function telegramRequest(body: unknown, token: string | null = SECRET): Request {
+function telegramRequest(body: unknown, token: string | null = SECRET, businessId = BUSINESS): Request {
   const headers: Record<string, string> = {}
   if (token !== null) headers['x-telegram-bot-api-secret-token'] = token
-  return new Request(`https://qotan.test/api/webhooks/telegram?businessId=${BUSINESS}`, {
+  return new Request(`https://qotan.test/api/webhooks/telegram?businessId=${businessId}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -229,6 +233,43 @@ describe('handleWebhookPost — routing and isolation', () => {
     await expect(handleWebhookPost(client, 'telegram', BUSINESS, telegramRequest(telegramUpdate()))).rejects.toMatchObject({
       code: 'CHANNEL_CONNECTION_NOT_FOUND',
     })
+  })
+
+  it('does not let a valid secret for business B authenticate a request routed to business A', async () => {
+    const { client } = createFakeChannelClient()
+    client.store.secrets.set('vault-a', 'business-a-secret')
+    client.store.secrets.set('vault-b', 'business-b-secret')
+    seedConnection(client.store, {
+      business_id: 'business-a',
+      channel: 'telegram',
+      enabled: true,
+      webhook_secret_id: 'vault-a',
+    })
+    seedConnection(client.store, {
+      business_id: 'business-b',
+      channel: 'telegram',
+      enabled: true,
+      webhook_secret_id: 'vault-b',
+    })
+
+    await handleWebhookPost(
+      client,
+      'telegram',
+      'business-b',
+      telegramRequest(telegramUpdate(1), 'business-b-secret', 'business-b'),
+    )
+
+    await expect(
+      handleWebhookPost(
+        client,
+        'telegram',
+        'business-a',
+        telegramRequest(telegramUpdate(2), 'business-b-secret', 'business-a'),
+      ),
+    ).rejects.toMatchObject({ code: 'CHANNEL_VERIFICATION_FAILED' })
+
+    expect(client.store.channelMessages).toHaveLength(1)
+    expect(client.store.channelMessages[0].business_id).toBe('business-b')
   })
 
   it('rejects a disabled channel connection (fail closed)', async () => {

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
-import { requireBusinessAccess, isProtectedContext } from '@/lib/auth/route-protection'
 import { withCorrelation } from '@/lib/correlation'
 import { handleWebhookGet, handleWebhookPost } from '@/lib/channels/providers/ingress'
 import { AppError } from '@/lib/errors'
@@ -12,6 +11,15 @@ export const dynamic = 'force-dynamic'
 
 function errorResponse(error: unknown) {
   if (error instanceof AppError) {
+    if ([
+      'CHANNEL_CONNECTION_NOT_FOUND',
+      'CHANNEL_VERIFICATION_FAILED',
+      'CHANNEL_INPUT_INVALID',
+      'CHANNEL_CONNECTION_MISMATCH',
+    ].includes(error.code)) {
+      logger.warn('Webhook authentication rejected', { code: error.code })
+      return NextResponse.json({ error: 'Webhook verification failed.' }, { status: 401 })
+    }
     return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode })
   }
   logger.error('Webhook handling failed', { error: error instanceof Error ? error.message : 'Unknown error' })
@@ -30,12 +38,6 @@ export const GET = withCorrelation(async (request: Request, { params }: { params
     const businessId = new URL(request.url).searchParams.get('businessId')
 
     if (!businessId) {
-      return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
-    }
-
-    const auth = await requireBusinessAccess(businessId)
-    if (!isProtectedContext(auth)) return auth
-    if (!auth) {
       return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
     }
 
@@ -65,12 +67,6 @@ export const POST = withCorrelation(async (request: Request, { params }: { param
     const businessId = new URL(request.url).searchParams.get('businessId')
 
     if (!businessId) {
-      return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
-    }
-
-    const auth = await requireBusinessAccess(businessId)
-    if (!isProtectedContext(auth)) return auth
-    if (!auth) {
       return NextResponse.json({ error: 'businessId is required' }, { status: 400 })
     }
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { KNOWLEDGE_AREAS, OPERATIONS } from '@/lib/teach/types'
 import type { KnowledgeArea, KnowledgeProposal, Operation, ParsedTeachingInstruction } from '@/lib/teach/types'
 import { validateParsedInstruction, parseTeachingInstruction } from '@/lib/teach/parser'
+import { isTeachingInstruction } from '@/lib/teach/detection'
 import type { AiProvider, AiProviderResult } from '@/lib/ai/types'
 
 // =============================================================================
@@ -92,9 +93,24 @@ describe('validateParsedInstruction', () => {
     expect(result.error).toContain('Invalid operation')
   })
 
-  it('validateParsedInstruction only checks area and operation, not field content', () => {
-    const result = validateParsedInstruction(validInstruction({ fields: { price: 1000 } }))
-    expect(result.ok).toBe(true)
+  it('rejects unsupported operations and incomplete or empty business updates', () => {
+    const unsupported = validateParsedInstruction(validInstruction({
+      knowledge_area: 'prices',
+      operation: 'create',
+      fields: { price: 1000 },
+    }))
+    const emptyUpdate = validateParsedInstruction(validInstruction({
+      knowledge_area: 'location',
+      operation: 'update',
+      fields: {},
+    }))
+    const missingProductName = validateParsedInstruction(validInstruction({ fields: { price: 1000 } }))
+    const validProduct = validateParsedInstruction(validInstruction({ fields: { name: 'Pizza', price: 1000 } }))
+
+    expect(unsupported.ok).toBe(false)
+    expect(emptyUpdate.ok).toBe(false)
+    expect(missingProductName.ok).toBe(false)
+    expect(validProduct.ok).toBe(true)
   })
 })
 
@@ -184,21 +200,53 @@ describe('parseTeachingInstruction', () => {
       expect(result.code).toBe('INVALID_INSTRUCTION')
     }
   })
+
+  it('uses recent conversation to resolve "this" without saving a literal placeholder', async () => {
+    const aiResponse = JSON.stringify({
+      knowledge_area: 'products',
+      operation: 'create',
+      target_name: 'Chocolate cake',
+      fields: { name: 'Chocolate cake', price: 3500, currency: 'NGN' },
+      explanation: 'Add chocolate cake at ₦3,500',
+    })
+    const provider = fakeProvider({ text: aiResponse, model: 'gpt-4o-mini', latencyMs: 100 })
+    const generateResponse = vi.spyOn(provider, 'generateResponse')
+
+    const result = await parseTeachingInstruction(
+      'We sell this for ₦3,500',
+      provider,
+      'gpt-4o-mini',
+      [{ role: 'user', content: 'Our chocolate cake is the new menu item.' }],
+    )
+
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.instruction.fields.name).toBe('Chocolate cake')
+    const request = generateResponse.mock.calls[0]?.[0]
+    expect(request?.messages.at(-1)?.content).toContain('Our chocolate cake')
+  })
+
+  it('asks for the item details when "this" has no usable conversation context', async () => {
+    const provider = fakeProvider({ text: '{}', model: 'gpt-4o-mini', latencyMs: 100 })
+    const generateResponse = vi.spyOn(provider, 'generateResponse')
+    const result = await parseTeachingInstruction('We sell this for ₦3,500', provider, 'gpt-4o-mini')
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.code).toBe('AMBIGUOUS_INSTRUCTION')
+    expect(generateResponse).not.toHaveBeenCalled()
+  })
 })
 
 // =============================================================================
 // Teach Detection (isTeachingInstruction in service.ts)
 // =============================================================================
 
-describe('teach instruction detection patterns', () => {
-  // These test the regex patterns in isTeachingInstruction
-  // We import via the service module
+describe('teach instruction detection', () => {
   it('detects teaching instructions for various knowledge areas', () => {
-    // Pattern: "we now..." patterns
     const patterns = [
       { msg: 'We now open at 8am', expected: true },
       { msg: 'We close at 10pm', expected: true },
       { msg: 'We accept cash', expected: true },
+      { msg: 'We sell this', expected: true },
       { msg: 'Our price is 500', expected: true },
       { msg: 'Change the hours to 9-5', expected: true },
       { msg: 'Update the delivery fee to 500', expected: true },
@@ -210,24 +258,11 @@ describe('teach instruction detection patterns', () => {
       { msg: 'Hello, how are you?', expected: false },
       { msg: 'What do you sell?', expected: false },
       { msg: 'Do you deliver?', expected: false },
+      { msg: 'We sell this?', expected: false },
     ]
 
     for (const { msg, expected } of patterns) {
-      const normalized = msg.toLowerCase().trim()
-      const teachingPatterns = [
-        /\b(we (now |also )?(open|close|accept|deliver|charge|offer|have|don'?t|no longer))/i,
-        /\b(change|update|set|modify|adjust)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|answer|question)/i,
-        /\b(add|create|new|insert)\b.*\b(product|item|faq|policy|rule|method|payment|delivery)/i,
-        /\b(remove|delete|deactivate|stop)\b.*\b(product|item|faq|policy|rule|method|payment|delivery)/i,
-        /\b(our|the)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|address|phone|email|location)\b.*\b(is|are|was|will be|should be|now)/i,
-        /\b(accept|accepts|accepting)\b.*\b(cash|card|transfer|pos|payment)/i,
-        /\b(deliver|delivery)\b.*\b(fee|cost|charge|free|threshold)/i,
-        /\b(return|refund|cancellation)\b.*\b(policy|period|days|hours)/i,
-        /\b(open|close|opening|closing)\b.*\b(hours|time|at|from|to)/i,
-        /\b(phone|email|address|website|location|branch)\b.*\b(is|are|was|will be|now|changed|updated|new)/i,
-      ]
-      const matched = teachingPatterns.some(p => p.test(normalized))
-      expect(matched).toBe(expected)
+      expect(isTeachingInstruction(msg)).toBe(expected)
     }
   })
 })
@@ -237,18 +272,18 @@ describe('teach instruction detection patterns', () => {
 // =============================================================================
 
 describe('field validation', () => {
-  it('validates product creation requires name and price', () => {
+  it('rejects product creation without name and price', () => {
     const missingName = validateParsedInstruction(validInstruction({
       knowledge_area: 'products',
       fields: { price: 1000 },
     }))
-    expect(missingName.ok).toBe(true)
+    expect(missingName.ok).toBe(false)
 
     const missingPrice = validateParsedInstruction(validInstruction({
       knowledge_area: 'products',
       fields: { name: 'Pizza' },
     }))
-    expect(missingPrice.ok).toBe(true)
+    expect(missingPrice.ok).toBe(false)
 
     const valid = validateParsedInstruction(validInstruction({
       knowledge_area: 'products',
@@ -257,13 +292,13 @@ describe('field validation', () => {
     expect(valid.ok).toBe(true)
   })
 
-  it('validates FAQ creation requires question and answer', () => {
+  it('rejects FAQ creation without question and answer', () => {
     const missing = validateParsedInstruction(validInstruction({
       knowledge_area: 'faqs',
       operation: 'create',
       fields: { question: 'Do you deliver?' },
     }))
-    expect(missing.ok).toBe(true)
+    expect(missing.ok).toBe(false)
 
     const valid = validateParsedInstruction(validInstruction({
       knowledge_area: 'faqs',
@@ -273,13 +308,13 @@ describe('field validation', () => {
     expect(valid.ok).toBe(true)
   })
 
-  it('validates policy creation requires title and content', () => {
+  it('rejects policy creation without title and content', () => {
     const missing = validateParsedInstruction(validInstruction({
       knowledge_area: 'policies',
       operation: 'create',
       fields: { title: 'Return Policy' },
     }))
-    expect(missing.ok).toBe(true)
+    expect(missing.ok).toBe(false)
 
     const valid = validateParsedInstruction(validInstruction({
       knowledge_area: 'policies',

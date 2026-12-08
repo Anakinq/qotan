@@ -5,8 +5,8 @@
  * consuming action right now? It resolves the business's plan (live subscription
  * → default plan), counts current usage for the billing period, and compares.
  *
- * Fails OPEN: any lookup error logs a warning and allows the request, so a
- * transient DB problem or a not-yet-seeded catalog never takes the product down.
+ * Fails closed for metered actions: database/catalog errors must not silently
+ * remove a usage limit. The AI caller reports a temporary availability error.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -22,8 +22,6 @@ import type {
   SubscriptionResource,
   SubscriptionStatus,
 } from './types'
-
-const LIVE_STATUSES: SubscriptionStatus[] = ['trialing', 'active', 'past_due']
 
 const PLAN_COLUMNS =
   'id, code, name, description, price_ngn, billing_interval, trial_days, is_default, sort_order, monthly_ai_messages, max_channels, max_team_seats'
@@ -77,27 +75,44 @@ export function startOfMonthUtc(now: Date = new Date()): string {
 }
 
 export async function getDefaultPlan(admin: SupabaseClient): Promise<Plan | null> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from('plans')
     .select(PLAN_COLUMNS)
     .eq('is_default', true)
     .limit(1)
     .maybeSingle()
 
+  if (error) throw error
   return data ? normalizePlan(data as Record<string, unknown>) : null
 }
 
 export async function getActiveSubscription(admin: SupabaseClient, businessId: string): Promise<Subscription | null> {
-  const { data } = await admin
-    .from('subscriptions')
-    .select(SUBSCRIPTION_COLUMNS)
-    .eq('business_id', businessId)
-    .in('status', LIVE_STATUSES)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  const now = new Date().toISOString()
+  const [paidResult, trialResult] = await Promise.all([
+    admin
+      .from('subscriptions')
+      .select(SUBSCRIPTION_COLUMNS)
+      .eq('business_id', businessId)
+      .in('status', ['active', 'past_due'])
+      .gt('current_period_end', now)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from('subscriptions')
+      .select(SUBSCRIPTION_COLUMNS)
+      .eq('business_id', businessId)
+      .eq('status', 'trialing')
+      .gt('trial_ends_at', now)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
 
-  return data ? normalizeSubscription(data as Record<string, unknown>) : null
+  if (paidResult.error) throw paidResult.error
+  if (trialResult.error) throw trialResult.error
+  const current = paidResult.data ?? trialResult.data
+  return current ? normalizeSubscription(current as Record<string, unknown>) : null
 }
 
 /** Live subscription (with plan) if present, otherwise the default plan. */
@@ -125,6 +140,7 @@ export async function getAiMessageCount(admin: SupabaseClient, businessId: strin
     .eq('role', 'assistant')
     .gte('created_at', since)
 
+  if (result.error) throw result.error
   return countOf(result as { count?: number | null; data?: unknown })
 }
 
@@ -134,6 +150,7 @@ export async function getChannelCount(admin: SupabaseClient, businessId: string)
     .select('id', { count: 'exact', head: true })
     .eq('business_id', businessId)
 
+  if (result.error) throw result.error
   return countOf(result as { count?: number | null; data?: unknown })
 }
 
@@ -143,6 +160,7 @@ export async function getSeatCount(admin: SupabaseClient, businessId: string): P
     .select('id', { count: 'exact', head: true })
     .eq('business_id', businessId)
 
+  if (result.error) throw result.error
   return countOf(result as { count?: number | null; data?: unknown })
 }
 
@@ -214,13 +232,14 @@ export async function assertWithinPlan(
 
     if (!plan) {
       return {
-        allowed: true,
+        allowed: false,
         resource: input.resource,
         planCode: null,
         planName: null,
         limit: null,
         current: 0,
         reason: 'no_plan',
+        message: 'This business does not have an active plan configured. Please contact support.',
       }
     }
 
@@ -246,20 +265,21 @@ export async function assertWithinPlan(
       message: allowed ? undefined : gateMessage(plan, input.resource, limit),
     }
   } catch (error) {
-    logger.warn('Plan gate check failed; allowing request', {
+    logger.warn('Plan gate check failed; denying metered request', {
       businessId: input.businessId,
       resource: input.resource,
       error: error instanceof Error ? error.message : 'unknown',
     })
 
     return {
-      allowed: true,
+      allowed: false,
       resource: input.resource,
       planCode: null,
       planName: null,
       limit: null,
       current: 0,
       reason: 'check_failed',
+      message: 'We could not verify this plan right now. Please try again shortly.',
     }
   }
 }

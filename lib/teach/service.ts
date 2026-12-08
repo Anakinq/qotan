@@ -21,7 +21,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
 import { applyKnowledgeProposal } from './applicator'
-import { parseTeachingInstruction } from './parser'
+import { parseTeachingInstruction, teachingNeedsConversationContext } from './parser'
 import type { KnowledgeProposal, ParsedTeachingInstruction, TeachContext, TeachResult } from './types'
 import { validateProposalForConfirmation, validateTeachingInstruction } from './validator'
 
@@ -48,12 +48,15 @@ export async function createKnowledgeProposal(
   // Step 1: Parse natural language instruction — try deterministic fallback even if provider not configured
   let parseResult: Awaited<ReturnType<typeof parseTeachingInstruction>>
   if (!provider || !provider.available) {
+    if (teachingNeedsConversationContext(message)) {
+      return { ok: false, error: 'I can add that, but I need the item name and its price. What should I record?', code: 'AMBIGUOUS_INSTRUCTION' }
+    }
     const { deterministicParseForService } = await import('./parser')
     const fallback = deterministicParseForService(message)
     if (fallback) parseResult = fallback
     else return { ok: false, error: 'AI provider not configured and instruction requires AI interpretation. Please configure OPENAI_API_KEY or try a simpler command like "We sell 10kg rice for ₦18000".', code: 'INVALID_INSTRUCTION' }
   } else {
-    parseResult = await parseTeachingInstruction(message, provider, modelConfig.model)
+    parseResult = await parseTeachingInstruction(message, provider, modelConfig.model, ctx.conversationContext)
   }
   if (!parseResult.ok) {
     return { ok: false, error: parseResult.error, code: parseResult.code }

@@ -1,113 +1,124 @@
-/* eslint-disable no-undef */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AppError } from '@/lib/errors'
 
-const { mockFindPending, mockProcessAi, mockProcessOutbound, mockRegisterAdapters } = vi.hoisted(() => ({
-  mockFindPending: vi.fn(async (): Promise<string[]> => []),
-  mockProcessAi: vi.fn(async (): Promise<Array<{ id: string }>> => []),
-  mockProcessOutbound: vi.fn(async (): Promise<Array<{ id: string }>> => []),
-  mockRegisterAdapters: vi.fn(() => {}),
+const mocks = vi.hoisted(() => ({
+  handleWebhookGet: vi.fn(),
+  handleWebhookPost: vi.fn(),
+  createAdminSupabaseClient: vi.fn(),
+  adminClient: { admin: true },
 }))
 
-vi.mock('@/lib/channels/cron', () => ({
-  findPendingChannelBusinesses: mockFindPending,
-}))
-vi.mock('@/lib/channels/ai/bridge', () => ({
-  processPendingChannelMessages: mockProcessAi,
-}))
-vi.mock('@/lib/channels/outbound/bridge', () => ({
-  processPendingChannelOutbound: mockProcessOutbound,
-}))
-vi.mock('@/lib/channels/providers', () => ({
-  registerConcreteChannelAdapters: mockRegisterAdapters,
+vi.mock('@/lib/channels/providers/ingress', () => ({
+  handleWebhookGet: mocks.handleWebhookGet,
+  handleWebhookPost: mocks.handleWebhookPost,
 }))
 
 vi.mock('@/lib/auth/supabase-server', () => ({
-  createAdminSupabaseClient: () => ({ admin: true }),
-  getCurrentUser: vi.fn(),
-}))
-
-vi.mock('@/lib/auth/route-protection', () => ({
-  requireBusinessAccess: async () => ({ userId: 'user-1', userEmail: 'owner@qotan.example', role: 'owner' }),
-  isProtectedContext: () => true,
+  createAdminSupabaseClient: mocks.createAdminSupabaseClient,
 }))
 
 import { GET, POST } from '@/app/api/webhooks/[channel]/route'
 
-afterEach(() => {
-  vi.unstubAllEnvs()
+beforeEach(() => {
   vi.clearAllMocks()
+  mocks.createAdminSupabaseClient.mockReturnValue(mocks.adminClient)
 })
 
-describe('webhook route auth guard', () => {
-  const mockUser = { id: 'user-1', email: 'test@test.com' }
+function routeContext(channel = 'telegram') {
+  return { params: Promise.resolve({ channel }) } as { params: Promise<{ channel: string }> }
+}
 
-  beforeEach(() => {
-    ;(requireBusinessAccess as any).mockResolvedValueOnce({ userId: mockUser.id, userEmail: mockUser.email, businessId: 'business-b-id', role: 'admin' })
-    ;(requireBusinessAccess as any).mockResolvedValueOnce({ userId: mockUser.id, userEmail: mockUser.email, businessId: 'business-a-id', role: 'admin' })
-  })
-
-  it('returns 403 when a user from business B calls with business A\'s businessId', async () => {
-    ;(requireBusinessAccess as any).mockResolvedValueOnce({
-      userId: mockUser.id,
-      userEmail: mockUser.email,
-      businessId: 'business-b-id',
-      role: 'admin',
+describe('provider webhook route authentication', () => {
+  it('allows the provider request through to signed ingress without a browser session', async () => {
+    mocks.handleWebhookPost.mockResolvedValue({
+      status: 200,
+      body: { ok: true, handled: 1, accepted: 1 },
     })
-
-    const request = new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a-id', {
-      headers: {},
-    })
-
-    const response = await GET(request)
-    expect(response.status).toBe(403)
-  })
-
-  it('returns 403 when a user from business B calls POST with business A\'s businessId', async () => {
-    ;(requireBusinessAccess as any).mockResolvedValueOnce({
-      userId: mockUser.id,
-      userEmail: mockUser.email,
-      businessId: 'business-b-id',
-      role: 'admin',
-    })
-
-    const request = new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a-id', {
+    const request = new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a', {
       method: 'POST',
-      headers: {},
+      headers: { 'x-telegram-bot-api-secret-token': 'provider-token' },
+      body: JSON.stringify({ update_id: 1 }),
     })
 
-    const response = await POST(request)
-    expect(response.status).toBe(403)
-  })
+    const response = await POST(request, routeContext())
 
-  it('allows access when user is from the same business as the businessId in the request', async () => {
-    ;(requireBusinessAccess as any).mockResolvedValueOnce({
-      userId: mockUser.id,
-      userEmail: mockUser.email,
-      businessId: 'business-a-id',
-      role: 'admin',
-    })
-
-    const request = new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a-id', {
-      headers: {},
-    })
-
-    const response = await GET(request)
     expect(response.status).toBe(200)
+    expect(mocks.handleWebhookPost).toHaveBeenCalledWith(
+      mocks.adminClient,
+      'telegram',
+      'business-a',
+      expect.any(Request),
+    )
   })
 
-  it('returns 401 when requireBusinessAccess fails', async () => {
-    ;(requireBusinessAccess as any).mockRejectedValueOnce(new Error('Unauthorized'))
-
-    const request = new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a-id', {
-      headers: {},
+  it('returns the ingress verification failure', async () => {
+    mocks.handleWebhookPost.mockResolvedValue({
+      status: 401,
+      body: { error: 'Unauthorized' },
+    })
+    const request = new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a', {
+      method: 'POST',
+      body: JSON.stringify({ update_id: 1 }),
     })
 
-    const response = await GET(request)
+    const response = await POST(request, routeContext())
+
     expect(response.status).toBe(401)
+    expect(mocks.handleWebhookPost).toHaveBeenCalledOnce()
   })
 
-  afterEach(() => {
-    vi.clearAllMocks()
+  it('returns the same generic response for unknown businesses and invalid signatures', async () => {
+    mocks.handleWebhookPost
+      .mockRejectedValueOnce(new AppError('No channel connection found for this business.', {
+        statusCode: 404,
+        code: 'CHANNEL_CONNECTION_NOT_FOUND',
+      }))
+      .mockRejectedValueOnce(new AppError('Invalid Telegram webhook secret token.', {
+        statusCode: 401,
+        code: 'CHANNEL_VERIFICATION_FAILED',
+      }))
+
+    const unknownBusiness = await POST(
+      new Request('https://qotan.example.com/api/webhooks/telegram?businessId=unknown-business', { method: 'POST' }),
+      routeContext(),
+    )
+    const invalidSignature = await POST(
+      new Request('https://qotan.example.com/api/webhooks/telegram?businessId=business-a', { method: 'POST' }),
+      routeContext(),
+    )
+
+    expect(unknownBusiness.status).toBe(401)
+    expect(invalidSignature.status).toBe(401)
+    expect(await unknownBusiness.json()).toEqual({ error: 'Webhook verification failed.' })
+    expect(await invalidSignature.json()).toEqual({ error: 'Webhook verification failed.' })
+  })
+
+  it('does not create an admin client when the business selector is missing', async () => {
+    const request = new Request('https://qotan.example.com/api/webhooks/telegram', { method: 'POST' })
+
+    const response = await POST(request, routeContext())
+
+    expect(response.status).toBe(400)
+    expect(mocks.createAdminSupabaseClient).not.toHaveBeenCalled()
+    expect(mocks.handleWebhookPost).not.toHaveBeenCalled()
+  })
+
+  it('uses signed Meta ingress for verification challenges', async () => {
+    mocks.handleWebhookGet.mockResolvedValue({ status: 200, body: { ok: true }, raw: 'challenge' })
+    const request = new Request(
+      'https://qotan.example.com/api/webhooks/whatsapp?businessId=business-a&hub.mode=subscribe',
+    )
+
+    const response = await GET(request, routeContext('whatsapp'))
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('challenge')
+    expect(mocks.handleWebhookGet).toHaveBeenCalledWith(
+      mocks.adminClient,
+      'whatsapp',
+      'business-a',
+      expect.any(Request),
+    )
   })
 })

@@ -4,14 +4,14 @@ A practical, ordered checklist to deploy Qotan to production (Vercel + Supabase)
 
 ## 1. Pre-deploy
 
-- [ ] Create Supabase production project (see `docs/SUPABASE_SETUP.md`).
-- [ ] Apply all migrations in numeric order from `supabase/migrations/` (001 → latest, 023+). Never edit migrations 001–023.
+- [ ] Create or confirm the Supabase production project (see `docs/SUPABASE_SETUP.md`).
+- [ ] Reconcile the database schema and migration history before applying migrations. For a new empty project, apply the canonical numbered migrations in order. For an existing QOTAN project, do not replay all numbered or combined snapshots blindly; compare the live schema, validate the required delta on staging, then deploy through the normal change process.
 - [ ] Create `.env.local` locally for verification and ensure it is not committed.
 - [ ] Run full quality gates: `npm run typecheck && npm run lint && npm test && npm run build` (all green).
 
 ## 2. Deploy to Vercel
 
-- [ ] Connect Git repo to Vercel, target branch `main` (or the chosen production branch).
+- [ ] Connect Git repo to Vercel, target branch `master` (the current production branch, unless intentionally changed).
 - [ ] Build command: `npm run build`; output: `.next`.
 - [ ] Set all required environment variables (Production + Preview) in Vercel → Project → Settings → Environment Variables.
 
@@ -31,14 +31,16 @@ A practical, ordered checklist to deploy Qotan to production (Vercel + Supabase)
 
 Notes: The AI diagnostics panel surfaces safety issues (key/provider/model mismatches). Keys must live in the slot matching `AI_PROVIDER`.
 
-### Cron secrets (all four required if using scheduled jobs)
-These are checked per route (`x-qotan-cron-secret` or `Authorization: Bearer`). Vercel Cron sends `Authorization: Bearer $CRON_SECRET`; you can set all four to the same value if you prefer a single shared secret:
+### Cron secrets (all five required if using scheduled jobs)
+These are checked per route (`x-qotan-cron-secret` or `Authorization: Bearer`). Vercel Cron invokes the route with `GET` and sends `Authorization: Bearer $CRON_SECRET`; set Vercel's `CRON_SECRET` and all five route secrets below to the same strong random value:
 - `CRON_CHANNELS_SECRET`
 - `CRON_AUTOMATIONS_SECRET`
 - `CRON_MARKETING_SECRET`
 - `CRON_AUDIT_CLEANUP_SECRET`
+- `CRON_BRIEFING_SECRET`
 
 Generate strong secrets (e.g. `openssl rand -base64 32`).
+The configured schedule runs every 2, 5, and 15 minutes, hourly, and daily. QOTAN is a commercial product: Vercel Hobby is limited to personal/non-commercial use and its cron schedule is once per day at hour-level precision. Use Vercel Pro (or move scheduled work to a suitable commercial worker) for the current frequent schedules. The five jobs are within Vercel's current 100-cron-per-project limit.
 
 ## 3. Domain, SSL, and Webhooks
 
@@ -46,6 +48,14 @@ Generate strong secrets (e.g. `openssl rand -base64 32`).
 - [ ] Update `NEXT_PUBLIC_APP_URL` to the live HTTPS domain (before registering channel webhooks).
 - [ ] Review `vercel.json` cron definitions (channels, automations, marketing, audit-cleanup, briefing). Ensure they are enabled in Vercel after deploy.
 - [ ] For each channel, register webhooks pointing to `/api/webhooks/[channel]` using HTTPS only. See `docs/CHANNEL_SETUP.md`.
+
+## 3.1 Supabase Auth and account protection
+
+- [ ] Configure a custom SMTP sender on the production domain; test signup confirmation, password reset, and delivery at common providers.
+- [ ] Enable CAPTCHA and appropriate rate limits for public signup and password-reset flows.
+- [ ] Set a strong minimum password length and enable leaked-password protection when the project plan supports it.
+- [ ] Require MFA for platform owners and administrators.
+- [ ] Verify that email confirmations, redirect URLs, allowed origins, and recovery links use the production HTTPS domain.
 
 ## 4. Platform owner bootstrap
 
@@ -61,15 +71,18 @@ See `MANUAL_TODO.md` item 2 for details.
 
 ## 5. Cron & Monitoring
 
-- [ ] Verify all four cron jobs are active in Vercel Cron dashboard (channels, automations, marketing, audit-cleanup). Briefing is added in Phase 4.2.
+- [ ] Verify all five cron jobs are active in Vercel Cron dashboard (channels, automations, marketing, audit-cleanup, briefing).
 - [ ] Confirm proxy allows `/api/cron/*` only when a valid secret is present (already enforced).
 - [ ] Monitor logs and `/api/ai/diagnostics` for AI config health; investigate any safety warnings/errors.
+- [ ] Add an uptime check for `/api/health` and an error alert channel before inviting public users.
+- [ ] Load-test the staging deployment with realistic concurrent businesses and conversations; inspect slow database queries and provider timeouts.
 
 ## 6. Security & cleanup
 
 - [ ] Remove stale environment variables from deployed environments (listed in `MANUAL_TODO.md` item 4). Do not delete them from `.env.example` history unnecessarily; they are unused by code.
 - [ ] Ensure channel secrets remain in Supabase Vault (per-business) — never in env vars.
-- [ ] Backups: Supabase provides automated backups on paid plans. Configure according to your retention requirements.
+- [ ] Backups: confirm the plan's backup retention, enable PITR if required, and perform a restore drill before launch.
+- [ ] Publish privacy and terms pages, explain how customer messages and business data are used and retained, and document export/deletion and support contact paths.
 
 ## 7. Go-live checklist
 
@@ -79,3 +92,8 @@ See `MANUAL_TODO.md` item 2 for details.
 - [ ] Platform owner can access `/owner/*` and see metrics.
 - [ ] Business signup/login works end-to-end.
 - [ ] Channels configured per business (see `docs/CHANNEL_SETUP.md`).
+- [ ] Complete one end-to-end test for each enabled channel from inbound customer message through reply, order creation, human handover, and recovery after a provider failure.
+- [ ] Configure a server-only `PAYSTACK_SECRET_KEY` and matching `PAYSTACK_MODE=test` in the test deployment. The test key must start with `sk_test_`; run checkout, amount verification, duplicate webhook, and delayed webhook checks before enabling paid plans.
+- [ ] If available in the Paystack dashboard, configure its test webhook signing secret as server-only `PAYSTACK_WEBHOOK_SECRET` (`whsec_...`). Set the webhook URL to `/api/webhooks/paystack-platform`; the endpoint verifies the current timestamped `Paystack-Signature` or the legacy `x-paystack-signature`.
+- [ ] The platform checkout currently charges one billing period at a time. Automatic recurring renewals and a customer-facing plan management page are still required before selling paid subscriptions publicly.
+- [ ] Verify the business-level Paystack integration separately at `/api/webhooks/paystack` using a business's test key. Keep that API secret active because the current order-payment webhook verifies its legacy signature and re-checks the transaction with Paystack.

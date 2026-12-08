@@ -4,6 +4,7 @@ import {
   AiDisabledError,
   AiNotConfiguredError,
   AiPlanLimitError,
+  AiPlanUnavailableError,
   AiRateLimitedError,
   runAgentTurn,
   type AgentTurnContext,
@@ -339,6 +340,28 @@ describe('runAgentTurn orchestration', () => {
       runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
     ).rejects.toThrow(AiPlanLimitError)
     expect(assertPlan).toHaveBeenCalledWith(expect.anything(), 'b-1')
+  })
+
+  it('returns a temporary availability error when plan verification fails', async () => {
+    const assertPlan = vi.fn(async () => ({
+      allowed: false,
+      resource: 'ai_messages' as const,
+      planCode: null,
+      planName: null,
+      limit: null,
+      current: 0,
+      reason: 'check_failed' as const,
+      message: 'Plan check unavailable',
+    }))
+    const deps = { ...context().deps, assertPlan }
+
+    const error = await runAgentTurn(
+      { ...context(), deps },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' },
+    ).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(AiPlanUnavailableError)
+    expect(error).toMatchObject({ statusCode: 503, code: 'AI_PLAN_UNAVAILABLE' })
   })
 
   it('runs the turn when the plan gate allows it', async () => {

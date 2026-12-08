@@ -91,7 +91,9 @@ Branch: `qotan-launch-prep`
 - [x] 9.4 Cron: review vercel.json, add CRON_BRIEFING_SECRET to docs, hourly briefing with timezone — 2026-10-11 · `f58dd25`
 - [x] 9.5 Briefing delivery: enqueue to owner's linked chat via outbound queue — 2026-10-11 · `8ed621a`
 - [x] 9.6 Go-live checklist: compute 4 items from real data — 2026-10-11 · `5156a09`
-- [x] 9.7 RPC audit and route security — Task 1 (SQL coverage) and Task 2 (route audit) complete
-- [ ] 9.7 Subscription billing: platform checkout + webhook + upgrade page
-- [ ] 9.8 Cost rates: extend MODEL_PRICING for .env.example models
-- [x] 9.9 Update MANUAL_TODO.md and FINAL_REPORT.md — 2026-10-11 · `63a7b82`
+- [x] 9.7 RPC audit and route security — Targeted source-level review and tracker reconciliation complete. Corrected 037/038 function grants, preserved authenticated member-checked RPCs, normalized webhook auth errors, restricted subscription checkout to business managers, and added regression coverage. On 2026-12-08, applied and verified a narrow production grant hotfix for the Vault reader/writer and `is_platform_member`; the production project still has no migration ledger, so future schema changes need baseline reconciliation. The current inventory finds 43 service-role route files; a handler-by-handler re-audit remains open. See MANUAL_TODO.md. — 2026-12-08
+- [ ] 9.8 Platform billing: repaired server-only key configuration, NGN-to-kobo amount handling, pending checkout records, amount/currency verification, and both Paystack webhook signature formats. Automated tests pass. Still not ready for paid public use: Vercel test/live secrets and the end-to-end payment are unverified, one-period charges do not renew automatically, and customers lack a plan-management page.
+- [x] 9.9 Conversational knowledge and entitlement hardening — business facts now use the most recent bounded conversation context to resolve clear references; incomplete products ask for a name/price; owner changes remain reviewable and require confirmation. Expired trials and paid periods no longer remain entitled by status alone. Automated coverage added for these paths.
+- [ ] 9.10 Cost rates: extend MODEL_PRICING for .env.example models
+- [x] 9.11 Refresh MANUAL_TODO.md, PROJECT_AUDIT.md, and launch readiness notes — 2026-12-08
+- [x] 9.12 Final verification — typecheck, lint, production build, and full suite (**1,793 passed / 61 skipped**, 138 files passed / 6 skipped) — 2026-12-08. Runtime health did not complete a Supabase request from this environment, and a real AI response remains unverified.

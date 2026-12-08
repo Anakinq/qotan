@@ -108,6 +108,8 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
   const [teachInput, setTeachInput] = useState('')
   const [teachBusy, setTeachBusy] = useState(false)
   const [teachResult, setTeachResult] = useState<string | null>(null)
+  const [teachProposalId, setTeachProposalId] = useState<string | null>(null)
+  const [teachSaved, setTeachSaved] = useState(false)
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiSending, setAiSending] = useState(false)
   const [aiResponse, setAiResponse] = useState('')
@@ -228,6 +230,8 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
     if (!teachInput.trim()) return
     setTeachBusy(true)
     setTeachResult(null)
+    setTeachProposalId(null)
+    setTeachSaved(false)
     try {
       const res = await fetch(`/api/ai/teach?businessId=${businessId}`, {
         method: 'POST',
@@ -238,11 +242,40 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
       if (!res.ok) {
         setTeachResult(data.error ?? 'Could not save')
       } else {
-        setTeachResult(data.data?.message ?? 'Got it. I\'ll remember that.')
+        setTeachResult(data.data?.message ?? 'Review this update before saving it.')
+        setTeachProposalId(data.data?.proposal?.id ?? null)
         // qotan_knowledge_taught
       }
     } catch {
       setTeachResult('Something went wrong')
+    } finally {
+      setTeachBusy(false)
+    }
+  }
+
+  async function handleTeachDecision(action: 'confirm' | 'reject') {
+    if (!teachProposalId) return
+    setTeachBusy(true)
+    try {
+      const res = await fetch(`/api/ai/teach/${teachProposalId}?businessId=${businessId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? 'Could not update the proposal')
+
+      setTeachProposalId(null)
+      if (action === 'confirm') {
+        setTeachSaved(true)
+        setTeachResult(`Saved to your business information. ${data.data?.message ?? ''}`.trim())
+        setTeachInput('')
+      } else {
+        setTeachSaved(false)
+        setTeachResult('Discarded. You can edit the message and try again.')
+      }
+    } catch (error) {
+      setTeachResult(error instanceof Error ? error.message : 'Could not update the proposal')
     } finally {
       setTeachBusy(false)
     }
@@ -391,8 +424,8 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
             <div className="space-y-3">
               <p className="q-label text-primary flex items-center gap-2"><BookOpen className="size-3.5" /> Knowledge</p>
               <h2 className="text-base font-semibold">This is my memory.</h2>
-              <p className="text-sm leading-6 text-muted-foreground">This is where you teach me how your business works — products, prices, hours, location, delivery, payment, FAQs and policies.</p>
-              <p className="text-xs font-medium">The more useful information you give me, the better I can help your customers.</p>
+              <p className="text-sm leading-6 text-muted-foreground">Tell me business facts in your own words. One sentence is enough, and you can update details later as you chat.</p>
+              <p className="text-xs font-medium">I&apos;ll ask when a detail is missing and show you any change before I save it.</p>
               <div className="flex justify-end pt-2">
                 <button onClick={goNext} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground">Teach me something <ChevronRight className="size-4" /></button>
               </div>
@@ -402,7 +435,7 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
           {step === 'teach_qotan' && (
             <div className="space-y-3">
               <h2 className="text-base font-semibold">Let&apos;s teach me something.</h2>
-              <p className="text-sm text-muted-foreground">What should I know about your business?</p>
+              <p className="text-sm text-muted-foreground">Tell me one thing customers should know. I&apos;ll ask if a detail is unclear.</p>
               <p className="text-xs text-muted-foreground/70">Example: “We deliver across Lagos.”</p>
               <div className="flex gap-2">
                 <input
@@ -412,18 +445,23 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
                   className="flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-ring"
                   autoFocus
                 />
-                <button onClick={handleTeach} disabled={teachBusy || !teachInput.trim()} className="rounded-lg bg-primary px-4 text-xs font-semibold text-white disabled:opacity-50">Save</button>
+                <button onClick={handleTeach} disabled={teachBusy || !teachInput.trim() || !!teachProposalId} className="rounded-lg bg-primary px-4 text-xs font-semibold text-white disabled:opacity-50">{teachBusy ? 'Saving…' : 'Review'}</button>
               </div>
               {teachResult && (
                 <div className="rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-xs">
-                  <p className="font-medium">I learned:</p>
+                  <p className="font-medium">{teachProposalId ? 'Review this update:' : teachSaved ? 'Saved:' : 'What happened:'}</p>
                   <p className="mt-1 text-muted-foreground">{teachResult}</p>
-                  <p className="mt-2 font-medium text-success">Got it. I&apos;ll remember that.</p>
+                  {teachProposalId && (
+                    <div className="mt-3 flex gap-2">
+                      <button onClick={() => handleTeachDecision('confirm')} disabled={teachBusy} className="rounded-md bg-primary px-3 py-1.5 font-semibold text-white disabled:opacity-50">Confirm &amp; save</button>
+                      <button onClick={() => handleTeachDecision('reject')} disabled={teachBusy} className="rounded-md border border-border bg-background px-3 py-1.5 font-semibold disabled:opacity-50">Discard</button>
+                    </div>
+                  )}
                 </div>
               )}
               <div className="flex justify-between pt-1">
                 <button onClick={goNext} className="text-xs text-muted-foreground underline">Skip</button>
-                <button onClick={goNext} disabled={!teachResult} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground disabled:opacity-50">Continue <ChevronRight className="size-4" /></button>
+                <button onClick={goNext} disabled={!teachSaved} className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground disabled:opacity-50">Continue <ChevronRight className="size-4" /></button>
               </div>
             </div>
           )}

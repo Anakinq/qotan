@@ -19,9 +19,7 @@ import type {
   BusinessOpenStatus,
   BusinessPaymentInfo,
   BusinessProfile,
-  Customer,
   KnowledgeSearchResult,
-  Order,
   TopicRule,
   ScopeGuard,
 } from '@/lib/types/database'
@@ -546,8 +544,6 @@ export async function getBusinessStateSummary(
     faqCount: (faqsRes.data ?? []).length,
   }
 }
-
-export type { Customer, Order }
 
 /** Fetch topic rules for a business (always_handoff and never_discuss). */
 export async function getTopicRules(

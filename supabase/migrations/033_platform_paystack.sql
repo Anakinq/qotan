@@ -1,8 +1,9 @@
--- Migration 032: Platform Paystack integration (Phase 9.7)
+-- Migration 033: Platform Paystack integration (Phase 9.7)
 --
--- Adds platform-level Paystack integration for subscription billing.
--- Uses platform-level PAYSTACK_SECRET_KEY (stored in Vault) for checkout sessions
--- and webhook handling.
+-- Historical platform billing configuration schema. The current runtime reads
+-- PAYSTACK_SECRET_KEY and PAYSTACK_MODE from server-only environment variables;
+-- it does not read the platform_paystack_config table or store the webhook key
+-- in this table. Keep this migration for database history only.
 
 -- Platform Paystack secret stored in Vault
 -- Key name: 'platform_paystack'

@@ -1,13 +1,33 @@
--- verify-rpc-privileges.sql
--- Read-only query: lists every SECURITY DEFINER function in the public schema
--- with EXECUTE privileges for anon and/or authenticated roles.
--- Run via: psql "postgresql://postgres:PASSWORD@localhost:54322/postgres?pgbouncer=true" -f scripts/verify-rpc-privileges.sql
---
--- Output columns:
---   proname          | function name
---   args             | function argument names
---   anon_can_run     | 'y' if anon can EXECUTE, 'n' otherwise
---   logged_in_can_run| 'y' if authenticated can EXECUTE, 'n' otherwise
---   order            | ordering by privilege state
+-- Read-only live verification for SECURITY DEFINER functions and RLS policies.
+-- Run against the target Supabase database after applying migrations.
 
-select p.proname, pg_get_function_identity_arguments(p.oid) as args, has_function_privilege('anon', p.oid, 'EXECUTE') as anon_can_run, has_function_privilege('authenticated', p.oid, 'EXECUTE') as logged_in_can_run from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosecdef order by anon_can_run desc, logged_in_can_run desc, p.proname;
+-- Effective EXECUTE access includes grants inherited through PUBLIC.
+SELECT
+  n.nspname AS schema_name,
+  p.oid::regprocedure AS function_signature,
+  pg_get_userbyid(p.proowner) AS owner_name,
+  p.prosecdef AS security_definer,
+  p.proconfig AS function_settings,
+  p.proacl AS raw_acl,
+  has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_can_execute,
+  has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_can_execute,
+  has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_role_can_execute
+FROM pg_proc AS p
+JOIN pg_namespace AS n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.prosecdef
+ORDER BY p.proname, pg_get_function_identity_arguments(p.oid);
+
+-- Policies show the actual row filters and the roles to which each applies.
+SELECT
+  schemaname,
+  tablename,
+  policyname,
+  permissive,
+  roles,
+  cmd,
+  qual,
+  with_check
+FROM pg_policies
+WHERE schemaname = 'public'
+ORDER BY tablename, policyname;

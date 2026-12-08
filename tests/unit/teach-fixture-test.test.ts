@@ -13,11 +13,10 @@
  * lose all but the first recognized pattern.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { deterministicParseForService } from '@/lib/teach/parser'
 import { parseTeachingInstruction } from '@/lib/teach/parser'
-import { KNOWLEDGE_AREAS, OPERATIONS } from '@/lib/teach/types'
 import { validateParsedInstruction } from '@/lib/teach/parser'
 import type { AiProvider, AiProviderResult } from '@/lib/ai/types'
 
@@ -394,8 +393,9 @@ describe('TEACH PIPELINE FIXTURE — validateParsedInstruction coverage', () => 
     expect(result.error).toContain('Invalid operation')
   })
 
-  it('fixture-49: only checks area and operation, not field content depth', () => {
+  it('fixture-49: rejects product creates that are missing the product name', () => {
     const result = validateParsedInstruction({ knowledge_area: 'products', operation: 'create', target_name: 'Test', fields: { price: 1000 }, explanation: 'Test' })
-    expect(result.ok).toBe(true)
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('product name')
   })
 })

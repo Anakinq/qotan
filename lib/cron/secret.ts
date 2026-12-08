@@ -19,6 +19,7 @@ export const CRON_SECRET_ENV_VARS = [
   'CRON_AUTOMATIONS_SECRET',
   'CRON_MARKETING_SECRET',
   'CRON_AUDIT_CLEANUP_SECRET',
+  'CRON_BRIEFING_SECRET',
 ] as const
 
 const encoder = new TextEncoder()

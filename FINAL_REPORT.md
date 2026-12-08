@@ -1,5 +1,18 @@
 # QOTAN — Final Report (Phase 9 Complete)
 
+> **Historical report:** This report reflects the 2026-10-11 repository snapshot and is not a current launch signoff. The old route finding of 18 unsafe routes has not been revalidated against current handlers. On 2026-12-08, targeted security changes were made to RPC grants and provider webhook error handling; the current source scan finds 43 route files importing the service-role client, and a complete review of those handlers remains open. See `A4_ROUTE_TABLE.md`, `SECURITY_RPC_AUDIT.md`, and the current reassessment in `PROJECT_AUDIT.md` for the latest scope and verification limits.
+
+## Current Launch Reassessment — 2026-12-08
+
+The report below remains historical; use this update for the present state.
+
+- Live Supabase is active; all 57 ordinary public tables have RLS, and catalog checks confirm the server-only payment/Vault/connector RPCs deny client roles. No critical Supabase advisor findings were reported. Migration history is not tracked in the live project, so reconcile the baseline before any future schema push. Password leak protection and several performance/security hardening warnings remain.
+- Knowledge teaching now uses recent conversational context for clear references and asks for missing product details. It proposes changes for owner confirmation. Unit coverage passes, but a live AI provider call from this environment returned a network error, so a real provider response is not verified.
+- Current local checks pass: typecheck, lint, production build, and the full suite (**1,793 passed; 61 skipped** across 138 passing files and 6 skipped files). The skipped cases include live services and do not count as proof of live integration health. The local server starts, but its `/api/health` request timed out while reaching Supabase from this environment; the connected Supabase project reports `ACTIVE_HEALTHY`, so runtime connectivity remains unverified.
+- AI plan limits now fail closed when the catalog, subscription, or usage check fails; the non-streaming message API returns the correct plan-limit or temporary-service status. Regression tests cover the failure paths.
+- Platform Paystack code now initializes checkout at the plan's correct amount, checks the transaction with Paystack, and validates current or legacy webhook signatures. Test-mode credentials and a full checkout have not been verified. Paid public billing still needs customer-facing plan management and renewal handling.
+- Launch remains blocked on Vercel's commercial plan/configuration, test and production secrets, public Auth security/domain setup, channel-by-channel end-to-end tests, error-log triage, and the unreviewed service-role route set. See `MANUAL_TODO.md` and `docs/LAUNCH_GUIDE.md`.
+
 **Branch:** `qotan-launch-prep`  
 **Date:** 2026-10-11  
 **HEAD Commit:** `f58dd25` (feat(briefing): hourly cron with timezone support (Phase 9.4)) + subsequent commits
@@ -193,7 +206,7 @@ See `MANUAL_TODO.md` for the complete ordered list. Key items:
 6. Start Meta WhatsApp business verification early
 7. Confirm cron schedules active in Vercel dashboard
 8. Enable Supabase backups + PITR
-9. **Configure platform Paystack** (set `PAYSTACK_SECRET_KEY` in Vercel, add to Vault, run migration 032)
+9. **Configure Paystack test mode** in Vercel with server-only `PAYSTACK_MODE=test` and `PAYSTACK_SECRET_KEY=sk_test_…`; optionally add `PAYSTACK_WEBHOOK_SECRET=whsec_…`. Register the test webhook and run the end-to-end cases in `docs/LAUNCH_GUIDE.md`. Do not switch to live until activation and live verification succeed.
 10. **Configure Whapi channel** (add credentials, register webhook, test probe)
 11. **Verify AI cost tracking** (confirm `MODEL_PRICING` matches current rates)
 12. Apply all migrations to a test Supabase project first (see PROGRESS.md step 1.7)
@@ -206,8 +219,8 @@ See `MANUAL_TODO.md` for the complete ordered list. Key items:
 |---------|----------------|-------------------------|
 | Paystack checkout (business) | ✅ | End-to-end payment flow |
 | Paystack webhook (business) | ✅ | Signature verification + status sync |
-| Paystack checkout (platform) | ✅ | Platform-level subscription billing |
-| Paystack webhook (platform) | ✅ | Subscription status sync |
+| Paystack checkout (platform) | Implemented; test required | Code is covered by mocks; no live test transaction yet |
+| Paystack webhook (platform) | Implemented; test required | Signature and amount checks are covered by mocks; configure test endpoint |
 | Whapi verification probe | ✅ | Real Whapi API connectivity |
 | Whapi webhook registration | ✅ | Meta dashboard configuration |
 | Whapi outbound messages | ✅ | Message delivery to WhatsApp |

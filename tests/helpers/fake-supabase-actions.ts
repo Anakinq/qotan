@@ -40,6 +40,7 @@ function matches(row: FakeRow, filters: Filter[]): boolean {
       const values = filter.value as unknown[]
       return values.includes(row[filter.key])
     }
+    if (filter.op === 'is') return filter.value === null ? row[filter.key] == null : row[filter.key] === filter.value
     if (filter.op === 'lt') return (row[filter.key] as string | number) < (filter.value as string | number)
     if (filter.op === 'gt') return (row[filter.key] as string | number) > (filter.value as string | number)
     if (filter.op === 'gte') return (row[filter.key] as string | number) >= (filter.value as string | number)
@@ -61,6 +62,7 @@ export function createFakeSupabase(
     private insertPayload: Record<string, unknown> = {}
     private updatePatch: Record<string, unknown> = {}
     private filters: Filter[] = []
+    private orGroups: Filter[][] = []
     private sortKey: string | null = null
     private sortAscending = true
     private limitCount: number | null = null
@@ -106,7 +108,15 @@ export function createFakeSupabase(
       return this
     }
 
-    or(_clause: string) {
+    or(clause: string) {
+      const parsed = clause.split(',').flatMap((entry): Filter[] => {
+        const match = /^(.*?)\.(eq|in|is|lt|gt|gte|lte)\.(.*)$/.exec(entry.trim())
+        if (!match) return []
+        const [, key, op, rawValue] = match
+        const value = op === 'is' && rawValue === 'null' ? null : rawValue
+        return [{ key, op: op as Filter['op'], value }]
+      })
+      if (parsed.length) this.orGroups.push(parsed)
       return this
     }
 
@@ -140,7 +150,8 @@ export function createFakeSupabase(
     }
 
     private resolveQuery(): FakeRow[] {
-      let rows = this.tableRows().filter((row) => matches(row, this.filters))
+      let rows = this.tableRows().filter((row) => matches(row, this.filters)
+        && this.orGroups.every((group) => group.some((filter) => matches(row, [filter]))))
       if (this.sortKey) {
         const key = this.sortKey
         rows = [...rows].sort((a, b) => {

@@ -37,6 +37,7 @@ import { handlePendingTurn, parseAndPropose, pendingActionNote } from '@/lib/act
 import { findActiveProposal } from '@/lib/actions/store'
 import type { ActionContext, ActionTurnResult } from '@/lib/actions/types'
 import { createKnowledgeProposal, confirmKnowledgeProposal, rejectKnowledgeProposal } from '@/lib/teach'
+import { isTeachingInstruction } from '@/lib/teach/detection'
 import { isConfirmation, isDecline } from '@/lib/actions/confirmation'
 import type { TeachContext } from '@/lib/teach'
 import { runAgentLoop } from '@/lib/ai/agent-loop'
@@ -81,6 +82,16 @@ export class AiPlanLimitError extends AppError {
       code: 'AI_PLAN_LIMIT',
     })
     this.name = 'AiPlanLimitError'
+  }
+}
+
+export class AiPlanUnavailableError extends AppError {
+  constructor(message?: string) {
+    super(message ?? 'We could not verify this plan right now. Please try again shortly.', {
+      statusCode: 503,
+      code: 'AI_PLAN_UNAVAILABLE',
+    })
+    this.name = 'AiPlanUnavailableError'
   }
 }
 
@@ -274,65 +285,15 @@ function logAiRequestSummary(
   }
 }
 
-/**
- * Detect if a message is a vendor teaching instruction.
- * Uses pattern matching to identify common teaching patterns.
- * Must distinguish owner teaching ("We now sell...") from customer query ("Do you sell...").
- * We use declarative first-person and price/stock signals.
- */
-function isTeachingInstruction(message: string): boolean {
-  const normalized = message.toLowerCase().trim()
-  // Ignore questions that start with interrogative — owners teaching are declarative
-  if (/^\s*(do you|does it|is there|are there|can you|what|how|when|where|who|why)\b/i.test(normalized)) return false
-
-  // Starts with a price + product pattern: "cake 2000", "chocolate cake 3500"
-  if (/^\s*[a-z][a-z\s]+\d+\s*$/i.test(normalized) && /\d{3,}/.test(normalized)) return true
-
-  // Explicit correction signals always teaching
-  if (/\b(actually|correction|revised|not \d|change to|changed to)\b/i.test(normalized) && /\b(₦|price|rice|deliver|hours|address|policy|cake|water|product|food|drink)\b/i.test(normalized)) return true
-
-  const teachingPatterns = [
-    // We-sell / we-offer / we-stock / we no longer sell
-    /\bwe\b.*\b(now|also|currently|have|has|started|no longer|don'?t|don't|stopped|begun|selling|sell|sells|offer|offering|stock|carries|have)\b/i,
-    // Sell/offer with a price pattern nearby
-    /\b(sell|selling|sells|offer|offering|now sell|now selling|now offer)\b.*\b(\d+[kK]?|₦|naira|NGN|for|at)\b/i,
-    // Add / create product: general pattern
-    /\b(add|create|new|insert|introduce|started selling|now sell|now selling|now offer)\b.*\b(product|item|menu|food|drink|snack|dessert|bakery|cake|rice|water|spaghetti|bottled|bags?|inventory)\b/i,
-    // Remove / stop selling
-    /\b(remove|delete|deactivate|stop|no longer|don'?t sell|we are out of|out of stock).*?\b(product|item|food|drink|snack)?\b/i,
-    // Price updates: "X is now Y", "change X to Y"
-    /\b(price|cost|fee|₦|naira|now costs?|is now|now is)\b/i,
-    /\b(change|update|set|modify|adjust|changed)\b.*\b(price|fee|cost|product|item|hours?|time|method|payment|delivery|policy|inventory|stock)\b/i,
-    // Inventory quantities: general
-    /\b(have|has|add|stock|quantity|bags?|bottles?|in stock|low stock|out of|restock)\b.*\b(\d+\s*(bags?|bottles?|kg|units?)?|stock|inventory)\b/i,
-    /\b(out of|out-of-stock|currently have|we are out|add \d+|stock threshold|restock)\b/i,
-    // Business hours
-    /\b(open|close|closing|closed|hours|until|till|from .*to|pm|am)\b.*\b(now|is|changed|until|at \d|open until|close at)\b/i,
-    // Location
-    /\b(address|located|location|branch|avenue|street|road|area|city|country)\b.*\b(is|new|now|changed|updated|at \d)/i,
-    // Delivery zones / fees
-    /\b(deliver|delivery|delivers|delivering)\b.*\b(to|in|fee|available|now|areas?|zones?|free)\b/i,
-    // Payment
-    /\b(accept|accepts|accepting|payment|transfer|pos|cash|card|bank)\b.*\b(now|also|method|methods|includes|via)?\b/i,
-    // Policies
-    /\b(return|refund|cancellation|policy|policies)\b.*\b(now|is|are|days|hours|no longer|not accept)\b/i,
-    // FAQs / knowledge
-    /\b(faq|customers should know|orders placed|should know that|know that)\b/i,
-    // Generic our/the ... is now patterns
-    /\b(our|the)\b.*\b(price|fee|hours|time|method|payment|delivery|policy|faq|address|phone|email|location)\b.*\b(is|are|was|will be|should be|now)\b/i,
-  ]
-  // Also catch declarative price line without we/our: "10kg rice is now ₦18,000"
-  if (/\b(₦|naira|NGN)\s*[\d,]+/.test(normalized) && /\b(rice|bags?|bottles?|product|price|fee|delivery|cake|water|food|drink)\b/.test(normalized)) return true
-  // Catch "product for PRICE" patterns like "cake for 2000"
-  if (/\b(for|at)\s+\d+[kK]?\b/.test(normalized) && !/^\s*(do you|does|is there|can you|what|how|when|where)\b/i.test(normalized)) {
-    // Has a price after "for" or "at" — likely teaching if starts with a product-like word
-    if (/^\s*(we|our|add|sell|have|now|put|new|the|a)\b/i.test(normalized)) return true
-  }
-  if (/^\s*(we|our|our new|we now|add|change|update|we have|we are|we accept|we deliver|correction|actually|put|new|now)\b/i.test(normalized)) {
-    // Starts declaratively — check if any substantive noun present
-    if (/\b(rice|bags?|product|price|stock|inventory|hours|open|close|address|deliver|delivery|payment|policy|faq|transfer|pos|cash|spaghetti|water|bottled|food|drink|cake|snack|dessert|menu|item|cost|fee|phone|email|website|location)\b/i.test(normalized)) return true
-  }
-  return teachingPatterns.some(pattern => pattern.test(normalized))
+function getTeachingConversationContext(
+  history: Awaited<ReturnType<typeof loadRecentMessages>>,
+  currentMessage: string,
+) {
+  const currentTurnWasLoaded = history.at(-1)?.role === 'user' && history.at(-1)?.content === currentMessage
+  const previousTurns = currentTurnWasLoaded ? history.slice(0, -1) : history
+  return previousTurns
+    .filter((turn): turn is typeof turn & { role: 'user' | 'assistant' } => turn.role === 'user' || turn.role === 'assistant')
+    .slice(-8)
 }
 
 /**
@@ -592,7 +553,9 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   if (deps.assertPlan) {
     const planGate = await deps.assertPlan(context.admin, input.businessId)
     if (!planGate.allowed) {
-      logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_PLAN_LIMIT', { businessId: input.businessId, conversationId: input.conversationId })
+      const unavailable = planGate.reason === 'check_failed' || planGate.reason === 'no_plan'
+      logAiRequestSummary(timings, 'deterministic', 'failed', unavailable ? 'AI_PLAN_UNAVAILABLE' : 'AI_PLAN_LIMIT', { businessId: input.businessId, conversationId: input.conversationId })
+      if (unavailable) throw new AiPlanUnavailableError(planGate.message)
       throw new AiPlanLimitError(planGate.message)
     }
   }
@@ -723,7 +686,14 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       queryType = 'teach.reject'
       sources = ['knowledge_proposals']
     } else if (isTeachingInstruction(input.message)) {
-      const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
+      const teachCtx: TeachContext = {
+        supabase,
+        admin,
+        businessId: input.businessId,
+        userId: userId!,
+        conversationId: input.conversationId,
+        conversationContext: getTeachingConversationContext(history, input.message),
+      }
       const result = await createKnowledgeProposal(teachCtx, input.message)
       response = { text: result.ok ? result.message : result.error, model: 'teach-engine', usage: null, latencyMs: 0 }
       queryType = result.ok ? 'teach.create' : 'teach.error'
@@ -944,7 +914,9 @@ export async function* streamAgentTurn(
   if (deps.assertPlan) {
     const planGate = await deps.assertPlan(context.admin, input.businessId)
     if (!planGate.allowed) {
-      logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_PLAN_LIMIT', { businessId: input.businessId, conversationId: input.conversationId })
+      const unavailable = planGate.reason === 'check_failed' || planGate.reason === 'no_plan'
+      logAiRequestSummary(timings, 'deterministic', 'failed', unavailable ? 'AI_PLAN_UNAVAILABLE' : 'AI_PLAN_LIMIT', { businessId: input.businessId, conversationId: input.conversationId })
+      if (unavailable) throw new AiPlanUnavailableError(planGate.message)
       throw new AiPlanLimitError(planGate.message)
     }
   }
@@ -1031,7 +1003,14 @@ if (result.ok) text = `Done. I've saved that to your business information. ${res
       return
     }
     if (isTeachingInstruction(input.message)) {
-      const teachCtx: TeachContext = { supabase, admin, businessId: input.businessId, userId: userId!, conversationId: input.conversationId }
+      const teachCtx: TeachContext = {
+        supabase,
+        admin,
+        businessId: input.businessId,
+        userId: userId!,
+        conversationId: input.conversationId,
+        conversationContext: getTeachingConversationContext(history, input.message),
+      }
       const result = await createKnowledgeProposal(teachCtx, input.message)
       const text = result.ok ? result.message : result.error
       const draftContent = isApprovalMode ? text : undefined

@@ -2,7 +2,7 @@
  * Subscription domain types (Phase 3.3).
  *
  * A business always resolves to exactly one plan: its live `subscriptions` row
- * when present, otherwise the default (trial) plan. `null` on a limit means
+ * when present, otherwise the configured default plan. `null` on a limit means
  * "unlimited".
  */
 

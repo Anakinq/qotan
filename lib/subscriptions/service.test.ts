@@ -73,7 +73,7 @@ describe('getActiveSubscription / resolvePlanForBusiness', () => {
     const admin = createFakeSupabase(
       db({
         subscriptions: [
-          { id: 'sub-1', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', created_at: '2026-07-02T00:00:00Z', current_period_start: '2026-07-01T00:00:00Z', plans: planRow() },
+          { id: 'sub-1', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', created_at: '2026-07-02T00:00:00Z', current_period_start: '2026-07-01T00:00:00Z', current_period_end: '2999-01-01T00:00:00.000Z', plans: planRow() },
         ],
       }),
     )
@@ -95,9 +95,26 @@ describe('getActiveSubscription / resolvePlanForBusiness', () => {
 
   it('ignores cancelled/expired subscriptions', async () => {
     const admin = createFakeSupabase(
-      db({ subscriptions: [{ id: 'sub-x', business_id: 'b-1', plan_id: 'plan-starter', status: 'cancelled', created_at: '2026-07-01T00:00:00Z', plans: planRow() }] }),
+      db({ subscriptions: [
+        { id: 'sub-cancelled', business_id: 'b-1', plan_id: 'plan-starter', status: 'cancelled', created_at: '2026-07-02T00:00:00Z', plans: planRow() },
+        { id: 'sub-expired-trial', business_id: 'b-1', plan_id: 'plan-starter', status: 'trialing', trial_ends_at: '2020-01-01T00:00:00.000Z', created_at: '2026-07-01T00:00:00Z', plans: planRow() },
+        { id: 'sub-expired-paid', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', current_period_end: '2020-01-01T00:00:00.000Z', created_at: '2026-06-30T00:00:00Z', plans: planRow() },
+      ] }),
     )
     expect(await getActiveSubscription(admin, 'b-1')).toBeNull()
+  })
+
+  it('keeps an active subscription until its paid period ends', async () => {
+    const admin = createFakeSupabase(db({ subscriptions: [{
+      id: 'sub-current',
+      business_id: 'b-1',
+      plan_id: 'plan-starter',
+      status: 'active',
+      current_period_end: '2999-01-01T00:00:00.000Z',
+      created_at: '2026-07-01T00:00:00Z',
+      plans: planRow(),
+    }] }))
+    expect((await getActiveSubscription(admin, 'b-1'))?.id).toBe('sub-current')
   })
 })
 
@@ -134,7 +151,7 @@ describe('assertWithinPlan', () => {
     return createFakeSupabase(
       db({
         subscriptions: [
-          { id: 'sub-1', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', created_at: '2026-07-02T00:00:00Z', current_period_start: '2026-07-01T00:00:00Z', plans: planRow() },
+          { id: 'sub-1', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', created_at: '2026-07-02T00:00:00Z', current_period_start: '2026-07-01T00:00:00Z', current_period_end: '2999-01-01T00:00:00.000Z', plans: planRow() },
         ],
         ai_messages: Array.from({ length: aiMessages }, (_, i) => ({ id: `m${i}`, business_id: 'b-1', role: 'assistant', created_at: '2026-07-10T00:00:00Z' })),
         channel_connections: Array.from({ length: channels }, (_, i) => ({ id: `c${i}`, business_id: 'b-1' })),
@@ -170,7 +187,7 @@ describe('assertWithinPlan', () => {
     const admin = createFakeSupabase(
       db({
         subscriptions: [
-          { id: 'sub-1', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', created_at: '2026-07-02T00:00:00Z', plans: planRow({ monthly_ai_messages: null }) },
+          { id: 'sub-1', business_id: 'b-1', plan_id: 'plan-starter', status: 'active', created_at: '2026-07-02T00:00:00Z', current_period_end: '2999-01-01T00:00:00.000Z', plans: planRow({ monthly_ai_messages: null }) },
         ],
         ai_messages: [{ id: 'm1', business_id: 'b-1', role: 'assistant', created_at: '2026-07-10T00:00:00Z' }],
       }),
@@ -180,20 +197,35 @@ describe('assertWithinPlan', () => {
     expect(result.limit).toBeNull()
   })
 
-  it('fails open when the lookup throws', async () => {
+  it('fails closed when the plan lookup throws', async () => {
     const admin = createFakeSupabase(db())
     const result = await assertWithinPlan(admin, { businessId: 'b-1', resource: 'ai_messages' }, {
       resolvePlan: vi.fn(async () => {
         throw new Error('db down')
       }),
     })
-    expect(result).toMatchObject({ allowed: true, reason: 'check_failed' })
+    expect(result).toMatchObject({ allowed: false, reason: 'check_failed' })
+    expect(result.message).toMatch(/could not verify this plan/i)
   })
 
-  it('allows when no plan exists at all', async () => {
+  it('fails closed when usage cannot be counted', async () => {
+    const admin = createFakeSupabase(db())
+    const result = await assertWithinPlan(admin, { businessId: 'b-1', resource: 'ai_messages' }, {
+      resolvePlan: vi.fn(async () => ({
+        plan: normalizePlan(planRow()),
+        subscription: null,
+      })),
+      getUsage: vi.fn(async () => {
+        throw new Error('usage query unavailable')
+      }),
+    })
+    expect(result).toMatchObject({ allowed: false, reason: 'check_failed' })
+  })
+
+  it('fails closed when no plan exists at all', async () => {
     const admin = createFakeSupabase({ action_requests: [], plans: [], ai_messages: [], channel_connections: [], business_members: [] })
     const result = await assertWithinPlan(admin, { businessId: 'b-1', resource: 'ai_messages' })
-    expect(result).toMatchObject({ allowed: true, reason: 'no_plan' })
+    expect(result).toMatchObject({ allowed: false, reason: 'no_plan' })
   })
 })
 

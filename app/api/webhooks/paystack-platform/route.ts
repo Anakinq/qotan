@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
-import { getPlatformPaystackConfig, processPaystackWebhook, verifyPaystackWebhookSignature } from '@/lib/payments/platform'
+import { getPlatformPaystackConfig, processPaystackWebhook, verifyPaystackWebhookRequest } from '@/lib/payments/platform'
 import { logger } from '@/lib/logger'
 
 export const dynamic = 'force-dynamic'
@@ -9,28 +9,29 @@ export const dynamic = 'force-dynamic'
 /**
  * POST /api/webhooks/paystack-platform
  * Handles Paystack webhook events for platform-level subscription billing.
- * Verifies signature using platform webhook secret from Vault.
+ * Verifies Paystack's current webhook signing secret or legacy API-key signature.
  */
 export const POST = async (request: Request): Promise<NextResponse> => {
   try {
     const rawBody = await request.text()
-    const signature = request.headers.get('x-paystack-signature')
-
     const admin = createAdminSupabaseClient()
 
-    // Get platform Paystack config
-    const config = await getPlatformPaystackConfig(admin)
+    // The platform key and optional separate signing secret stay server-side.
+    const config = getPlatformPaystackConfig()
     if (!config) {
       return NextResponse.json({ error: 'Platform Paystack not configured' }, { status: 503 })
     }
 
     // Verify webhook signature
-    if (!signature || !verifyPaystackWebhookSignature(rawBody, signature, config.webhookSecret ?? '')) {
+    if (!verifyPaystackWebhookRequest(rawBody, request.headers, config)) {
       logger.warn('Platform Paystack webhook signature verification failed')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
 
     const event = JSON.parse(rawBody)
+    if (!event || typeof event.event !== 'string' || !event.data || typeof event.data !== 'object') {
+      return NextResponse.json({ error: 'Invalid webhook event' }, { status: 400 })
+    }
 
     // Process the webhook event
     const result = await processPaystackWebhook(admin, config, event)

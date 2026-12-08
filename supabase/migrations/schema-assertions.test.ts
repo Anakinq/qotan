@@ -1149,14 +1149,90 @@ expect(sql).toContain('language sql')
 
   it('032 fixes is_platform_member EXECUTE privileges', () => {
     const sql = readMigration('032_is_platform_member_fix.sql')
+    const definition = readMigration('022_platform_owner.sql')
 
     expect(sql).toContain('revoke execute on function public.is_platform_member(uuid) from public')
     expect(sql).toContain('revoke execute on function public.is_platform_member(uuid) from anon')
     expect(sql).toContain('revoke execute on function public.is_platform_member(uuid) from authenticated')
     expect(sql).toContain('grant execute on function public.is_platform_member(uuid) to service_role')
-    expect(sql).toContain('language sql')
-    expect(sql).toContain('security definer')
-    expect(sql).toContain('set search_path = public')
+    expect(definition).toContain('language sql')
+    expect(definition).toContain('security definer')
+    expect(definition).toContain('set search_path = public')
+    expect(definition).toContain('select false')
+  })
+
+  it('037 locks server-only RPCs to service_role using their real signatures', () => {
+    const sql = readMigration('037_rpc_privilege_fix.sql')
+    const serverOnlyFunctions = [
+      'record_payment_intent(uuid, uuid, text, text)',
+      'finalize_payment(uuid, text, text, text, timestamptz)',
+      'confirm_order_stock(uuid, uuid)',
+      'start_default_subscription()',
+      'create_secret(text, text)',
+      'get_business_secret(uuid, text)',
+      'get_channel_secret(uuid)',
+      'get_channel_outbound_secret(uuid)',
+      'get_connector_secret(uuid)',
+      'connector_connection_available(uuid, uuid)',
+      'connector_upsert_product(uuid, uuid, text, jsonb)',
+      'connector_upsert_product_v2(uuid, uuid, text, jsonb)',
+      'connector_upsert_customer(uuid, uuid, text, jsonb)',
+      'connector_upsert_inventory(uuid, uuid, text, uuid, integer, integer)',
+      'connector_import_order(uuid, uuid, text, jsonb)',
+    ]
+
+    for (const signature of serverOnlyFunctions) {
+      expect(sql).toContain(`revoke all on function public.${signature} from public, anon, authenticated`)
+      expect(sql).toContain(`grant execute on function public.${signature} to service_role`)
+    }
+  })
+
+  it('037 preserves authenticated access to member-checked business RPCs', () => {
+    const sql = readMigration('037_rpc_privilege_fix.sql')
+    const memberCheckedFunctions = [
+      'is_business_member',
+      'is_business_owner',
+      'is_business_manager',
+      'is_business_open',
+      'adjust_inventory',
+      'set_inventory_threshold',
+      'create_order',
+      'set_order_status',
+      'set_payment_status',
+      'set_order_notes',
+      'adjust_variant_inventory',
+      'get_product_relationships',
+    ]
+
+    for (const functionName of memberCheckedFunctions) {
+      expect(sql).not.toContain(`revoke all on function public.${functionName}`)
+    }
+
+    for (const [migration, functionName] of [
+      ['004_business_core.sql', 'is_business_member'],
+      ['004_business_core.sql', 'adjust_inventory'],
+      ['004_business_core.sql', 'set_inventory_threshold'],
+      ['004_business_core.sql', 'create_order'],
+      ['004_business_core.sql', 'set_order_status'],
+      ['004_business_core.sql', 'set_payment_status'],
+      ['004_business_core.sql', 'set_order_notes'],
+      ['005_business_knowledge.sql', 'is_business_owner'],
+      ['005_business_knowledge.sql', 'is_business_manager'],
+      ['005_business_knowledge.sql', 'is_business_open'],
+      ['016_phase6_intelligence.sql', 'adjust_variant_inventory'],
+      ['016_phase6_intelligence.sql', 'get_product_relationships'],
+    ]) {
+      expect(readMigration(migration)).toMatch(new RegExp(`grant execute on function public\\.${functionName}\\([^;]*\\) to authenticated`, 'i'))
+    }
+  })
+
+  it('038 reasserts the owner-chat rate-limit RPC as service-only', () => {
+    const sql = readMigration('038_rpc_additional.sql')
+
+    expect(sql).toContain('revoke all on function public.check_owner_chat_confirmation_rate_limit(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.check_owner_chat_confirmation_rate_limit(uuid) to service_role')
+    expect(sql).toContain('revoke all on function public.is_platform_member(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.is_platform_member(uuid) to service_role')
   })
 
   it('verify.ts has Whapi verification probe', () => {

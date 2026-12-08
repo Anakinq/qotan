@@ -81,6 +81,11 @@ export interface ParsedTeachingInstruction {
   explanation: string
 }
 
+export interface TeachingConversationTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 // =============================================================================
 // Teach Context
 // =============================================================================
@@ -91,6 +96,8 @@ export interface TeachContext {
   businessId: string
   userId: string
   conversationId?: string | null
+  /** Recent dialogue used only to resolve references such as "that item". */
+  conversationContext?: TeachingConversationTurn[]
 }
 
 // =============================================================================
