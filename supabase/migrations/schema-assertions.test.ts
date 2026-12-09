@@ -527,6 +527,15 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('grant execute on function public.get_channel_outbound_secret(uuid) to service_role')
   })
 
+  it('044 aligns outbound queue statuses with the worker lifecycle', () => {
+    const sql = readMigration('044_channel_outbound_status_constraint.sql')
+
+    expect(sql).toContain('drop constraint if exists channel_outbound_messages_status_check')
+    expect(sql).toContain("set status = 'queued'")
+    expect(sql).toContain("where status = 'pending'")
+    expect(sql).toContain("check (status in ('queued', 'processing', 'sent', 'failed'))")
+  })
+
   it('012 does not introduce any new tables', () => {
     const sql = readMigration('012_channels_outbound_reconcile.sql')
 

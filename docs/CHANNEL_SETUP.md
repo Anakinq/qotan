@@ -99,5 +99,6 @@ Tip: ngrok free URLs change on restart unless you have a static domain.
 - **Webhook not receiving events**: check HTTPS, correct path, and that the provider can reach your domain (firewall/Vercel). Also confirm cron/reconciliation not interfering.
 - **Signature/secret verification fails**: ensure the raw body is preserved and the Meta App Secret is stored in its dedicated field. The GET verify token is not used to validate POST signatures.
 - **Messages not appearing in inbox**: check channel is connected/verified, business membership, and conversation mapping.
+- **AI replies are generated but not delivered**: inspect `channel_outbound_messages` insert errors and apply migration `044_channel_outbound_status_constraint.sql` if the status check rejects `queued`.
 - **RLS/Vault access errors**: secrets are retrieved via business-scoped RPCs; ensure the requesting user is a member of that business with appropriate role.
 - **AI diagnostics**: visit `/api/ai/diagnostics` (or the diagnostics panel) if AI features behave unexpectedly.
