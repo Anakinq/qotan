@@ -8,7 +8,9 @@ import {
   DEFAULT_TIMEOUT_MS,
   getAiApiKey,
   getAiModelConfig,
+  getFallbackModelForProvider,
   getHistoryMessageLimit,
+  getProviderOrder,
   isAiConfigured,
 } from '@/lib/ai/config'
 
@@ -37,6 +39,15 @@ describe('AI model configuration', () => {
     expect(config.maxTokens).toBe(1024)
     expect(config.timeoutMs).toBe(DEFAULT_TIMEOUT_MS)
     expect(config.retryCount).toBe(3)
+  })
+
+  it('uses a provider-specific Gemini model and the requested fallback order', () => {
+    expect(getAiModelConfig({ AI_PROVIDER: 'gemini' }).model).toBe('gemini-3.1-flash-lite')
+    expect(getAiModelConfig({ AI_PROVIDER: 'gemini', GEMINI_MODEL: 'gemini-custom' }).model).toBe('gemini-custom')
+    expect(getProviderOrder({ AI_PROVIDER: 'openrouter' })).toEqual(['openrouter', 'gemini', 'openai'])
+    expect(getProviderOrder({ AI_PROVIDER: 'gemini' })).toEqual(['gemini', 'openai'])
+    expect(getProviderOrder({ AI_PROVIDER: 'openrouter', AI_FALLBACK_PROVIDERS: 'openai,gemini,openai' })).toEqual(['openrouter', 'openai', 'gemini'])
+    expect(getFallbackModelForProvider('gemini', {})).toBe('gemini-3.1-flash-lite')
   })
 
   it('recognizes only real API keys as configured', () => {

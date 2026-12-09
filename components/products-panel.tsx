@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Box, Eye, FolderPlus, Package, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Box, Eye, FolderPlus, Package, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
 
 import type { BusinessRole } from '@/lib/types/database'
+import { MAX_PRODUCT_CSV_BYTES, type ProductImportPreviewRow } from '@/lib/products/csv-import'
 
 interface ProductRow {
   id: string
@@ -61,6 +62,8 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
   const [stockTarget, setStockTarget] = useState<ProductRow | null>(null)
   const [viewing, setViewing] = useState<ProductRow | null>(null)
   const [showCategories, setShowCategories] = useState(false)
+  const [showImporter, setShowImporter] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
 
   const isManager = role === 'owner' || role === 'admin'
 
@@ -108,6 +111,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
       setError(data.error ?? 'Unable to archive product')
       return
     }
+    setAnnouncement(`${product.name} archived.`)
     await load()
   }
 
@@ -115,16 +119,27 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
 
   return (
     <section>
-      <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <p className="q-label">
-          {products.length} in catalog{lowStockCount > 0 && ` · ${lowStockCount} need attention`}
+          <span aria-live="polite" aria-atomic="true">
+            {products.length} in catalog{lowStockCount > 0 && ` · ${lowStockCount} need attention`}
+          </span>
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             onClick={() => setShowCategories(!showCategories)}
+            aria-expanded={showCategories}
+            aria-controls="catalog-categories"
             className="min-h-10 rounded-lg border border-input px-3.5 text-xs font-semibold text-foreground/75 hover:bg-muted/60"
           >
             Categories
+          </button>
+          <button
+            onClick={() => setShowImporter(true)}
+            className="flex min-h-10 items-center gap-1.5 rounded-lg border border-input px-3.5 text-xs font-semibold text-foreground/75 hover:bg-muted/60"
+          >
+            <Upload className="size-3.5" />
+            Import CSV
           </button>
           <button
             onClick={() => setEditing('new')}
@@ -136,9 +151,12 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
         </div>
       </div>
 
-      {error && <div className="mb-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
+      {error && <div role="alert" className="mb-4 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
-      {showCategories && <CategoryManager businessId={businessId} categories={categories} onChanged={() => load()} />}
+      <div id="catalog-categories" hidden={!showCategories}>
+        {showCategories && <CategoryManager businessId={businessId} categories={categories} onChanged={() => load()} />}
+      </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
@@ -146,6 +164,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search products by name or SKU"
             placeholder="Search by name or SKU…"
             className="w-full rounded-lg border border-input py-2.5 pl-9 pr-3 text-xs outline-none focus:border-ring"
           />
@@ -153,6 +172,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
+          aria-label="Filter products by category"
           className="rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
         >
           <option value="">All categories</option>
@@ -167,6 +187,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Filter products by status"
           className="rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring"
         >
           <option value="">All statuses</option>
@@ -178,7 +199,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {loading ? (
-          <p className="p-6 text-xs text-muted-foreground/80">Loading products…</p>
+          <p role="status" aria-live="polite" className="p-6 text-xs text-muted-foreground/80">Loading products…</p>
         ) : products.length === 0 ? (
           <div className="p-10 text-center">
             <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-muted">
@@ -188,24 +209,26 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
             <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">Add your first product to start building your catalog.</p>
           </div>
         ) : (
-          <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-left text-xs">
+            <caption className="sr-only">Product catalog</caption>
             <thead>
               <tr className="border-b border-border text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">
-                <th className="px-4 py-3 font-semibold">Product</th>
-                <th className="px-4 py-3 font-semibold">Category</th>
-                <th className="px-4 py-3 font-semibold">Price</th>
-                <th className="px-4 py-3 font-semibold">Stock</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Product</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Category</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Price</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Stock</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {products.map((product) => (
                 <tr key={product.id} className="hover:bg-muted/50">
-                  <td className="px-4 py-3">
+                  <th scope="row" className="px-4 py-3 text-left">
                     <p className="font-semibold text-foreground">{product.name}</p>
                     <p className="mt-0.5 text-[10px] text-muted-foreground/80">{product.sku ?? '—'}</p>
-                  </td>
+                  </th>
                   <td className="px-4 py-3 text-foreground/75">{product.category_name ?? 'Uncategorized'}</td>
                   <td className="px-4 py-3 font-medium">
                     {product.currency} {Number(product.price).toLocaleString()}
@@ -229,7 +252,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
                     <div className="flex items-center justify-end gap-1">
                       <button
                         onClick={() => setViewing(product)}
-                        aria-label="Product intelligence"
+                        aria-label={`View product intelligence for ${product.name}`}
                         title="Product intelligence"
                         className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                       >
@@ -237,7 +260,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
                       </button>
                       <button
                         onClick={() => setStockTarget(product)}
-                        aria-label="Manage stock"
+                        aria-label={`Manage stock for ${product.name}`}
                         title="Manage stock"
                         className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                       >
@@ -245,7 +268,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
                       </button>
                       <button
                         onClick={() => setEditing(product)}
-                        aria-label="Edit product"
+                        aria-label={`Edit ${product.name}`}
                         title="Edit product"
                         className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-primary/12 hover:text-primary"
                       >
@@ -254,7 +277,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
                       {product.status !== 'archived' && (
                         <button
                           onClick={() => archiveProduct(product)}
-                          aria-label="Archive product"
+                          aria-label={`Archive ${product.name}`}
                           title="Archive product"
                           className="grid size-9 place-items-center rounded-md text-foreground/75 hover:bg-destructive/10 hover:text-destructive"
                         >
@@ -267,6 +290,7 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
@@ -275,7 +299,211 @@ export function ProductsPanel({ businessId, role }: { businessId: string; role: 
       {viewing && (
         <ProductDetail businessId={businessId} product={viewing} isManager={isManager} onClose={() => setViewing(null)} />
       )}
+      {showImporter && <ProductCsvImportModal businessId={businessId} onClose={() => setShowImporter(false)} onImported={load} />}
     </section>
+  )
+}
+
+function ProductCsvImportModal({
+  businessId,
+  onClose,
+  onImported,
+}: {
+  businessId: string
+  onClose: () => void
+  onImported: () => void
+}) {
+  const [csv, setCsv] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [preview, setPreview] = useState<ProductImportPreviewRow[] | null>(null)
+  const [summary, setSummary] = useState<{ total: number; ready: number; duplicates: number; invalid: number } | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<{ created: number; duplicates: number; invalid: number } | null>(null)
+
+  async function chooseFile(file: File | undefined) {
+    setCsv('')
+    setFileName('')
+    setPreview(null)
+    setSummary(null)
+    setConfirmed(false)
+    setResult(null)
+    setError(null)
+    if (!file) return
+    if (file.size > MAX_PRODUCT_CSV_BYTES) {
+      setError(`CSV file must be ${MAX_PRODUCT_CSV_BYTES / 1024} KB or smaller.`)
+      return
+    }
+    try {
+      setCsv(await file.text())
+      setFileName(file.name)
+    } catch {
+      setError('Unable to read the selected CSV file.')
+    }
+  }
+
+  async function requestPreview() {
+    setBusy(true)
+    setError(null)
+    setPreview(null)
+    setSummary(null)
+    setConfirmed(false)
+    try {
+      const response = await fetch(`/api/products/import?businessId=${encodeURIComponent(businessId)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'preview', csv }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error ?? 'Unable to preview this CSV.')
+        return
+      }
+      setPreview(data.rows ?? [])
+      setSummary(data.summary ?? null)
+    } catch {
+      setError('Unable to preview this CSV.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmImport() {
+    if (!confirmed || !summary?.ready) return
+    setBusy(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/products/import?businessId=${encodeURIComponent(businessId)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'confirm', confirmed: true, csv }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error ?? 'Unable to import products.')
+        return
+      }
+      setResult({ created: data.created ?? 0, duplicates: data.duplicates ?? 0, invalid: data.invalid ?? 0 })
+      onImported()
+    } catch {
+      setError('Unable to import products.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Import products from CSV" onClose={onClose} size="lg">
+      {result ? (
+        <div className="space-y-4">
+          <p role="status" className="rounded-lg border border-success/30 bg-success/10 px-3 py-3 text-xs">
+            Import complete: {result.created} added, {result.duplicates} exact duplicates skipped, {result.invalid} invalid rows skipped.
+          </p>
+          <button onClick={onClose} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white">Done</button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="rounded-lg bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">
+            CSV columns: <span className="font-semibold text-foreground">name, price</span> (required), plus optional <span className="font-semibold text-foreground">sku, description, currency</span>. Maximum 500 products and 1 MB. Existing products are never overwritten.
+          </div>
+          <label className="block space-y-1.5 text-xs font-medium">
+            <span>CSV file</span>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                void chooseFile(file)
+              }}
+              className="block w-full rounded-lg border border-input p-2 text-xs"
+            />
+          </label>
+          {fileName && <p className="text-[11px] text-muted-foreground">Selected: {fileName}</p>}
+          {error && <p role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
+
+          {!preview && (
+            <button
+              onClick={requestPreview}
+              disabled={busy || !csv}
+              className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? 'Preparing preview…' : 'Preview CSV'}
+            </button>
+          )}
+
+          {preview && summary && (
+            <>
+              <div className="flex flex-wrap gap-3 text-xs" aria-live="polite">
+                <span>{summary.ready} ready to import</span>
+                <span>{summary.duplicates} exact duplicates</span>
+                <span>{summary.invalid} invalid</span>
+              </div>
+              <div className="max-h-72 overflow-auto rounded-lg border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-muted">
+                    <tr>
+                      <th className="px-3 py-2">Row</th>
+                      <th className="px-3 py-2">Product</th>
+                      <th className="px-3 py-2">SKU</th>
+                      <th className="px-3 py-2">Price</th>
+                      <th className="px-3 py-2">Result</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {preview.map((row) => (
+                      <tr key={row.rowNumber}>
+                        <td className="px-3 py-2">{row.rowNumber}</td>
+                        <td className="px-3 py-2">
+                          <span>{row.product?.name ?? '—'}</span>
+                          {row.reason && <span className="block text-[10px] text-muted-foreground">{row.reason}</span>}
+                        </td>
+                        <td className="px-3 py-2">{row.product?.sku ?? '—'}</td>
+                        <td className="px-3 py-2">{row.product ? `${row.product.currency} ${row.product.price.toLocaleString()}` : '—'}</td>
+                        <td className="px-3 py-2 capitalize">{row.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <label className="flex items-start gap-2 text-xs leading-5">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(event) => setConfirmed(event.target.checked)}
+                  className="mt-1 accent-primary"
+                />
+                <span>I reviewed this preview and confirm importing the {summary.ready} new products. Existing products will not be changed.</span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={confirmImport}
+                  disabled={busy || !confirmed || summary.ready === 0}
+                  className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {busy ? 'Importing…' : `Import ${summary.ready} products`}
+                </button>
+                <button
+                  onClick={() => {
+                    setPreview(null)
+                    setSummary(null)
+                    setConfirmed(false)
+                    setError(null)
+                    setCsv('')
+                    setFileName('')
+                  }}
+                  disabled={busy}
+                  className="rounded-lg border border-input px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
+                >
+                  Choose another file
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </Modal>
   )
 }
 
@@ -300,6 +528,7 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
         return
       }
       setName('')
+      setAnnouncement('Category added.')
       onChanged()
     } finally {
       setBusy(false)
@@ -314,8 +543,11 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
       setError(data.error ?? 'Unable to deactivate category')
       return
     }
+    setAnnouncement(`${category.name} deactivated.`)
     onChanged()
   }
+
+  const [announcement, setAnnouncement] = useState('')
 
   return (
     <div className="mb-5 rounded-xl border border-border bg-card p-4">
@@ -328,7 +560,7 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
             }`}
           >
             {category.name}
-            <button onClick={() => deactivate(category)} title="Deactivate category" className="hover:text-destructive">
+            <button onClick={() => deactivate(category)} aria-label={`Deactivate ${category.name}`} title="Deactivate category" className="hover:text-destructive">
               <Trash2 className="size-3" />
             </button>
           </span>
@@ -340,6 +572,7 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && addCategory()}
+          aria-label="New category name"
           placeholder="New category name…"
           className="flex-1 rounded-lg border border-input px-3 py-2 text-xs outline-none focus:border-ring"
         />
@@ -348,7 +581,8 @@ function CategoryManager({ businessId, categories, onChanged }: { businessId: st
           Add
         </button>
       </div>
-      {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
     </div>
   )
 }
@@ -502,6 +736,7 @@ function StockModal({
   const [delta, setDelta] = useState('')
   const [movements, setMovements] = useState<Movement[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -531,6 +766,7 @@ function StockModal({
       }
       setQuantity(data.data.quantity ?? quantity + change)
       setDelta('')
+      setAnnouncement('Stock quantity updated.')
       onSaved()
       fetch(`/api/inventory/${product.id}/movements?businessId=${encodeURIComponent(businessId)}`)
         .then((r) => r.json())
@@ -559,6 +795,7 @@ function StockModal({
         setError(data.error ?? 'Unable to save threshold')
         return
       }
+      setAnnouncement('Low-stock threshold saved.')
       onSaved()
     } finally {
       setBusy(false)
@@ -585,6 +822,7 @@ function StockModal({
             <input
               value={delta}
               onChange={(e) => setDelta(e.target.value)}
+              aria-label={`Quantity change for ${product.name}`}
               type="number"
               inputMode="numeric"
               placeholder="Quantity change (+ or −)"
@@ -608,6 +846,7 @@ function StockModal({
             <input
               value={threshold}
               onChange={(e) => setThreshold(e.target.value)}
+              aria-label={`Low-stock threshold for ${product.name}`}
               type="number"
               min="0"
               placeholder="0 = no alert"
@@ -619,7 +858,8 @@ function StockModal({
           </div>
         </div>
 
-        {error && <div className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
+        {error && <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{error}</div>}
+        <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
         <div>
           <p className="mb-2 text-xs font-medium text-foreground/75">Recent movements</p>
@@ -740,7 +980,7 @@ function ProductDetail({
   }, [load])
 
   return (
-    <Modal title="Product intelligence" size="lg" onClose={onClose}>
+    <Modal title={`Product intelligence · ${product.name}`} size="lg" onClose={onClose}>
       <div className="grid gap-6">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -760,27 +1000,29 @@ function ProductDetail({
         </div>
 
         {loading ? (
-          <p className="text-xs text-muted-foreground/80">Loading intelligence…</p>
+          <p role="status" aria-live="polite" className="text-xs text-muted-foreground/80">Loading intelligence…</p>
         ) : (
           <>
             <DetailSection title="Variants" count={variants.length}>
               {variants.length === 0 ? (
                 <EmptyHint text="No variants for this product." />
               ) : (
-                <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-xs">
+                  <caption className="sr-only">{product.name} variants</caption>
                   <thead>
                     <tr className="border-b border-border text-[10px] uppercase tracking-[.12em] text-muted-foreground/80">
-                      <th className="py-2 pr-3 font-semibold">Variant</th>
-                      <th className="py-2 pr-3 font-semibold">SKU</th>
-                      <th className="py-2 pr-3 font-semibold">Price</th>
-                      <th className="py-2 pr-3 font-semibold">Margin</th>
-                      <th className="py-2 font-semibold">Stock</th>
+                      <th scope="col" className="py-2 pr-3 font-semibold">Variant</th>
+                      <th scope="col" className="py-2 pr-3 font-semibold">SKU</th>
+                      <th scope="col" className="py-2 pr-3 font-semibold">Price</th>
+                      <th scope="col" className="py-2 pr-3 font-semibold">Margin</th>
+                      <th scope="col" className="py-2 font-semibold">Stock</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {variants.map((variant) => (
                       <tr key={variant.id}>
-                        <td className="py-2 pr-3 font-medium">{variant.name}</td>
+                        <th scope="row" className="py-2 pr-3 text-left font-medium">{variant.name}</th>
                         <td className="py-2 pr-3 text-foreground/75">{variant.sku ?? '—'}</td>
                         <td className="py-2 pr-3">
                           {variant.effectivePrice != null ? Number(variant.effectivePrice).toLocaleString() : '—'}
@@ -807,6 +1049,7 @@ function ProductDetail({
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
               {isManager && <VariantForm businessId={businessId} productId={product.id} onSaved={load} />}
             </DetailSection>
@@ -966,12 +1209,12 @@ function VariantForm({ businessId, productId, onSaved }: { businessId: string; p
     <div className="mt-3 rounded-lg border border-dashed border-input p-3">
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.12em] text-muted-foreground/80">Add variant</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
-        <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
-        <input value={price} onChange={(e) => setPrice(e.target.value)} type="number" min="0" placeholder="Price" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
-        <input value={costPrice} onChange={(e) => setCostPrice(e.target.value)} type="number" min="0" placeholder="Cost" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Variant name" placeholder="Name *" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={sku} onChange={(e) => setSku(e.target.value)} aria-label="Variant SKU" placeholder="SKU" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Variant price" type="number" min="0" placeholder="Price" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+        <input value={costPrice} onChange={(e) => setCostPrice(e.target.value)} aria-label="Variant cost price" type="number" min="0" placeholder="Cost" className="rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
       </div>
-      {form.error && <p className="mt-2 text-[11px] text-destructive">{form.error}</p>}
+      {form.error && <p role="alert" className="mt-2 text-[11px] text-destructive">{form.error}</p>}
       <button
         onClick={handleAdd}
         disabled={form.busy || !name.trim()}
@@ -1002,8 +1245,8 @@ function AttributeForm({ businessId, productId, onSaved }: { businessId: string;
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-input p-3">
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name *" className="w-32 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
-      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value *" className="w-32 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+      <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Attribute name" placeholder="Name *" className="w-32 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+      <input value={value} onChange={(e) => setValue(e.target.value)} aria-label="Attribute value" placeholder="Value *" className="w-32 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
       <button
         onClick={handleAdd}
         disabled={form.busy || !name.trim() || !value.trim()}
@@ -1011,7 +1254,7 @@ function AttributeForm({ businessId, productId, onSaved }: { businessId: string;
       >
         {form.busy ? 'Adding…' : 'Add attribute'}
       </button>
-      {form.error && <span className="text-[11px] text-destructive">{form.error}</span>}
+      {form.error && <span role="alert" className="text-[11px] text-destructive">{form.error}</span>}
     </div>
   )
 }
@@ -1035,7 +1278,7 @@ function MediaForm({ businessId, productId, onSaved }: { businessId: string; pro
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-input p-3">
-      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… image URL" className="w-64 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
+      <input value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Product image URL" placeholder="https://… image URL" className="w-64 rounded-lg border border-input px-2.5 py-2 text-xs outline-none focus:border-ring" />
       <label className="flex items-center gap-1.5 text-[11px] font-medium text-foreground/75">
         <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} className="accent-primary" />
         Primary
@@ -1053,15 +1296,68 @@ function MediaForm({ businessId, productId, onSaved }: { businessId: string; pro
 }
 
 function Modal({ title, children, onClose, size = 'md' }: { title: string; children: ReactNode; onClose: () => void; size?: 'md' | 'lg' }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const dialogElement = dialog as HTMLDivElement
+
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    const focusable = () => Array.from(dialogElement.querySelectorAll<HTMLElement>(focusableSelector))
+      .filter((element) => element.offsetParent !== null)
+    const first = focusable()[0]
+    ;(first ?? dialogElement).focus()
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      const current = focusable()
+      if (current.length === 0) {
+        event.preventDefault()
+        dialogElement.focus()
+      } else if (event.shiftKey && (document.activeElement === current[0] || !dialogElement.contains(document.activeElement))) {
+        event.preventDefault()
+        current[current.length - 1].focus()
+      } else if (!event.shiftKey && (document.activeElement === current[current.length - 1] || !dialogElement.contains(document.activeElement))) {
+        event.preventDefault()
+        current[0].focus()
+      }
+    }
+
+    dialogElement.addEventListener('keydown', onKeyDown)
+    return () => {
+      dialogElement.removeEventListener('keydown', onKeyDown)
+      previousFocus?.focus()
+    }
+  }, [])
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
       <div
-        className={`max-h-[90vh] overflow-y-auto rounded-2xl bg-card p-6 shadow-xl ${size === 'lg' ? 'w-full max-w-3xl' : 'w-full max-w-lg'}`}
-        onClick={(e) => e.stopPropagation()}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="catalog-dialog-title"
+        tabIndex={-1}
+        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-card p-6 shadow-xl ${size === 'lg' ? 'max-w-3xl' : 'max-w-lg'}`}
       >
         <div className="mb-5 flex items-center justify-between">
-          <h3 className="text-sm font-semibold">{title}</h3>
-          <button onClick={onClose} className="text-muted-foreground/80 hover:text-foreground">✕</button>
+          <h3 id="catalog-dialog-title" className="text-sm font-semibold">{title}</h3>
+          <button type="button" onClick={onClose} aria-label="Close dialog" className="grid size-9 place-items-center rounded-md text-muted-foreground/80 hover:text-foreground">✕</button>
         </div>
         {children}
       </div>

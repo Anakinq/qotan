@@ -23,7 +23,8 @@ vi.mock('@/lib/auth/supabase-server', () => ({
   createAdminSupabaseClient: () => ({ admin: true }),
 }))
 
-import { constantTimeEqual, GET } from '@/app/api/cron/channels/route'
+import { constantTimeEqual } from '@/lib/cron/auth'
+import { GET } from '@/app/api/cron/channels/route'
 
 afterEach(() => {
   vi.unstubAllEnvs()

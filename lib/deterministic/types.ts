@@ -1,4 +1,5 @@
 import type { BusinessContext } from '@/lib/retrieval/types'
+import type { ProductSubIntent } from '@/lib/retrieval/product-subintent'
 
 export interface DeterministicResponse {
   handled: boolean
@@ -16,6 +17,7 @@ export interface DeterministicResponderInput {
   message: string
   intent: string
   context: BusinessContext
+  productSubIntent?: ProductSubIntent
 }
 
 export type DeterministicResponder = (input: DeterministicResponderInput) => Promise<DeterministicResponse>

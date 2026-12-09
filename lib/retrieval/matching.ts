@@ -41,6 +41,7 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
   'get', 'got', 'give', 'let', 'like',
   'much', 'many', 'any', 'some', 'anything', 'something', 'nothing', 'everything',
   'today', 'now',
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
   'hello', 'hey', 'thanks', 'thank', 'goodbye', 'bye', 'okay', 'ok',
   'welcome', 'sorry',
 ])
@@ -49,8 +50,13 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
  * Intent/commerce vocabulary. These words describe WHAT the customer wants to
  * know, never WHICH product they mean, so the product-identity extractor
  * drops them while the general knowledge extractor keeps them.
+ *
+ * Exported as PRODUCT_IDENTITY_TERMS for use by the product sub-intent
+ * classifier — the set of terms whose presence signals a catalog browsing
+ * intent rather than a specific product lookup.
  */
-const DOMAIN_TERMS: ReadonlySet<string> = new Set([
+/** Intent/commerce vocabulary — exported as PRODUCT_IDENTITY_TERMS for sub-intent classification. */
+export const PRODUCT_IDENTITY_TERMS: ReadonlySet<string> = new Set([
   'price', 'prices', 'pricing', 'cost', 'costs',
   'refund', 'refunds', 'return', 'returns', 'exchange', 'exchanges',
   'warranty', 'guarantee',
@@ -98,7 +104,7 @@ export function extractProductSearchTerms(
   input: string,
   maxTerms: number = MAX_SEARCH_TERMS,
 ): string[] {
-  return extractMeaningfulTerms(input, maxTerms).filter((term) => !DOMAIN_TERMS.has(term))
+  return extractMeaningfulTerms(input, maxTerms).filter((term) => !PRODUCT_IDENTITY_TERMS.has(term))
 }
 
 /** Make a term safe for PostgREST `.or()` ILIKE patterns:

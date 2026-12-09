@@ -195,7 +195,7 @@ function buildProductClarification(products: RetrievedProduct[], intent: string,
   }
 }
 
-export function buildProductPriceResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
+export function buildProductPriceResponse(products: RetrievedProduct[], _query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
       handled: false,
@@ -218,7 +218,7 @@ export function buildProductPriceResponse(products: RetrievedProduct[], query: s
   }
 }
 
-export function buildProductAvailabilityResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
+export function buildProductAvailabilityResponse(products: RetrievedProduct[], _query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
       handled: false,
@@ -248,7 +248,7 @@ export function buildProductAvailabilityResponse(products: RetrievedProduct[], q
   }
 }
 
-export function buildProductInformationResponse(products: RetrievedProduct[], query: string): DeterministicResponse {
+export function buildProductInformationResponse(products: RetrievedProduct[], _query: string): DeterministicResponse {
   if (products.length === 0) {
     return {
       handled: false,
@@ -311,7 +311,7 @@ export function buildDeliveryAvailabilityResponse(delivery: LooseDelivery | null
   return { handled: true, response: 'Yes, we offer delivery.', intent: 'DELIVERY_AVAILABILITY', confidence: 'high', source: 'business_delivery' }
 }
 
-export function buildDeliveryFeeResponse(delivery: LooseDelivery | null, query: string): DeterministicResponse {
+export function buildDeliveryFeeResponse(delivery: LooseDelivery | null, _query: string): DeterministicResponse {
   if (!delivery?.delivery_available) {
     return {
       handled: true,
@@ -448,7 +448,7 @@ function classifyPolicyIntent(query: string): string {
 
 export function buildFaqResponse(
   faqs: Array<{ id: string; title: string; snippet: string }>,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (faqs.length === 0) {
     return {
@@ -471,7 +471,7 @@ export function buildFaqResponse(
 export function buildOrderStatusResponse(
   orders: Array<{ id: string; orderNumber: string; status: string; paymentStatus: string; total: number; currency: string }>,
   customerId: string | null,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (!customerId) {
     return {
@@ -505,7 +505,7 @@ export function buildOrderStatusResponse(
 export function buildOrderInformationResponse(
   orders: Array<{ id: string; orderNumber: string; status: string; paymentStatus: string; total: number; currency: string }>,
   customerId: string | null,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (!customerId) {
     return {
@@ -542,7 +542,7 @@ export function buildOrderInformationResponse(
 
 export function buildGeneralBusinessResponse(
   profile: LooseProfile | null,
-  query: string
+  _query: string
 ): DeterministicResponse {
   if (!profile) {
     return {
@@ -576,5 +576,108 @@ export function buildGeneralBusinessResponse(
     intent: 'GENERAL_BUSINESS_INFORMATION',
     confidence: 'high',
     source: 'business_profile',
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Product sub-intent templates
+// ---------------------------------------------------------------------------
+
+export interface PriceConstraint {
+  type: 'under' | 'over' | 'exact' | 'superlative'
+  value?: number
+}
+
+export function buildCatalogListResponse(products: RetrievedProduct[]): DeterministicResponse {
+  if (products.length === 0) {
+    return {
+      handled: true,
+      response: 'We currently don\'t have any products listed.',
+      intent: 'PRODUCT_INFORMATION',
+      confidence: 'high',
+      source: 'products',
+    }
+  }
+  const items = products
+    .slice(0, 15)
+    .map((p) => `${p.name} (${formatCurrency(p.price, p.currency)})`)
+    .join(', ')
+  const suffix = products.length > 15 ? ` (and ${products.length - 15} more)` : ''
+  return {
+    handled: true,
+    response: `You currently sell: ${items}${suffix}.`,
+    intent: 'PRODUCT_INFORMATION',
+    confidence: 'high',
+    source: 'products',
+  }
+}
+
+export function buildFilteredProductsResponse(
+  products: RetrievedProduct[],
+  priceConstraint: PriceConstraint,
+): DeterministicResponse {
+  if (products.length === 0) {
+    return {
+      handled: true,
+      response: `Nothing ${priceConstraint.type === 'under' ? 'under' : priceConstraint.type === 'over' ? 'over' : 'at'} ${formatCurrency(priceConstraint.value ?? 0)} right now.`,
+      intent: 'PRODUCT_PRICE',
+      confidence: 'high',
+      source: 'products',
+    }
+  }
+  const items = products
+    .map((p) => `${p.name} (${formatCurrency(p.price, p.currency)})`)
+    .join(', ')
+  const prefix =
+    priceConstraint.type === 'under' ? `Under ${formatCurrency(priceConstraint.value ?? 0)}, you have`
+    : priceConstraint.type === 'over' ? `Over ${formatCurrency(priceConstraint.value ?? 0)}, you have`
+    : priceConstraint.type === 'exact' ? `At ${formatCurrency(priceConstraint.value ?? 0)}`
+    : 'Matching your criteria'
+  return {
+    handled: true,
+    response: `${prefix}: ${items}.`,
+    intent: 'PRODUCT_PRICE',
+    confidence: 'high',
+    source: 'products',
+  }
+}
+
+export function buildCalculationResponse(
+  items: Array<{ product: RetrievedProduct; quantity: number }>,
+): DeterministicResponse {
+  if (items.length === 0) {
+    return {
+      handled: false,
+      confidence: 'low',
+      source: 'products',
+      reason: 'No products to calculate',
+    }
+  }
+  const lines = items.map((item) => {
+    const total = item.product.price * item.quantity
+    return `${item.quantity} ${item.product.name.toLowerCase()}${item.quantity > 1 ? 's' : ''} would be ${formatCurrency(total, item.product.currency)}`
+  })
+  const totalAll = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
+  const currency = items[0].product.currency
+  const response = items.length === 1
+    ? `${lines[0]}.`
+    : `${lines.join(', ')} — total: ${formatCurrency(totalAll, currency)}.`
+  return {
+    handled: true,
+    response,
+    intent: 'PRODUCT_PRICE',
+    confidence: 'high',
+    source: 'products',
+  }
+}
+
+export function buildAmbiguousProductClarification(): DeterministicResponse {
+  return {
+    handled: true,
+    response: 'Could you tell me what you\'re looking for? I can list what we sell, or help with something specific.',
+    intent: 'PRODUCT_INFORMATION',
+    confidence: 'medium',
+    source: 'products',
+    reason: 'Ambiguous product intent — no product term, no domain term',
   }
 }

@@ -22,12 +22,13 @@
  */
 
 import { logger } from '@/lib/logger'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
 import { getChannel } from '@/lib/channels/registry'
 import { getChannelOutboundSecret } from '@/lib/channels/secrets'
 import type { ChannelDb, ChannelType, OutboundMessage } from '@/lib/channels/types'
-import { ChannelOutboundError, isRetryableOutboundCode, type OutboundErrorCode } from './errors'
+import { ChannelOutboundError, type OutboundErrorCode } from './errors'
 
 import {
   claimChannelOutboundBatch,
@@ -171,6 +172,14 @@ async function processClaimedOutbound(
   // transcript link); 'assistant' rows must keep every 4.4C/4.4D integrity
   // guarantee. Defaults to 'assistant' for rows written before 014.
   const source = row.source === 'operator' ? 'operator' : 'assistant'
+
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    return failClaimed(admin, businessId, row, channel, attempt, {
+      code: 'BUSINESS_UNAVAILABLE',
+      message: 'Business workspace is unavailable.',
+      retryable: true,
+    }, 'skipped')
+  }
 
   if (!connectionId) {
     return failClaimed(admin, businessId, row, channel, attempt, {
@@ -355,6 +364,10 @@ export async function processChannelOutboundById(
   outboundMessageId: string,
   opts: ChannelOutboundBridgeOptions = {},
 ): Promise<ChannelOutboundProcessResult> {
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    return { outboundMessageId, status: 'not_claimed' }
+  }
+
   const claimed = await claimChannelOutboundById(admin, businessId, outboundMessageId, opts)
   if (!claimed) return { outboundMessageId, status: 'not_claimed' }
   return processClaimedOutbound(admin, businessId, claimed)
@@ -371,6 +384,8 @@ export async function processPendingChannelOutbound(
   businessId: string,
   opts: ChannelOutboundBridgeOptions = {},
 ): Promise<ChannelOutboundProcessResult[]> {
+  if (!(await isBusinessAvailable(admin, businessId))) return []
+
   const claimed = await claimChannelOutboundBatch(admin, businessId, opts)
   const results: ChannelOutboundProcessResult[] = []
   for (const row of claimed) {

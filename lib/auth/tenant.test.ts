@@ -2,27 +2,36 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { ensureBusinessAccess } from '@/lib/auth/tenant'
 
-const { membershipResult } = vi.hoisted(() => ({
+const { membershipResult, businessResult } = vi.hoisted(() => ({
   membershipResult: vi.fn<(column: string, value: string) => Promise<{ data: unknown; error: unknown }>>(),
+  businessResult: vi.fn<() => Promise<{ data: unknown; error: unknown }>>(),
 }))
 
 vi.mock('@/lib/auth/supabase-server', () => ({
   createAdminSupabaseClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          eq: (column: string, value: string) => ({
-            maybeSingle: async () => membershipResult(column, value),
-          }),
-        }),
-      }),
-    }),
+    from: (table: string) => {
+      const filters: Array<[string, string]> = []
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: string) => {
+          filters.push([column, value])
+          return chain
+        },
+        is: () => chain,
+        maybeSingle: async () => table === 'business_members'
+          ? membershipResult(...(filters.slice(-1)[0] ?? ['', '']))
+          : businessResult(),
+      }
+      return chain
+    },
   }),
 }))
 
 describe('tenant auth helpers', () => {
   beforeEach(() => {
     membershipResult.mockReset()
+    businessResult.mockReset()
+    businessResult.mockResolvedValue({ data: { id: 'business-1' }, error: null })
   })
 
   it('allows access for a valid business member', async () => {
@@ -57,5 +66,15 @@ describe('tenant auth helpers', () => {
     })
 
     await expect(ensureBusinessAccess('user-1', 'business-1', ['owner'])).rejects.toThrow('Insufficient business permissions')
+  })
+
+  it('rejects access when the business has a deletion tombstone', async () => {
+    membershipResult.mockResolvedValue({
+      data: { id: 'member-1', role: 'owner', user_id: 'user-1', business_id: 'business-1', status: 'active' },
+      error: null,
+    })
+    businessResult.mockResolvedValue({ data: null, error: null })
+
+    await expect(ensureBusinessAccess('user-1', 'business-1')).rejects.toThrow('Business access denied')
   })
 })

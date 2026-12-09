@@ -37,12 +37,14 @@ export async function loadRecentMessages(
 
   const { data } = await supabase
     .from('ai_messages')
-    .select('role, content, created_at')
+    .select('role, content, created_at, id')
     .eq('conversation_id', conversationId)
-    .order('created_at', { ascending: true })
+    // Fetch the newest bounded window, then restore chronological order below.
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(safeLimit)
 
-  return (data ?? []).map((row) => ({
+  return (data ?? []).reverse().map((row) => ({
     role: row.role as AiMessage['role'],
     content: row.content,
   }))

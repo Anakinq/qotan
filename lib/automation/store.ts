@@ -11,8 +11,6 @@ import type {
   AutomationCondition,
   AutomationRule,
   AutomationRun,
-  AutomationStatus,
-  AutomationRunStatus,
   ActionResultRecord,
   TriggerType,
 } from './types'
@@ -456,7 +454,6 @@ export async function listRuns(
 
 export async function findBusinessesWithPendingAutomationWork(admin: any): Promise<string[]> {
   const now = new Date().toISOString()
-  const staleCutoff = new Date(Date.now() - 5 * 60_000).toISOString()
 
   const results = await Promise.all([
     admin

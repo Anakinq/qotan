@@ -26,6 +26,7 @@ import { ChannelOutboundError } from './outbound/errors'
 import { outboundFetch } from './outbound/http'
 import { TELEGRAM_API_BASE_URL } from './providers/telegram'
 import { META_GRAPH_BASE_URL } from './providers/meta/send'
+import { WHAPI_BASE_URL } from './providers/meta/whapi'
 import type { ChannelType } from './types'
 
 export type MetaChannelType = 'whatsapp' | 'instagram' | 'facebook'
@@ -52,6 +53,68 @@ function isUnauthorizedResponse(status: number, body: unknown): boolean {
   if (status === 401 || status === 403) return true
   const error = isRecord(body) ? (body as Record<string, unknown>).error : null
   return isRecord(error) && (error as Record<string, unknown>).code === 190
+}
+
+/** Whapi: prove the access token resolves the configured account/channel id. */
+async function verifyWhapi(
+  token: string,
+  expectedChannelId: string | null,
+): Promise<ConnectionVerification> {
+  let response
+  try {
+    const { outboundFetch } = await import('./outbound/http')
+    response = await outboundFetch(`${WHAPI_BASE_URL}/channels`, {
+      headers: { Authorization: `Bearer ${token.trim()}` },
+    })
+  } catch (error) {
+    if (error instanceof ChannelOutboundError) {
+      throw new ChannelProvisioningError(
+        'Whapi could not be reached for verification.',
+        'CHANNEL_VERIFY_UNAVAILABLE',
+        422,
+      )
+    }
+    throw error
+  }
+
+  const body = isRecord(response.body) ? response.body : null
+  if (!isRecord(body) || !Array.isArray(body.channels)) {
+    throw new ChannelProvisioningError('Whapi verification returned no channel data.', 'CHANNEL_VERIFY_FAILED', 422)
+  }
+
+  const channels = body.channels as Array<Record<string, unknown>>
+  if (channels.length === 0) {
+    throw new ChannelProvisioningError('Whapi returned no channels for this token.', 'CHANNEL_VERIFY_FAILED', 422)
+  }
+
+  // Use the first channel; if expectedChannelId is provided, find matching one
+  let matchedChannel = channels[0] as Record<string, unknown>
+  if (expectedChannelId !== null && expectedChannelId.length > 0) {
+    const found = channels.find(c => typeof c.id === 'string' && c.id === expectedChannelId)
+    if (found) {
+      matchedChannel = found
+    } else {
+      throw new ChannelProvisioningError(
+        'The Whapi token does not match the configured channel id.',
+        'CHANNEL_VERIFY_MISMATCH',
+        422,
+      )
+    }
+  }
+
+  const id = typeof matchedChannel.id === 'string' ? matchedChannel.id : null
+  const name = typeof matchedChannel.name === 'string' ? matchedChannel.name : null
+
+  if (!id) {
+    throw new ChannelProvisioningError('Whapi verification returned no channel id.', 'CHANNEL_VERIFY_FAILED', 422)
+  }
+
+  return {
+    provider: 'whapi',
+    verifiedAccountId: id,
+    label: name,
+    accountIdMatched: expectedChannelId !== null && expectedChannelId.length > 0 && expectedChannelId === id,
+  }
 }
 
 /** Telegram: prove the bot token authenticates and matches the account id. */
@@ -179,6 +242,10 @@ export async function verifyConnectionCredentials(
       )
     }
     return verifyMeta(channel, token, externalAccountId)
+  }
+
+  if (channel === 'whapi') {
+    return verifyWhapi(token, externalAccountId)
   }
 
   throw new ChannelProvisioningError(

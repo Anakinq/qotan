@@ -1,386 +1,95 @@
-# Qotan — Multi-Tenant SaaS Platform
+# Qotan
 
-A production-grade multi-tenant SaaS platform for small business management. Qotan provides businesses with tools for product catalog management, customer relationships, order processing, and team collaboration.
+Qotan is a multi-tenant SaaS platform for small businesses to manage products, orders, customers, channels, and AI-assisted customer conversations. It includes per-business isolation, platform-owner controls, and channel integrations.
 
-**Status:** Phase 2 — Business Core (code complete; live Supabase verification pending)  
-**Version:** 0.1.0  
-**Last Updated:** 2026  
+- Status: Launch prep (Phase 2 docs underway)  
+- Version: 0.1.0  
+- Last updated: 2026-10-11  
+- Branch: `qotan-launch-prep`  
 
----
-
-## 🚀 Quick Start
+## Quick start
 
 ### Prerequisites
-- Node.js 18+
+- Node.js v24.13.0 (matches runtime; runs TypeScript natively with Next 16)
 - npm
-- Supabase account
+- Supabase account (project with URL, anon key, service-role key)
 
-### 1. Clone & Install
+### Setup
+1. Install dependencies: `npm install`
+2. Create `.env.local` from `.env.example` and fill values:
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+   - `NEXT_PUBLIC_APP_URL`
+   - AI (optional): `AI_PROVIDER` (`openrouter` default), provider key(s), `AI_FALLBACK_PROVIDERS` (`gemini,openai` by default), and provider-specific models. Gemini setup and free-tier privacy notes are in `docs/USER_GUIDE.md`.
+   - Cron secrets (optional for local): `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET`
+3. Apply migrations (001–023+) via Supabase SQL Editor or CLI: all migrations live in `supabase/migrations/`.
+4. Run dev: `npm run dev` (http://localhost:3000)
 
+### Quality gates
 ```bash
-git clone <repo>
-cd qotan
-npm install
+npm run typecheck  # TypeScript
+npm run lint       # ESLint --max-warnings=0
+npm test          # Vitest (1624 passed / 61 skipped)
+npm run build      # Production build
 ```
 
-### 2. Setup Supabase
+## Architecture
 
-Follow [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) to:
-- Create Supabase project
-- Apply database migrations (001–004)
-- Configure environment variables
+- **Framework**: Next.js 16.3.0, React 19, TypeScript 5.7.3, Tailwind CSS 4
+- **Auth/DB**: Supabase (Auth + Postgres + RLS). Multi-layer tenant isolation (code + DB RLS).
+- **AI**: Pluggable provider factory (`openai`, `openrouter`, `gemini`) using OpenAI-compatible APIs; the gateway fails over through the configured provider chain and safety validation checks keys/models.
+- **Channels**: Telegram, WhatsApp Meta Cloud API, Whapi; outbound queue + cron reconcile.
+- **Platform owner**: Admin UI under `/owner/*` with metrics, businesses, users, audit, system, usage, subscriptions, teach, knowledge, conversations, automations.
 
-### 3. Local Development
+## Key directories
 
-```bash
-npm run dev
-```
+- `app/` — App Router (routes, pages, API handlers)
+- `components/` — UI + feature components (dashboard, inbox, integrations, owner UI)
+- `lib/` — domain logic, auth/tenant, AI (config/factory/providers/safety/health), platform, channels, cron, validation, audit, etc.
+- `supabase/migrations/` — schema + RLS/RPCs (001–023+; do not edit 001–023)
+- `docs/` — setup, architecture, security, phase reports
+- `scripts/bootstrap-platform-owner.ts` — bootstrap first platform owner (`npm run bootstrap:owner -- <email>`)
 
-Visit [http://localhost:3000](http://localhost:3000)
+## Database model (high level)
 
-### 4. Quality Gates
+Core: `profiles`, `businesses`, `business_members`, `audit_logs`, `platform_admins`, `platform_audit_logs`. Business core: `categories`, `products`, `inventory`, `inventory_movements`, `customers`, `orders`, `order_items`, `payments`. Channels/conversations/messages, AI (`ai_conversations`, `ai_messages`, `ai_request_logs`, `ai_knowledge_items`, etc.), automations/marketing, teach/briefings/subscriptions as defined by migrations 001–023+.
 
-```bash
-npm run typecheck  # TypeScript validation
-npm run lint       # ESLint validation
-npm test          # Vitest suite
-npm run build     # Production build
-```
+Client writes to money tables (`orders`, `order_items`, `payments`, `inventory`, `inventory_movements`) are blocked by RLS; mutations go through SECURITY DEFINER RPCs. Tenant isolation enforced by RLS + membership checks.
 
----
+## Environment
 
-## 📋 Project Status
+See `.env.example` for the canonical variables. Notable:
+- Canonical app keys: `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+- AI: `AI_PROVIDER` (default `openrouter`), `AI_FALLBACK_PROVIDERS` (default `gemini,openai`), `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENAI_MODEL`, `GEMINI_MODEL`, `OPENAI_FALLBACK_MODEL`, `GEMINI_FALLBACK_MODEL`, plus shared temperature/token/timeout/retry/history limits
+- Cron (five route secrets; Supabase Cron sends each in `x-qotan-cron-secret`): `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET`, `CRON_BRIEFING_SECRET`
 
-### Phase 1.5: Foundation Repair ✅
-- [x] Real Supabase authentication (signup, login, logout) with HttpOnly cookie sessions
-- [x] Protected routes enforced in `proxy.ts` (Next 16 proxy convention) and route handlers
-- [x] Business membership management (invite, roles, remove) with audit logging
-- [x] Multi-layer tenant isolation (code + database RLS + tests)
-- [x] `businesses.owner_id`, server-generated slugs, Vault-backed integration secrets
-- [x] `/api/integrations` authenticated and scoped to the caller's business
-- [x] Honest dashboard: real foundation data, no mock metrics
-- [x] Security documentation
+Channel/webhook secrets are stored per-business in Supabase Vault; do not commit secrets. The AI diagnostics panel surfaces safety issues.
 
+## Platform owner
 
-### Phase 2: Business Core (Complete)
-- [x] Migration `004_business_core.sql`: categories, products, inventory + movements, customers, orders, order items, payments
-- [x] Row Level Security on every new table; client writes to money tables (orders/order_items/payments/inventory) go through SECURITY DEFINER RPCs only
-- [x] Stock discipline: confirmation deducts stock, cancellation restores it, negative stock is impossible
-- [x] Server-side order totals; order items snapshot product name + unit price (historical pricing)
-- [x] Customer dedup by normalized phone/email (409 with the existing profile, never a silent merge)
-- [x] Tenant-isolated APIs for products, categories, inventory, customers, orders, and the business summary
-- [x] Dashboard panels: Overview (real metrics + recent orders), Products, Orders, Customers
-### Phase 3: Conversations & Reporting (Next)
-- [ ] Conversations & messages (schema + APIs); products/orders/customers shipped in Phase 2
-- [x] Dashboard backed by real product/order data (Phase 2)
-- [x] Team management UI (Phase 1.5)
-- [ ] Conversation/messaging interface
-- [ ] Reporting & analytics
-
-### Phase 4: Payments & Messaging (Planned)
-- [ ] Paystack payment processing (webhooks re-added against `payments`/`orders`)
-- [ ] WhatsApp Business integration (webhooks re-added against `conversations`/`messages`)
-- [ ] AI assistant
-- [ ] API keys & webhooks
-
----
-
-## 📁 Project Structure
-
-```
-qotan/
-├── app/                          # Next.js App Router
-│   ├── api/                      # API endpoints
-│   │   ├── auth/                 # Authentication routes
-│   │   │   ├── login/route.ts
-│   │   │   ├── signup/route.ts
-│   │   │   └── logout/route.ts
-│   │   ├── businesses/           # Business management routes
-│   │   └── integrations/         # Third-party integrations
-│   ├── auth/                     # Auth pages (login, signup)
-│   ├── layout.tsx
-│   ├── page.tsx                  # Dashboard (real foundation data)
-│   └── globals.css
-├── components/                   # React components
-│   ├── qotan-dashboard.tsx       # Dashboard (real data)
-│   ├── integrations-panel.tsx    # Integration settings
-│   ├── auth/                     # Login/signup forms
-│   └── ui/                       # shadcn/ui components
-├── lib/                          # Utilities & hooks
-│   ├── auth/
-│   │   ├── client.ts             # Thin client auth helpers
-│   │   ├── route-protection.ts   # Route protection utilities
-│   │   └── tenant.ts             # Membership + business helpers
-│   ├── types/database.ts         # Shared database types
-│   ├── audit.ts                  # Audit log writer
-│   ├── slug.ts                   # Slug generation
-│   ├── validation/               # Zod schemas
-│   └── utils.ts
-├── proxy.ts                      # Request-level proxy (Next 16)
-├── supabase/                     # Database migrations
-│   └── migrations/
-│       ├── 001_foundation_tables.sql
-│       ├── 002_enhance_rls_and_audit.sql
-│       └── 003_foundation_repair.sql
-├── docs/                         # Documentation
-│   ├── ARCHITECTURE.md           # System design
-│   ├── SECURITY.md               # Security model
-│   ├── SUPABASE_SETUP.md         # Supabase setup guide ⭐
-│   └── PHASE3_UI_INTEGRATION.md  # Phase 3 guide
-├── .env.example                  # Environment template
-├── package.json
-├── tsconfig.json
-└── next.config.mjs
-```
-
----
-
-## 🔐 Authentication & Authorization
-
-### How It Works
-
-1. **Sign Up**: User creates account → Profile + Business + Membership created (slug auto-generated)
-2. **Sign In**: User logs in → Session stored in HttpOnly cookies (never in localStorage)
-3. **Protected Routes**: `proxy.ts` performs an optimistic auth check → Route handlers enforce real authorization
-4. **Business Access**: Handler checks user is member of business → Enforces RLS policies
-
-### Auth Endpoints
-
-| Method | Route | Body | Returns |
-|--------|-------|------|---------|
-| POST | `/api/auth/signup` | email, password, fullName, businessName? | { user, business } |
-| POST | `/api/auth/login` | email, password | { user } + HttpOnly cookie session |
-| POST | `/api/auth/logout` | - | { ok } |
-
-### Business Endpoints
-
-| Method | Route | Returns |
-|--------|-------|---------|
-| GET | `/api/businesses` | List user's businesses |
-| POST | `/api/businesses` | Create business |
-| GET | `/api/businesses/[id]` | Get business details |
-| PATCH | `/api/businesses/[id]` | Update business (owner) |
-| GET | `/api/businesses/[id]/members` | List members |
-| POST | `/api/businesses/[id]/members` | Invite member (owner/admin) |
-| PATCH | `/api/businesses/[id]/members/[mid]` | Update role (owner) |
-| DELETE | `/api/businesses/[id]/members/[mid]` | Remove member (owner) |
-
----
-
-## 🛡️ Security Architecture
-
-### Multi-Layer Protection
-
-1. **Proxy**: Optimistic session check; redirects to login when clearly unauthenticated
-2. **Route Protection**: `requireAuth()` and `requireBusinessAccess()` enforce membership
-3. **RLS Policies**: Database policies prevent cross-tenant data access
-4. **Input Validation**: Zod schemas validate all user input
-5. **Audit Logging**: All sensitive operations logged with user/IP/timestamp
-
-### Tenant Isolation
-
-- **Code Level**: `requireBusinessAccess()` checks user membership
-- **Database Level**: RLS policies enforce row-level filtering
-- **API Level**: All queries include `business_id` filter
-- **Testing**: Unit tests verify isolation and RBAC helper behavior
-
-[Full security model →](docs/SECURITY.md)
-
----
-
-## 📊 Database Schema
-
-### Core Tables
-
-**profiles**
-- id, email, full_name, avatar_url, status, timestamps
-
-**businesses**
-- id, name, slug (nullable, server-generated), logo, description, status, owner_id, whatsapp_token_secret_id, paystack_secret_key_secret_id, timestamps
-
-**business_members**
-- id, business_id FK, user_id FK, role (owner|admin|staff), status, timestamps
-
-**audit_logs** (for compliance)
-- id, user_id FK, business_id FK, action, table_name, record_id, old_data (JSONB), new_data (JSONB), ip_address, user_agent, created_at
-
-### Business-Core Tables (Phase 2)
-
-**categories** — name, description, status
-**products** — name, description, sku (unique per business), price, currency, images, status, availability, category_id
-**inventory** — product_id (1:1), quantity (>= 0), low_stock_threshold
-**inventory_movements** — type (RESTOCK|SALE|MANUAL_ADJUSTMENT|RETURN|CORRECTION), quantity_change, quantity_after, reason
-**customers** — name, phone/email (unique per business), address, notes, status
-**orders** — order_number (QTN-YYYYMMDD-####), customer_id, status, payment_status, subtotal, discount, total, currency, notes
-**order_items** — product_name/unit_price snapshots, quantity, subtotal
-**payments** — amount, currency, status, provider, paid_at
-
-Client writes to `orders`, `order_items`, `payments`, `inventory`, and `inventory_movements` are disabled by RLS; all mutations go through SECURITY DEFINER RPCs (`create_order`, `set_order_status`, `set_payment_status`, `adjust_inventory`, `set_inventory_threshold`, `set_order_notes`).
-
-### Future Tables (Phase 3)
-
-- conversations
-- messages
-
-- products
-- orders
-- order_items
-- customers
-- conversations
-- messages
-
----
-
-## 🧪 Testing
-
-### Test Suite
-
-```bash
-npm test
-```
-
-Vitest suites (no live Supabase required):
-- `route-protection.test.ts` — `requireAuth` / `requireBusinessAccess` behavior
-- `tenant.test.ts` — membership and RBAC helper behavior
-- `schemas.test.ts` — Zod schema validation
-- `slug.test.ts` — slug generation
-- `schema-assertions.test.ts` — migration SQL contains required schema/RLS statements
-- `customers.test.ts` — phone/email normalization and dedup matching
-- `tests/integration/live-db.test.ts` — live Supabase RLS/RPC verification (skipped unless `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_ROLE` are set)
-
----
-
-## 🔧 Tech Stack
-
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| Framework | Next.js | 16.3.0 |
-| Runtime | React | 19 |
-| Language | TypeScript | 5.7.3 |
-| Auth | Supabase Auth | Latest |
-| Database | PostgreSQL | 15 |
-| Styling | Tailwind CSS | 4 |
-| UI Components | shadcn/ui | Latest |
-| Validation | Zod | Latest |
-| Testing | Vitest | Latest |
-| Deployment | Vercel | - |
-
----
-
-## 📖 Documentation
-
-- **[SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md)** — Step-by-step setup guide ⭐ **START HERE**
-- **[PHASE15_IMPLEMENTATION_REPORT.md](docs/PHASE15_IMPLEMENTATION_REPORT.md)** — Phase 1.5 foundation repair report
-- **[SECURITY.md](docs/SECURITY.md)** — Security model & threat analysis
-- **[PHASE3_UI_INTEGRATION.md](docs/PHASE3_UI_INTEGRATION.md)** — UI integration roadmap
-
----
-
-## 🚦 Environment Variables
-
-Create `.env.local` (see [.env.example](.env.example)):
-
-```bash
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=https://xxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=xxx
-SUPABASE_SERVICE_ROLE_KEY=xxx
-
-# Application
-NEXT_PUBLIC_APP_URL=http://localhost:3000
-
-# Integration credentials are stored per-business in Supabase Vault (migration 003);
-# no provider tokens or secrets belong in .env.local.
-```
-
----
-
-## 📝 Environment Example
-
-See [.env.example](.env.example) for all required variables.
-
----
-
-## 🧑‍💼 Team & Business Management
-
-### Roles
-
-| Role | Permissions |
-|------|-----------|
-| Owner | Full access, can manage team, update business settings |
-| Admin | Can manage team, create content, cannot change settings |
-| Staff | Can create/view content, cannot manage team |
-
-### Member Operations
-
-- **Invite**: Owner/Admin can invite by email
-- **Role Change**: Owner can change member roles
-- **Remove**: Owner can remove members (except last owner)
-
----
-
-## 🤝 Contributing
-
-1. Create feature branch: `git checkout -b feature/xxx`
-2. Make changes and test: `npm test && npm run lint`
-3. Push and create pull request
-4. Code review required before merge
-
----
-
-## 📄 License
-
-MIT
-
----
-
-## 🤔 Questions?
-
-See the documentation in `/docs` or check [SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) for step-by-step guidance.
-
----
-
-**Next Step:** [Setup Supabase →](docs/SUPABASE_SETUP.md)
+Bootstrap: `npm run bootstrap:owner -- owner@example.com` (uses service role; safe, idempotent). Owner area at `/owner/*`; platform audit logged. First owner setup is documented in `MANUAL_TODO.md`.
 
 ## Testing
 
-```bash
-npm test
-```
+- Unit/integration tests via Vitest. Many tests use mocks (no live external calls).  
+- Live DB tests skip unless `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_ROLE` are set.
 
-## Environment variables
+## Security
 
-Copy the example file and fill in real values:
+- Proxy + route protection + RLS
+- Security headers via `next.config.mjs`
+- Secrets in Vault; `.env*` never logged/committed
+- Cron routes validate per-route secret (`x-qotan-cron-secret` or `Authorization: Bearer`)
+- AI config validated (`lib/ai/safety.ts`)
 
-```bash
-cp .env.example .env.local
-```
+## Docs
 
-See [.env.example](.env.example) for required placeholders.
+- `docs/USER_GUIDE.md` — complete business-user, AI, channel, payment, and deployment guide
+- `docs/IMPROVEMENT_BACKLOG.md` — prioritized public-launch blockers and product improvements
+- `docs/SUPABASE_SETUP.md` — setup guide
+- `docs/ARCHITECTURE.md` — system design
+- `docs/SECURITY.md` — security model
+- `docs/PHASE15_IMPLEMENTATION_REPORT.md`, `docs/PHASE19_STAGE1_REPORT.md`, `docs/PHASE19_STAGE2_REPORT.md`, `docs/PHASE2_COMPLETE.md` — phase reports
 
-## Supabase setup
+## License
 
-1. Create a Supabase project.
-2. Add your project URL and anon/service role values to `.env.local`.
-3. Apply the migrations in `supabase/migrations`.
-4. Configure Row Level Security policies for multi-tenancy.
-
-## Database migrations
-
-Migrations live under `supabase/migrations`.
-
-## Architecture overview
-
-- UI: Next.js app routes and React components
-- API: `app/api`
-- Domain logic: `lib/`
-- Database access: `lib/auth`, `lib/server`
-- Validation: `lib/validation`
-- Types: shared types in `lib/types/database.ts`
-- Integrations: credential storage endpoint (`/api/integrations`) backed by Supabase Vault; webhooks return in Phase 5 alongside `payments`/`orders` and `conversations`/`messages`
-
-## Important notes
-
-- This project is not yet a full multi-tenant production SaaS.
-- The initial focus is architecture, security foundation, and maintainability.
-- Demo/mock data should be removed from live business code as real data access is implemented.
+MIT

@@ -52,6 +52,7 @@ function outboundRow(overrides: Record<string, unknown> = {}): FakeRow {
 
 function seedDb(): FakeDatabase {
   return {
+    businesses: [{ id: 'b-1', deleted_at: null }],
     channel_connections: [
       {
         id: 'conn-1',
@@ -102,6 +103,20 @@ afterEach(() => {
 })
 
 describe('processPendingChannelOutbound', () => {
+  it('does not claim or deliver queued messages for a tombstoned workspace', async () => {
+    const db = seedDb()
+    const business = db.businesses[0] as Record<string, unknown>
+    business.deleted_at = '2026-08-01T11:00:00.000Z'
+    db.channel_outbound_messages = [outboundRow()]
+    const fetchFn = mockTelegramResponse(200, { ok: true, result: { message_id: 42 } })
+
+    const results = await processPendingChannelOutbound(admin(db), 'b-1')
+
+    expect(results).toEqual([])
+    expect(fetchFn).not.toHaveBeenCalled()
+    expect((db.channel_outbound_messages[0] as Record<string, unknown>).status).toBe('queued')
+  })
+
   it('delivers a queued Telegram message, marks sent, audits, and touches last_outbound_at', async () => {
     const db = seedDb()
     db.channel_outbound_messages = [outboundRow()]

@@ -36,7 +36,7 @@ describe('proxy webhook bypass', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake')
     const fetchFn = stubUnauthenticatedGoTrue()
 
-    for (const path of ['/api/webhooks/telegram', '/api/webhooks/whatsapp', '/api/webhooks']) {
+    for (const path of ['/api/webhooks/telegram', '/api/webhooks/whatsapp', '/api/webhooks/paystack', '/api/webhooks']) {
       const request = new NextRequest(`https://qotan.example.com${path}`)
       const response = await proxy(request)
       expect(response.status, path).toBe(200)

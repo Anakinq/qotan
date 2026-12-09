@@ -13,6 +13,7 @@ import type {
 } from '@/lib/types/database'
 
 import type { QueryIntent, RetrievalSourceName } from './intents'
+import type { ProductSubIntent } from './product-subintent'
 
 export type { BusinessDelivery, BusinessPaymentInfo, BusinessProfile }
 
@@ -94,6 +95,30 @@ export interface RetrievedCustomerIntelligence {
   segments: string[]
 }
 
+/** Topic rule for AI behavior control (Phase 5.2). */
+export interface TopicRule {
+  id: string
+  businessId: string
+  ruleType: 'always_handoff' | 'never_discuss'
+  topic: string
+  description: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** Scope guard configuration (Phase 5.3). */
+export interface ScopeGuard {
+  id: string
+  businessId: string
+  enabled: boolean
+  allowedTopics: string[]
+  blockedTopics: string[]
+  strictness: 'low' | 'medium' | 'high'
+  redirectMessage: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface RetrievedHoursDay {
   dayOfWeek: number
   openTime: string | null
@@ -123,12 +148,19 @@ export interface BusinessContext {
   policies: RetrievedKnowledgeItem[]
   knowledge: RetrievedKnowledgeItem[]
   products: RetrievedProduct[]
+  productSubIntent?: ProductSubIntent
   orders: RetrievedOrder[]
   customer: RetrievedCustomer | null
   recommendations: RetrievedRecommendation[]
   customerIntelligence: RetrievedCustomerIntelligence | null
 
+  topicRules: TopicRule[]
+
   provenance: ProvenanceEntry[]
+
+  businessStateSummary?: import('./sources').BusinessStateSummary
+
+  scopeGuard: ScopeGuard | null
 }
 
 export interface RetrievalSourceResult {

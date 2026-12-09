@@ -36,6 +36,7 @@ import { enqueueChannelOutbound } from '@/lib/channels/outbound/queue'
 import { scheduleChannelOutboundProcessing } from '@/lib/channels/outbound/bridge'
 import { AppError, NotFoundError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 import { buildChannelPromptContext } from './context'
 import {
@@ -135,6 +136,14 @@ async function processClaimedMessage(
   const channel = (row.channel as ChannelType) ?? 'web'
   const conversationId = (row.conversation_id as string | null) ?? null
   const attempt = typeof row.ai_attempt_count === 'number' ? row.ai_attempt_count : 1
+
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    return skipClaimed(admin, businessId, row, channel, attempt, {
+      code: 'BUSINESS_UNAVAILABLE',
+      message: 'Business workspace is unavailable.',
+      retryable: false,
+    }, 'business_unavailable')
+  }
 
   if (!conversationId) {
     return skipClaimed(admin, businessId, row, channel, attempt, {
@@ -315,6 +324,10 @@ export async function processChannelMessageForAi(
   messageId: string,
   opts: ChannelAiBridgeOptions = {},
 ): Promise<ChannelAiProcessResult> {
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    return { messageId, status: 'not_claimed' }
+  }
+
   const claimed = await claimChannelMessageForAi(admin, businessId, messageId, opts)
   if (!claimed) return { messageId, status: 'not_claimed' }
   return processClaimedMessage(admin, businessId, claimed, opts)
@@ -330,6 +343,8 @@ export async function processPendingChannelMessages(
   businessId: string,
   opts: ChannelAiBridgeOptions = {},
 ): Promise<ChannelAiProcessResult[]> {
+  if (!(await isBusinessAvailable(admin, businessId))) return []
+
   const claimed = await claimChannelAiBatch(admin, businessId, opts)
   const results: ChannelAiProcessResult[] = []
   for (const row of claimed) {

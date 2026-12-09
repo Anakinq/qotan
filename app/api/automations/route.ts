@@ -4,7 +4,6 @@ import { requireBusinessAccess, requireBusinessManagerAccess, isProtectedContext
 import { createServerSupabaseClient, createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { writeAuditLog, auditContextFromRequest } from '@/lib/audit'
 import { logger } from '@/lib/logger'
-import { AUTOMATION_STATUSES, TRIGGER_TYPES } from '@/lib/automation/constants'
 import { listRules, createRule } from '@/lib/automation/store'
 import { validateCreateAutomation } from '@/lib/automation/validation'
 import type { TriggerType, AutomationCondition, AutomationAction } from '@/lib/automation/types'

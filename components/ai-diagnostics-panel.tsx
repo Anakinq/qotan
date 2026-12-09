@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle, Clock, Cpu, Database, Zap } from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle, Cpu, Database, ShieldAlert, Zap } from 'lucide-react'
+
+import type { AiConfigIssue } from '@/lib/ai/safety'
 
 interface DiagnosticRecord {
   requestId: string
@@ -20,6 +22,7 @@ interface DiagnosticRecord {
 
 interface Config {
   provider: string
+  fallbackProviders: string[]
   model: string
   timeoutMs: number
   maxTokens: number
@@ -28,6 +31,7 @@ interface Config {
   historyLimit: number
   hasOpenAiKey: boolean
   hasOpenRouterKey: boolean
+  hasGeminiKey: boolean
 }
 
 export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
@@ -40,6 +44,7 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
   const [health, setHealth] = useState<Record<string, unknown> | null>(null)
   const [healthLoading, setHealthLoading] = useState(false)
   const [healthError, setHealthError] = useState<string | null>(null)
+  const [safety, setSafety] = useState<AiConfigIssue[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -54,6 +59,7 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
       setRecent(data.data.recent ?? [])
       setStats(data.data.stats ?? null)
       setConfig(data.data.config ?? null)
+      setSafety(data.data.safety ?? [])
     } catch {
       setError('Unable to load diagnostics')
     } finally {
@@ -125,6 +131,7 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
           <h3 className="text-xs font-semibold">Runtime Configuration</h3>
           <div className="mt-3 grid gap-2 text-[11px] sm:grid-cols-2">
             <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">Provider</span><span className="font-mono font-medium">{config.provider}</span></div>
+            <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">Fallback order</span><span className="font-mono font-medium">{config.fallbackProviders?.join(' → ') || 'none'}</span></div>
             <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">Model</span><span className="font-mono font-medium">{config.model}</span></div>
             <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">Timeout</span><span className="font-mono">{config.timeoutMs}ms</span></div>
             <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">Max tokens</span><span className="font-mono">{config.maxTokens}</span></div>
@@ -133,10 +140,31 @@ export function AiDiagnosticsPanel({ businessId }: { businessId: string }) {
             <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">History limit</span><span className="font-mono">{config.historyLimit}</span></div>
             <div className="flex justify-between border-b border-border/60 py-1.5"><span className="text-muted-foreground">OPENAI_API_KEY</span><span className={config.hasOpenAiKey ? 'text-success font-medium' : 'text-destructive font-medium'}>{config.hasOpenAiKey ? 'present' : 'missing'}</span></div>
             <div className="flex justify-between py-1.5"><span className="text-muted-foreground">OPENROUTER_API_KEY</span><span className={config.hasOpenRouterKey ? 'text-success font-medium' : 'text-destructive font-medium'}>{config.hasOpenRouterKey ? 'present' : 'missing'}</span></div>
+            <div className="flex justify-between py-1.5"><span className="text-muted-foreground">GEMINI_API_KEY</span><span className={config.hasGeminiKey ? 'text-success font-medium' : 'text-destructive font-medium'}>{config.hasGeminiKey ? 'present' : 'missing'}</span></div>
           </div>
           <p className="mt-3 text-[11px] leading-4 text-muted-foreground/80">Streaming: not implemented (non-streaming only). Frontend has no AbortController timeout. Provider SDK timeout is {config.timeoutMs}ms with {config.retryCount} retries.</p>
         </div>
       )}
+
+      {/* Configuration safety */}
+      <div className={`rounded-xl border p-5 ${safety.length === 0 ? 'border-success/30 bg-success/10' : 'border-warning/40 bg-card'}`}>
+        <div className="flex items-center gap-2">
+          {safety.length === 0 ? <CheckCircle className="size-4 text-success" /> : <ShieldAlert className="size-4 text-warning" />}
+          <p className="text-xs font-semibold">{safety.length === 0 ? '✓ Configuration looks safe' : `Configuration checks: ${safety.length} finding${safety.length === 1 ? '' : 's'}`}</p>
+        </div>
+        {safety.length > 0 && (
+          <ul className="mt-3 space-y-2">
+            {safety.map((issue, i) => (
+              <li
+                key={`${issue.code}-${i}`}
+                className={`rounded-lg border px-3 py-2 text-[11px] leading-4 ${issue.severity === 'error' ? 'border-destructive/35 bg-destructive/10 text-destructive' : 'border-warning/40 bg-warning/10 text-warning'}`}
+              >
+                <span className="font-mono font-semibold">{issue.code}</span> <span>{issue.message}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {/* Health result */}
       {health && (

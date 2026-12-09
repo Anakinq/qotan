@@ -8,7 +8,7 @@ export async function getPlatformMetrics(period: 'today'|'7d'|'30d'|'90d'|'all' 
     : period === '90d' ? new Date(Date.now() - 90*24*60*60*1000).toISOString()
     : null
 
-  const [bizAll, bizActive, bizNew, usersAll, convAll, msgAll, prodAll, autoRuns, knowledgeProposals] = await Promise.all([
+  const [bizAll, bizActive, bizNew, usersAll, convAll, msgAll, prodAll, _autoRuns, knowledgeProposals] = await Promise.all([
     admin.from('businesses').select('id', { count: 'exact', head: true }),
     admin.from('businesses').select('id', { count: 'exact', head: true }).eq('status','active'),
     since ? admin.from('businesses').select('id', { count: 'exact', head: true }).gte('created_at', since) : Promise.resolve({ count: 0 } as { count:number|null }),
@@ -63,8 +63,7 @@ export async function getBusinessList(opts: { search?: string; status?: string; 
   return { data: data ?? [], total: count ?? 0, page, pageSize: size }
 }
 
-export async function getBusinessDetail(businessId: string) {
-  const admin = createAdminSupabaseClient()
+export async function getBusinessDetail(businessId: string) {  const admin = createAdminSupabaseClient()
   const [biz, members, products, customers, convs, msgs, faqs, policies, autos, proposals] = await Promise.all([
     admin.from('businesses').select('*').eq('id', businessId).maybeSingle(),
     admin.from('business_members').select('id,user_id,role,created_at').eq('business_id', businessId),
@@ -99,4 +98,97 @@ export async function getBusinessDetail(businessId: string) {
       proposals: proposals.count ?? 0,
     }
   }
+}
+
+export interface SubscriptionSummaryRow {
+  status: string
+  planCode: string | null
+  planName: string | null
+  priceNgn: number
+  businessId: string
+  businessName: string | null
+  currentPeriodEnd: string | null
+}
+
+export interface SubscriptionSummary {
+  mrrNgn: number
+  active: number
+  trials: number
+  pastDue: number
+  byPlan: Array<{ code: string; name: string; priceNgn: number; count: number; mrr: number }>
+}
+
+/** Pure MRR/plan rollup — kept DB-free so it can be unit tested. */
+export function summarizeSubscriptions(rows: SubscriptionSummaryRow[]): SubscriptionSummary {
+  let mrrNgn = 0
+  let active = 0
+  let trials = 0
+  let pastDue = 0
+  const byPlan = new Map<string, SubscriptionSummary['byPlan'][number]>()
+
+  for (const row of rows) {
+    if (row.status === 'active') {
+      active += 1
+      mrrNgn += row.priceNgn
+    } else if (row.status === 'trialing') {
+      trials += 1
+    } else if (row.status === 'past_due') {
+      pastDue += 1
+    }
+
+    const key = row.planCode ?? 'unknown'
+    const entry = byPlan.get(key) ?? { code: key, name: row.planName ?? 'Unknown', priceNgn: row.priceNgn, count: 0, mrr: 0 }
+    entry.count += 1
+    if (row.status === 'active') entry.mrr += row.priceNgn
+    byPlan.set(key, entry)
+  }
+
+  return {
+    mrrNgn,
+    active,
+    trials,
+    pastDue,
+    byPlan: [...byPlan.values()].sort((a, b) => a.priceNgn - b.priceNgn),
+  }
+}
+
+export async function getPlatformSubscriptions() {
+  const admin = createAdminSupabaseClient()
+  const [plansRes, subsRes] = await Promise.all([
+    admin
+      .from('plans')
+      .select('id,code,name,description,price_ngn,billing_interval,monthly_ai_messages,max_channels,max_team_seats,trial_days,is_public,is_default,sort_order')
+      .order('sort_order'),
+    admin
+      .from('subscriptions')
+      .select('id,status,current_period_end,business_id,plans(code,name,price_ngn),businesses(name)')
+      .in('status', ['trialing', 'active', 'past_due'])
+      .order('created_at', { ascending: false })
+      .limit(500),
+  ])
+
+  const rows: SubscriptionSummaryRow[] = ((subsRes.data ?? []) as Array<Record<string, unknown>>).map((r) => {
+    const plan = (r.plans ?? null) as { code?: string; name?: string; price_ngn?: number } | null
+    const business = r.businesses as { name?: string } | null
+    return {
+      status: String(r.status),
+      planCode: plan?.code ?? null,
+      planName: plan?.name ?? null,
+      priceNgn: Number(plan?.price_ngn ?? 0),
+      businessId: String(r.business_id),
+      businessName: bizName(business),
+      currentPeriodEnd: (r.current_period_end as string | null) ?? null,
+    }
+  })
+
+  return {
+    plans: (plansRes.data ?? []) as Array<Record<string, unknown>>,
+    summary: summarizeSubscriptions(rows),
+    rows: rows.slice(0, 50),
+    placeholderPricing: true,
+  }
+}
+
+function bizName(business: { name?: string } | null): string | null {
+  return business?.name ?? null
 }

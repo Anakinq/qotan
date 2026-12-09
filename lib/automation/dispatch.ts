@@ -10,7 +10,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import type { TriggerType, AutomationCondition, AutomationAction, ActionResultRecord } from './types'
+import type { TriggerType, AutomationCondition, AutomationAction } from './types'
 import { MAX_EXECUTION_DEPTH } from './constants'
 import { evaluateConditions } from './conditions'
 import {
@@ -20,6 +20,7 @@ import {
 } from './idempotency'
 import { executeActions } from './actions'
 import { incrementRunCount, markRunSucceeded, markRunFailed } from './store'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -79,6 +80,10 @@ export async function dispatchTriggerEvent(
   }
 
   if (executionDepth >= MAX_EXECUTION_DEPTH) {
+    return result
+  }
+
+  if (!(await isBusinessAvailable(supabase, businessId))) {
     return result
   }
 

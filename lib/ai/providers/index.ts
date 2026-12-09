@@ -16,6 +16,8 @@ const registry = new Map<string, ProviderFactory>()
 
 /** OpenRouter exposes an OpenAI-compatible API at this base URL. */
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
+/** Google exposes Gemini through an OpenAI-compatible chat-completions endpoint. */
+export const GEMINI_OPENAI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/'
 
 function registerOpenAi(): void {
   registry.set('openai', (env: AiEnv) => {
@@ -38,8 +40,22 @@ function registerOpenRouter(): void {
   })
 }
 
+function registerGemini(): void {
+  registry.set('gemini', (env: AiEnv) => {
+    const apiKey = getApiKeyForProvider('gemini', env)
+    if (!apiKey) return null
+    return new OpenAiProvider({
+      apiKey,
+      config: getAiModelConfig(env),
+      baseUrl: GEMINI_OPENAI_BASE_URL,
+      name: 'gemini',
+    })
+  })
+}
+
 registerOpenAi()
 registerOpenRouter()
+registerGemini()
 
 /**
  * List all registered provider names.

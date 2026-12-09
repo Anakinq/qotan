@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
   Megaphone,
   Plus,
@@ -19,7 +20,7 @@ import type {
   ContentStatus,
   MarketingChannel,
 } from '@/lib/marketing/types'
-import { CAMPAIGN_STATUSES, PUBLISHABLE_CHANNELS } from '@/lib/marketing/constants'
+import { PUBLISHABLE_CHANNELS } from '@/lib/marketing/constants'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -106,7 +107,7 @@ export function MarketingPanel({ businessId, role }: Props) {
       } else {
         setError(data.error ?? 'Failed to load campaigns')
       }
-    } catch (e) {
+    } catch {
       setError('Failed to load campaigns')
     } finally {
       setLoading(false)
@@ -254,7 +255,7 @@ function CreateCampaignModal({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) return
     setSubmitting(true)
@@ -360,7 +361,7 @@ function CampaignDetailModal({
         const res = await fetch(`/api/marketing/content?businessId=${businessId}&campaignId=${campaign.id}`)
         const data = await res.json()
         if (data.ok) setContents(data.data)
-      } catch {}
+      } catch { /* keep whatever loaded so far */ }
       setLoadingContent(false)
     }
     load()
@@ -376,7 +377,7 @@ function CampaignDetailModal({
       })
       const data = await res.json()
       if (data.ok) onRefresh()
-    } catch {}
+    } catch { /* transition failure surfaces via refresh */ }
     setActionLoading(null)
   }
 
@@ -669,7 +670,7 @@ function ActionButton({
   )
 }
 
-function Modal({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+function Modal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
       <div

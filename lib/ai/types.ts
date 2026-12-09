@@ -9,6 +9,50 @@ export type AiRole = 'system' | 'user' | 'assistant' | 'tool'
 export interface AiChatMessage {
   role: AiRole
   content: string
+  tool_call_id?: string
+  tool_calls?: AiToolCall[]
+}
+
+// ---------------------------------------------------------------------------
+// Tool / Function calling types
+// ---------------------------------------------------------------------------
+
+export interface AiToolParameterProperty {
+  type: string
+  description?: string
+  enum?: string[]
+  items?: { type: string }
+  properties?: Record<string, AiToolParameterProperty>
+  required?: string[]
+}
+
+export interface AiToolParameterSchema {
+  type: 'object'
+  properties: Record<string, AiToolParameterProperty>
+  required?: string[]
+}
+
+export interface AiToolDefinition {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: AiToolParameterSchema
+  }
+}
+
+export interface AiToolCall {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+export interface AiToolResult {
+  tool_call_id: string
+  content: string
 }
 
 export interface AiGenerateRequest {
@@ -17,6 +61,8 @@ export interface AiGenerateRequest {
   temperature?: number
   maxTokens?: number
   timeoutMs?: number
+  tools?: AiToolDefinition[]
+  tool_choice?: 'auto' | 'none' | { type: 'function'; function: { name: string } }
 }
 
 export interface AiUsage {
@@ -28,8 +74,11 @@ export interface AiUsage {
 export interface AiProviderResult {
   text: string
   model: string
+  /** Provider that produced this response (may differ from the configured primary after failover). */
+  provider?: string
   usage?: AiUsage | null
   latencyMs: number
+  toolCalls?: AiToolCall[]
 }
 
 export type AiProviderErrorCode =
@@ -58,6 +107,7 @@ export class AiProviderError extends Error {
 export interface AiStreamChunk {
   text: string
   done: boolean
+  toolCalls?: AiToolCall[]
 }
 
 export interface AiProvider {

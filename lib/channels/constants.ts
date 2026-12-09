@@ -20,6 +20,7 @@ export const CHANNEL_TYPES: readonly ChannelType[] = [
   'x',
   'tiktok',
   'email',
+  'whapi',
 ]
 
 export const MESSAGE_TYPES: readonly ChannelMessageType[] = [

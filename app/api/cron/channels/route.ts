@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
@@ -9,20 +8,10 @@ import { findPendingChannelBusinesses } from '@/lib/channels/cron'
 import { processPendingChannelOutbound } from '@/lib/channels/outbound/bridge'
 import { DEFAULT_CHANNEL_OUTBOUND_BATCH_SIZE } from '@/lib/channels/outbound/queue'
 import { registerConcreteChannelAdapters } from '@/lib/channels/providers'
+import { requireCronSecret } from '@/lib/cron/auth'
 import { logger } from '@/lib/logger'
 
 export const dynamic = 'force-dynamic'
-
-/**
- * Constant-time comparison of the cron secret. Both sides are hashed first so
- * the comparison length never leaks the secret's length.
- */
-export function constantTimeEqual(a: string | null | undefined, b: string | null | undefined): boolean {
-  if (!a || !b) return false
-  const hashA = createHash('sha256').update(a).digest()
-  const hashB = createHash('sha256').update(b).digest()
-  return timingSafeEqual(hashA, hashB)
-}
 
 /**
  * Durable channel sweep (Phase 4.4E).
@@ -35,12 +24,8 @@ export function constantTimeEqual(a: string | null | undefined, b: string | null
  * compare-and-swap.
  */
 export const GET = withCorrelation(async (request: Request) => {
-  const secret = process.env.CRON_CHANNELS_SECRET
-  const provided = request.headers.get('x-qotan-cron-secret')
-
-  if (!secret || !provided || !constantTimeEqual(provided, secret)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
+  const unauthorized = requireCronSecret(request, 'CRON_CHANNELS_SECRET')
+  if (unauthorized) return unauthorized
 
   try {
     registerConcreteChannelAdapters()

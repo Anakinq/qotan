@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { dispatchTriggerEvent } from './dispatch'
 
@@ -56,6 +56,10 @@ class FakeChain {
     return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'eq', val }], this.selectCols, this.orderBy, this.limitCount)
   }
 
+  is(col: string, val: unknown) {
+    return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'is', val }], this.selectCols, this.orderBy, this.limitCount)
+  }
+
   not(col: string, op: string, val: unknown) {
     return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'not', val }], this.selectCols, this.orderBy, this.limitCount)
   }
@@ -99,7 +103,6 @@ class FakeChain {
 
   update(patch: Record<string, unknown>) {
     const table = this.db[this.table] ?? []
-    let updated = false
     for (const row of table) {
       const r = row as Record<string, unknown>
       const matches = this.filters.every((f) => {
@@ -108,7 +111,6 @@ class FakeChain {
       })
       if (matches) {
         Object.assign(r, patch)
-        updated = true
         break
       }
     }
@@ -124,6 +126,7 @@ class FakeChain {
     let rows = (this.db[this.table] ?? []) as Record<string, unknown>[]
     for (const f of this.filters) {
       if (f.op === 'eq') rows = rows.filter((r) => r[f.col] === f.val)
+      else if (f.op === 'is') rows = rows.filter((r) => r[f.col] === f.val)
       else if (f.op === 'lte') rows = rows.filter((r) => String(r[f.col] ?? '') <= String(f.val))
     }
     if (this.orderBy) {
@@ -140,6 +143,14 @@ class FakeChain {
 }
 
 function createFakeSupabase(db: FakeTable) {
+  if (!db.businesses) {
+    const businessIds = new Set(
+      Object.values(db).flatMap((rows) =>
+        rows.map((row) => (row as Record<string, unknown>).business_id).filter((id): id is string => typeof id === 'string'),
+      ),
+    )
+    db.businesses = [...businessIds].map((id) => ({ id, deleted_at: null }))
+  }
   return {
     from: (table: string) => new FakeChain(db, table),
     rpc: () => ({ single: () => ({ data: null, error: { message: 'rpc not implemented', code: 'PGRST000' } }), data: null, error: null }),
@@ -282,6 +293,33 @@ describe('dispatchTriggerEvent', () => {
       entityType: 'order',
       context: {},
       executionDepth: 5,
+    })
+
+    expect(result.matchingRules).toBe(0)
+    expect(result.runsCreated).toBe(0)
+  })
+
+  it('does not dispatch automation for a tombstoned workspace', async () => {
+    const supabase = createFakeSupabase({
+      businesses: [{ id: 'b1', deleted_at: '2026-01-01T00:00:00.000Z' }],
+      automation_rules: [{
+        id: 'rule-1',
+        business_id: 'b1',
+        name: 'Notify on order',
+        trigger_type: 'order.created',
+        conditions: [],
+        actions: [{ type: 'notify_staff', params: { title: 'Order', message: 'New order' } }],
+        status: 'active',
+      }],
+      automation_runs: [],
+    })
+
+    const result = await dispatchTriggerEvent({
+      supabase,
+      businessId: 'b1',
+      triggerType: 'order.created',
+      entityId: 'order-1',
+      context: {},
     })
 
     expect(result.matchingRules).toBe(0)

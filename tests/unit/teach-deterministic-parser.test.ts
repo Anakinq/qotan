@@ -205,6 +205,17 @@ describe('product price updates', () => {
     }
   })
 
+  it('"Change chocolate cake to ₦2,500" is an update', () => {
+    const r = deterministicParseForService('Change chocolate cake to ₦2,500')
+    expect(r?.ok).toBe(true)
+    if (r?.ok) {
+      expect(r.instruction.knowledge_area).toBe('prices')
+      expect(r.instruction.operation).toBe('update')
+      expect(r.instruction.target_name).toBe('chocolate cake')
+      expect(r.instruction.fields.price).toBe(2500)
+    }
+  })
+
   it('"Increase cake to 3000"', () => {
     const r = deterministicParseForService('Increase cake to 3000')
     expect(r?.ok).toBe(true)

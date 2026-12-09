@@ -17,7 +17,7 @@ import {
 import { AiChatPanel } from '@/components/ai-chat-panel'
 import type { BusinessRole } from '@/lib/types/database'
 
-type ChannelType = 'web' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'tiktok' | 'email'
+type ChannelType = 'web' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'x' | 'tiktok' | 'email' | 'whapi'
 type DeliveryStatus = 'pending' | 'sent' | 'failed'
 type ConversationStatus = 'open' | 'closed' | 'waiting_for_customer' | 'waiting_for_business' | 'escalated' | 'resolved'
 
@@ -95,6 +95,7 @@ const CHANNEL_LABELS: Record<ChannelType, string> = {
   x: 'X',
   tiktok: 'TikTok',
   email: 'Email',
+  whapi: 'WhatsApp (Whapi)',
 }
 
 const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
@@ -195,6 +196,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
   const [statusUpdating, setStatusUpdating] = useState(false)
   const [handoverLoading, setHandoverLoading] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
 
   const threadRef = useRef<HTMLDivElement>(null)
   const clientMessageIdRef = useRef<string>(crypto.randomUUID())
@@ -212,6 +214,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
     if (ok) {
       setItems(data.data?.items ?? [])
       setTotal(data.data?.total ?? 0)
+      setAnnouncement(`${data.data?.total ?? 0} conversations found.`)
     } else {
       setListError(data.error ?? 'Unable to load conversations')
     }
@@ -234,6 +237,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
     )
     if (ok) {
       setDetail(data.data)
+      setAnnouncement(`Opened conversation with ${data.data?.contact?.displayName || data.data?.contact?.customerName || 'unknown contact'}.`)
       if (data.data?.unread) {
         await jsonFetch(`/api/business/channels/conversations/${conversationId}/read?businessId=${businessId}`, {
           method: 'POST',
@@ -248,10 +252,15 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
 
   async function markUnread() {
     if (!detail) return
-    await jsonFetch(`/api/business/channels/conversations/${detail.conversationId}/unread?businessId=${businessId}`, {
+    const { ok, data } = await jsonFetch(`/api/business/channels/conversations/${detail.conversationId}/unread?businessId=${businessId}`, {
       method: 'POST',
     })
+    if (!ok) {
+      setActionError(data.error ?? 'Unable to mark conversation unread')
+      return
+    }
     setDetail({ ...detail, unread: true, unreadCount: detail.messages.filter((m) => m.direction === 'inbound').length })
+    setAnnouncement('Conversation marked unread.')
     loadList()
   }
 
@@ -273,6 +282,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
     if (ok) {
       clientMessageIdRef.current = crypto.randomUUID()
       setDraft('')
+      setAnnouncement('Message sent.')
       const refreshed = await jsonFetch(
         `/api/business/channels/conversations/${detail.conversationId}?businessId=${businessId}`,
       )
@@ -298,6 +308,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
     setStatusUpdating(false)
     if (ok) {
       setDetail((current) => current ? { ...current, status: newStatus } : current)
+      setAnnouncement(`Conversation status changed to ${STATUS_LABELS[newStatus]}.`)
       setItems((current) =>
         current.map((item) =>
           item.conversationId === detail.conversationId ? { ...item, status: newStatus } : item,
@@ -324,6 +335,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
         `/api/business/channels/conversations/${detail.conversationId}?businessId=${businessId}`,
       )
       if (refreshed.ok) setDetail((current) => (current ? refreshed.data.data : current))
+      setAnnouncement('Conversation taken over by your team.')
       loadList()
     } else {
       setActionError(data.error ?? 'Unable to take over conversation')
@@ -345,6 +357,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
         `/api/business/channels/conversations/${detail.conversationId}?businessId=${businessId}`,
       )
       if (refreshed.ok) setDetail((current) => (current ? refreshed.data.data : current))
+      setAnnouncement('Conversation handed back to the AI assistant.')
       loadList()
     } else {
       setActionError(data.error ?? 'Unable to hand back conversation')
@@ -383,8 +396,9 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
               setSearch(e.target.value)
               setPage(1)
             }}
+            aria-label="Search conversations"
             placeholder="Search conversations…"
-            className="w-56 rounded-lg border border-input bg-card py-2 pl-9 pr-3 text-xs outline-none focus:border-ring"
+            className="w-full rounded-lg border border-input bg-card py-2 pl-9 pr-3 text-xs outline-none focus:border-ring sm:w-56"
           />
         </div>
         <select
@@ -393,6 +407,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             setChannel(e.target.value as ChannelType | 'all')
             setPage(1)
           }}
+          aria-label="Filter by channel"
           className="rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:border-ring"
         >
           <option value="all">All channels</option>
@@ -410,6 +425,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             setStatusFilter(e.target.value as ConversationStatus | 'all')
             setPage(1)
           }}
+          aria-label="Filter by conversation status"
           className="rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:border-ring"
         >
           <option value="all">All statuses</option>
@@ -425,6 +441,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
             setUnread(e.target.value as 'all' | 'unread' | 'read')
             setPage(1)
           }}
+          aria-label="Filter by read status"
           className="rounded-lg border border-input bg-card px-3 py-2 text-xs outline-none focus:border-ring"
         >
           <option value="all">All conversations</option>
@@ -434,24 +451,30 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
         <button
           onClick={loadList}
           disabled={listLoading}
+          aria-label="Refresh conversations"
+          aria-busy={listLoading}
           className="ml-auto grid size-9 place-items-center rounded-lg border border-input bg-card text-foreground/75 hover:bg-muted/60 disabled:opacity-50"
           title="Refresh"
         >
           <RefreshCw className={`size-3.5 ${listLoading ? 'animate-spin' : ''}`} />
         </button>
+        <span className="sr-only" role="status" aria-live="polite">
+          {listLoading ? 'Refreshing conversations…' : ''}
+        </span>
       </div>
 
-      {listError && <div className="mb-5 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{listError}</div>}
+      {listError && <div role="alert" className="mb-5 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{listError}</div>}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
 
-      <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
-        <div className="flex max-h-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="flex min-w-0 max-h-[60vh] flex-col overflow-hidden rounded-xl border border-border bg-card lg:max-h-[640px]" role="region" aria-label="Conversation list">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <h3 className="text-xs font-semibold">Conversations</h3>
             <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground/75">{total}</span>
           </div>
           <div className="flex-1 overflow-y-auto">
             {listLoading && items.length === 0 ? (
-              <p className="p-4 text-xs text-muted-foreground/80">Loading conversations…</p>
+              <p role="status" aria-live="polite" className="p-4 text-xs text-muted-foreground/80">Loading conversations…</p>
             ) : items.length === 0 ? (
               <p className="p-4 text-xs leading-5 text-muted-foreground/80">
                 No conversations yet. When customers message your connected channels, they appear here.
@@ -461,13 +484,15 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                 <button
                   key={item.conversationId}
                   onClick={() => openConversation(item.conversationId)}
+                  aria-label={`${item.contact.displayName || item.contact.customerName || 'Unknown contact'}, ${STATUS_LABELS[item.status as ConversationStatus] ?? item.status}${item.unread ? `, ${item.unreadCount} unread messages` : ''}${item.latestMessage?.text ? `, latest message: ${item.latestMessage.text}` : ''}`}
+                  aria-current={detail?.conversationId === item.conversationId ? 'true' : undefined}
                   className={`flex w-full items-start gap-3 border-b border-border px-4 py-3 text-left transition-colors ${
                     detail?.conversationId === item.conversationId ? 'bg-primary/12' : 'hover:bg-muted/60'
                   }`}
                 >
                   <div className="relative grid size-9 shrink-0 place-items-center rounded-full bg-primary/12 text-[11px] font-bold text-primary">
                     {initials(item.contact.displayName || item.contact.customerName || item.channel)}
-                    {item.unread && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-white bg-destructive" />}
+                    {item.unread && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-white bg-destructive" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
@@ -533,9 +558,9 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
           )}
         </div>
 
-        <div className="flex min-h-[560px] flex-col overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card lg:min-h-[560px]" role="region" aria-label="Selected conversation">
           {detailLoading ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground/80">
+            <div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground/80" role="status" aria-live="polite">
               <Loader2 className="size-4 animate-spin" /> Loading conversation…
             </div>
           ) : !detail ? (
@@ -548,7 +573,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
           ) : (
             <>
               <div className="border-b border-border px-5 py-4">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold">
                       {detail.contact.displayName || detail.contact.customerName || 'Unknown contact'}
@@ -573,11 +598,12 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                     </div>
                   </div>
                   {isManager && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {detail.status === 'escalated' && detail.assignedTo === userId ? (
                         <button
                           onClick={handBack}
                           disabled={handoverLoading}
+                          aria-busy={handoverLoading}
                           className="flex items-center gap-1.5 rounded-lg border border-success/30 bg-success/12 px-3 py-1.5 text-[11px] font-semibold text-success hover:bg-success/18 disabled:opacity-50"
                           title="Hand back to AI"
                         >
@@ -588,6 +614,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                         <button
                           onClick={takeOver}
                           disabled={handoverLoading}
+                          aria-busy={handoverLoading}
                           className="flex items-center gap-1.5 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-1.5 text-[11px] font-semibold text-destructive hover:bg-destructive/22 disabled:opacity-50"
                           title="Take over conversation"
                         >
@@ -597,6 +624,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                       ) : null}
                       <button
                         onClick={markUnread}
+                        aria-label={`Mark conversation with ${detail.contact.displayName || detail.contact.customerName || 'unknown contact'} as unread`}
                         className="flex items-center gap-1.5 rounded-lg border border-input px-3 py-1.5 text-[11px] font-semibold text-foreground/75 hover:bg-muted/60"
                       >
                         <CornerUpLeft className="size-3.5" />
@@ -607,11 +635,13 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                 </div>
                 {isManager && (
                   <div className="mt-3 flex items-center gap-2">
-                    <span className="text-[11px] font-medium text-muted-foreground/80">Status:</span>
+                    <label htmlFor="conversation-status" className="text-[11px] font-medium text-muted-foreground/80">Status:</label>
                     <select
+                      id="conversation-status"
                       value={detail.status}
                       onChange={(e) => changeStatus(e.target.value as ConversationStatus)}
                       disabled={statusUpdating}
+                      aria-busy={statusUpdating}
                       className="rounded-lg border border-input bg-card px-2 py-1 text-[11px] outline-none focus:border-ring disabled:opacity-50"
                     >
                       {STATUS_OPTIONS.map((s) => (
@@ -620,24 +650,24 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                         </option>
                       ))}
                     </select>
-                    {statusUpdating && <Loader2 className="size-3 animate-spin text-muted-foreground/80" />}
+                    {statusUpdating && <span role="status" className="sr-only">Updating conversation status…</span>}
                     <span className="text-[11px] text-muted-foreground/80">
                       {detail.assignedAt ? `Assigned ${formatTime(detail.assignedAt)}` : 'Unassigned'}
                     </span>
                   </div>
                 )}
                 {actionError && (
-                  <div className="mt-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">{actionError}</div>
+                  <div role="alert" className="mt-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">{actionError}</div>
                 )}
               </div>
 
-              <div ref={threadRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-5">
+              <div ref={threadRef} role="log" aria-label="Conversation messages" aria-live="polite" aria-relevant="additions text" className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-5">
                 {detail.messages.length === 0 && (
                   <p className="text-xs text-muted-foreground/80">No messages in this conversation yet.</p>
                 )}
                 {detail.messages.map((message) => (
                   <div key={message.messageId} className={`flex ${message.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[75%] rounded-xl px-3.5 py-2.5 text-xs leading-5 ${
+                    <div className={`max-w-[75%] min-w-0 break-words rounded-xl px-3.5 py-2.5 text-xs leading-5 ${
                       message.direction === 'outbound' ? 'bg-primary text-white' : 'bg-muted text-foreground'
                     }`}>
                       <p className="whitespace-pre-wrap">{message.text}</p>
@@ -652,7 +682,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                         )}
                       </div>
                       {message.deliveryError && (
-                        <div className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+                        <div role="alert" className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
                           {message.deliveryError}
                         </div>
                       )}
@@ -662,7 +692,7 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
               </div>
 
               {sendError && (
-                <div className="mx-5 mb-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{sendError}</div>
+                <div role="alert" className="mx-5 mb-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">{sendError}</div>
               )}
 
               <form
@@ -670,11 +700,11 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                 className="border-t border-border px-5 py-4"
               >
                 {composerDisabledReason && (
-                  <p className="mb-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-[11px] text-destructive">
+                  <p className="mb-3 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-[11px] text-destructive" role="status">
                     Replies are disabled: {composerDisabledReason}
                   </p>
                 )}
-                <div className="flex items-center gap-3">
+                <div className="flex items-end gap-3">
                   <textarea
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
@@ -685,13 +715,16 @@ export function InboxPanel({ businessId, role, userId }: { businessId: string; r
                       }
                     }}
                     rows={1}
+                    aria-label="Reply to this customer"
                     placeholder="Reply to this customer…"
                     disabled={!isManager || sending || !!composerDisabledReason}
-                    className="flex-1 resize-none rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring disabled:cursor-not-allowed disabled:bg-muted/60"
+                    className="min-w-0 flex-1 resize-none rounded-lg border border-input px-3 py-2.5 text-xs outline-none focus:border-ring disabled:cursor-not-allowed disabled:bg-muted/60"
                   />
                   <button
                     type="submit"
                     disabled={!isManager || sending || !!composerDisabledReason || !draft.trim()}
+                    aria-label={sending ? 'Sending message' : 'Send message'}
+                    aria-busy={sending}
                     className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-white disabled:cursor-not-allowed disabled:opacity-40"
                     title={isManager ? 'Send' : 'Managers only'}
                   >

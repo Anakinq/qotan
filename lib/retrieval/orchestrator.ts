@@ -16,7 +16,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { NotFoundError } from '@/lib/errors'
-
 import { extractOrderNumbers } from './extract'
 import { classifyQuery, INTENT_SOURCES, type QueryIntent } from './intents'
 import { getRecommendationSourceData, type RecommendationSourceData } from './recommendations'
@@ -30,8 +29,11 @@ import {
   getOrderByNumber,
   getPaymentData,
   getBusinessProfileData,
+  getBusinessStateSummary,
   searchKnowledgeBundle,
   searchProducts,
+  getTopicRules,
+  getScopeGuard,
 } from './sources'
 import type { BusinessContext, ProvenanceEntry } from './types'
 
@@ -43,6 +45,11 @@ export interface RetrieveContextInput {
   query: string
   customerId?: string | null
   now?: Date
+  /** When true and intent is UNKNOWN, a lightweight business-state summary is
+   *  attached to the context so the LLM can ground completeness questions. */
+  isManager?: boolean
+  /** Skip optional AI configuration tables for deterministic retrieval. */
+  includeOptionalAiConfig?: boolean
 }
 
 function provenanceEntry(
@@ -60,6 +67,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
   const { supabase, businessId, query } = input
   const customerId = input.customerId ?? null
   const now = input.now ?? new Date()
+  const includeOptionalAiConfig = input.includeOptionalAiConfig !== false
 
   const businessRes = await supabase
     .from('businesses')
@@ -88,6 +96,8 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     payment,
     knowledgeBundle,
     customer,
+    topicRules,
+    scopeGuard,
   ] = await Promise.all([
     sources.includes('products') || sources.includes('inventory') ? searchProducts(supabase, businessId, query) : null,
     sources.includes('profile') ? getBusinessProfileData(supabase, businessId) : null,
@@ -102,6 +112,8 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     sources.includes('customer') || (sources.includes('recommendations') && Boolean(customerId))
       ? getCustomerData(supabase, businessId, customerId)
       : null,
+    includeOptionalAiConfig ? getTopicRules(supabase, businessId) : Promise.resolve([]),
+    includeOptionalAiConfig ? getScopeGuard(supabase, businessId) : Promise.resolve(null),
   ])
 
   let orders: Awaited<ReturnType<typeof getCustomerOrders>> = []
@@ -219,6 +231,14 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     }
   }
 
+  // For every manager turn, attach a lightweight business-state summary so the
+  // LLM has structural grounding regardless of intent classification.  This is
+  // deliberately skipped for customer-facing turns (isManager is the gate).
+  let businessStateSummary: import('./sources').BusinessStateSummary | undefined
+  if (input.isManager) {
+    businessStateSummary = await getBusinessStateSummary(supabase, businessId)
+  }
+
   return {
     businessId: business.id,
     businessName: business.name,
@@ -240,11 +260,16 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     policies: knowledgeBundle?.policies ?? [],
     knowledge: knowledgeBundle?.knowledge ?? [],
     products: productSearch?.products ?? [],
+    productSubIntent: productSearch?.subIntent,
     orders,
     customer,
     recommendations: recommendationData?.recommendations ?? [],
     customerIntelligence: recommendationData?.customerIntelligence ?? null,
 
+    topicRules: topicRules ?? [],
+    scopeGuard: scopeGuard ?? null,
+
     provenance,
+    ...(businessStateSummary ? { businessStateSummary } : {}),
   }
 }

@@ -23,9 +23,17 @@ describe('QOTAN core rules', () => {
   it('lets the model propose actions but never execute them', () => {
     const rules = QOTAN_SYSTEM_RULES.toLowerCase()
     expect(rules).toContain('never claim an action succeeded unless the application confirms it')
-    expect(rules).toContain('only by emitting an action block')
-    expect(rules).toContain('you never execute actions yourself')
-    expect(rules).toContain('after the customer confirms it')
+    expect(rules).toContain('you propose actions')
+    expect(rules).toContain('the application executes them')
+    expect(rules).toContain('after they approve it')
+  })
+
+  it('constrains business setup status to only be referenced when relevant', () => {
+    const rules = QOTAN_SYSTEM_RULES.toLowerCase()
+    expect(rules).toContain('business setup status')
+    expect(rules).toContain('supplementary background information')
+    expect(rules).toContain('only reference it if it is actually relevant')
+    expect(rules).toContain('do not mention, summarize, or act on it')
   })
 })
 

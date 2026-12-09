@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   AiDisabledError,
   AiNotConfiguredError,
+  AiPlanLimitError,
+  AiPlanUnavailableError,
   AiRateLimitedError,
   runAgentTurn,
   type AgentTurnContext,
@@ -21,6 +23,7 @@ interface FakeDb {
     greeting: string
     tone: string
     instructions: string | null
+    reply_mode?: 'auto' | 'approval' | 'off'
   } | null
   history: { role: string; content: string; created_at: string }[]
   businessName: string | null
@@ -31,6 +34,7 @@ interface FakeDb {
   delivery: Record<string, unknown> | null
   customer: { id: string; name: string } | null
   order: Record<string, unknown> | null
+  topicRules: { rule_type: 'always_handoff' | 'never_discuss'; topic: string }[]
 }
 
 function fakeSupabase(
@@ -96,6 +100,11 @@ function fakeSupabase(
           return db.settings
         case 'ai_messages':
           return db.history
+        case 'ai_topic_rules':
+          return db.topicRules?.filter(r =>
+            (!this.filters.rule_type || r.rule_type === this.filters.rule_type) &&
+            (!this.filters.topic || r.topic.toLowerCase().includes(this.filters.topic.toLowerCase()))
+          ) ?? []
         case 'businesses':
           return db.businessName ? { id: this.filters.id ?? 'b-1', name: db.businessName, slug: null, description: null } : null
         case 'business_profiles':
@@ -148,6 +157,7 @@ const baseDb: FakeDb = {
     greeting: 'Hello!',
     tone: 'friendly',
     instructions: null,
+    reply_mode: 'auto',
   },
   history: [{ role: 'user', content: 'Do you deliver?', created_at: '2026-01-01T00:00:00Z' }],
   businessName: 'Zuma Collections',
@@ -158,6 +168,12 @@ const baseDb: FakeDb = {
   delivery: null,
   customer: null,
   order: null,
+  topicRules: [
+    { rule_type: 'always_handoff', topic: 'refunds' },
+    { rule_type: 'always_handoff', topic: 'complaints' },
+    { rule_type: 'never_discuss', topic: 'politics' },
+    { rule_type: 'never_discuss', topic: 'religion' },
+  ],
 }
 
 function context(overrides: Partial<AgentTurnContext> = {}): AgentTurnContext {
@@ -305,6 +321,58 @@ describe('runAgentTurn orchestration', () => {
     await expect(
       runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
     ).rejects.toThrow(AiRateLimitedError)
+  })
+
+  it('blocks a turn when the plan gate denies it', async () => {
+    const assertPlan = vi.fn(async () => ({
+      allowed: false,
+      resource: 'ai_messages' as const,
+      planCode: 'starter',
+      planName: 'Starter',
+      limit: 3,
+      current: 3,
+      reason: 'limit_reached' as const,
+      message: 'Upgrade to keep chatting.',
+    }))
+    const deps = { ...context().deps, assertPlan }
+
+    await expect(
+      runAgentTurn({ ...context(), deps }, { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' }),
+    ).rejects.toThrow(AiPlanLimitError)
+    expect(assertPlan).toHaveBeenCalledWith(expect.anything(), 'b-1')
+  })
+
+  it('returns a temporary availability error when plan verification fails', async () => {
+    const assertPlan = vi.fn(async () => ({
+      allowed: false,
+      resource: 'ai_messages' as const,
+      planCode: null,
+      planName: null,
+      limit: null,
+      current: 0,
+      reason: 'check_failed' as const,
+      message: 'Plan check unavailable',
+    }))
+    const deps = { ...context().deps, assertPlan }
+
+    const error = await runAgentTurn(
+      { ...context(), deps },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'hi' },
+    ).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(AiPlanUnavailableError)
+    expect(error).toMatchObject({ statusCode: 503, code: 'AI_PLAN_UNAVAILABLE' })
+  })
+
+  it('runs the turn when the plan gate allows it', async () => {
+    const assertPlan = vi.fn(async () => ({ allowed: true, resource: 'ai_messages' as const, planCode: 'starter', planName: 'Starter', limit: 3, current: 1 }))
+    const deps = { ...context().deps, assertPlan }
+
+    const result = await runAgentTurn(
+      { ...context(), deps },
+      { businessId: 'b-1', conversationId: 'conv-1', message: 'Do you deliver?' },
+    )
+    expect(result.response.text).toBeTruthy()
   })
 
   it('retries transient provider failures within the retry budget', async () => {

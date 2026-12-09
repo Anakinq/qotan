@@ -23,6 +23,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 import { processPendingChannelMessages } from '@/lib/channels/ai/bridge'
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
@@ -31,8 +32,10 @@ import { getChannelConnectionByChannel } from '@/lib/channels/connection'
 import { ChannelConnectionError, ChannelVerificationError } from '@/lib/channels/errors'
 import { ingestInboundMessage } from '@/lib/channels/ingest'
 import { getChannel } from '@/lib/channels/registry'
-import { getChannelSecret } from '@/lib/channels/secrets'
+import { getChannelMetaAppSecret, getChannelSecret } from '@/lib/channels/secrets'
 import type { ChannelConnectionLike, ChannelDb, ChannelType } from '@/lib/channels/types'
+import { getOwnerChatLinkByExternal } from '@/lib/owner-chat'
+import { executeOwnerCommand, parseOwnerCommand } from '@/lib/owner-chat/commands'
 
 import { registerConcreteChannelAdapters } from './index'
 import { isMetaChannel, metaPayloadConnectionMismatch, verifyHubChallenge } from './meta/security'
@@ -58,6 +61,14 @@ function assertSupportedWebhookChannel(value: string): ChannelType {
 }
 
 async function resolveConnection(admin: ChannelDb, businessId: string, channel: ChannelType): Promise<ChannelConnectionLike> {
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    throw new ChannelConnectionError(
+      'No channel connection found for this business.',
+      'CHANNEL_CONNECTION_NOT_FOUND',
+      404,
+    )
+  }
+
   const connection = await getChannelConnectionByChannel(admin, businessId, channel)
   if (!connection) {
     throw new ChannelConnectionError(
@@ -94,7 +105,12 @@ export async function handleWebhookPost(
   const channel = assertSupportedWebhookChannel(channelParam)
   const connection = await resolveConnection(admin, businessId, channel)
 
-  const secret = await getChannelSecret(admin, connection.id)
+  // WhatsApp's POST HMAC is signed with Meta's App Secret, not the GET
+  // challenge verify token. Keep the two credentials in separate Vault slots.
+  const secret =
+    channel === 'whatsapp'
+      ? await getChannelMetaAppSecret(admin, connection.id)
+      : await getChannelSecret(admin, connection.id)
   const adapter = getChannel(channel)
 
   let payload
@@ -112,7 +128,7 @@ export async function handleWebhookPost(
     throw error
   }
 
-  const mismatch = metaPayloadConnectionMismatch(channel, payload, connection)
+  const mismatch = isMetaChannel(channel) ? metaPayloadConnectionMismatch(channel, payload, connection) : null
   if (mismatch) {
     await auditRejected(admin, connection, 'tenant_mismatch')
     throw new ChannelConnectionError(mismatch, 'CHANNEL_CONNECTION_MISMATCH', 400)
@@ -126,8 +142,57 @@ export async function handleWebhookPost(
     throw error
   }
 
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    throw new ChannelConnectionError(
+      'No channel connection found for this business.',
+      'CHANNEL_CONNECTION_NOT_FOUND',
+      404,
+    )
+  }
+
   let accepted = 0
   for (const message of messages) {
+    // Check if this is an owner chat message (only for telegram/whatsapp)
+    if ((message.channel === 'telegram' || message.channel === 'whatsapp') && message.text) {
+      const ownerLink = await getOwnerChatLinkByExternal(admin, message.channel, message.senderId)
+      if (ownerLink && ownerLink.businessId === businessId) {
+        // Update last_used_at
+        await admin.from('owner_chat_links').update({ last_used_at: new Date().toISOString() }).eq('id', ownerLink.id)
+
+        // Parse and execute owner command
+        const { command, args } = parseOwnerCommand(message.text)
+        if (command) {
+          const result = await executeOwnerCommand(admin, {
+            command,
+            args,
+            businessId,
+            ownerUserId: ownerLink.ownerUserId,
+            linkId: ownerLink.id,
+            confirmation: false,
+          })
+
+          // Send response back via outbound queue
+          const { enqueueOperatorChannelOutbound } = await import('@/lib/channels/outbound/queue')
+          await enqueueOperatorChannelOutbound(admin, {
+            businessId,
+            channelConnectionId: ownerLink.channelConnectionId,
+            channel: ownerLink.channel,
+            channelIdentityId: ownerLink.channelIdentityId,
+            conversationId: '', // Will be resolved by the queue
+            clientMessageId: crypto.randomUUID(),
+            messageType: 'text',
+            text: result.text,
+          })
+
+          // If command requires confirmation, don't count as accepted for AI processing
+          if (!result.requiresConfirmation) {
+            accepted += 1
+          }
+          continue
+        }
+      }
+    }
+
     const result = await ingestInboundMessage(admin, { businessId, message })
     if (result.status === 'accepted') {
       accepted += 1

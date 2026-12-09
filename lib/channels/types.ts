@@ -16,6 +16,7 @@ export type ChannelType =
   | 'x'
   | 'tiktok'
   | 'email'
+  | 'whapi'
 
 export type ChannelMessageType =
   | 'text'
@@ -129,8 +130,9 @@ export interface WebhookPayload {
 
 /**
  * The generic channel adapter contract. 4.4A defines the interface only —
- * concrete providers are registered in 4.4B. For inbound paths `secret` is the
- * connection's decrypted Vault webhook secret (null when none is configured);
+ * concrete providers are registered in 4.4B. For inbound paths `secret` is
+ * the channel's decrypted Vault credential (WhatsApp Meta App Secret for
+ * signed POSTs, otherwise its webhook secret; null when not configured);
  * the 4.4D outbound bridge passes the connection's decrypted Vault OUTBOUND
  * credential instead (bot token for Telegram, page/IG user access token for
  * Meta channels). The adapter never has access to anything else.
@@ -154,6 +156,8 @@ export interface ChannelConnectionLike {
   enabled: boolean
   configMetadata: Record<string, unknown>
   webhookSecretId: string | null
+  /** Vault reference for the Meta App Secret used to verify signed POSTs. */
+  metaAppSecretId?: string | null
   /** Vault secret reference for the OUTBOUND credential (Phase 4.4D). */
   outboundSecretId?: string | null
   /** Per-direction control (Phase 4.4F). Defaults to true. */

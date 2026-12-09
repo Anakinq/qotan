@@ -8,10 +8,29 @@
  */
 
 import OpenAI from 'openai'
-import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions'
 
-import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult, type AiStreamChunk } from '@/lib/ai/types'
+import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult, type AiStreamChunk, type AiToolCall } from '@/lib/ai/types'
 import type { AiModelConfig } from '@/lib/ai/config'
+
+interface RawToolCall {
+  id?: string
+  type?: string
+  function?: { name?: string; arguments?: string | object }
+}
+
+function mapToolCalls(raw: unknown[] | undefined): AiToolCall[] | undefined {
+  if (!raw || raw.length === 0) return undefined
+  return raw
+    .filter((tc): tc is RawToolCall => tc !== null && typeof tc === 'object' && 'function' in tc && (tc as RawToolCall).type === 'function')
+    .map((tc) => ({
+      id: tc.id ?? '',
+      type: 'function' as const,
+      function: {
+        name: tc.function?.name ?? '',
+        arguments: typeof tc.function?.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function?.arguments ?? {}),
+      },
+    }))
+}
 
 export class OpenAiProvider implements AiProvider {
   readonly name: string
@@ -37,105 +56,150 @@ export class OpenAiProvider implements AiProvider {
     const startedAt = Date.now()
 
     try {
-      const completion = await this.client.chat.completions.create(
-        {
-          model: request.model,
-          messages: request.messages as ChatCompletionMessageParam[],
-          temperature: request.temperature ?? this.defaults.temperature,
-          max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens,
-        },
-        {
-          timeout: request.timeoutMs ?? this.defaults.timeoutMs,
-          maxRetries: this.defaults.retryCount,
-        },
-      )
+      const params: Record<string, unknown> = {
+        model: request.model,
+        messages: request.messages,
+        temperature: request.temperature ?? this.defaults.temperature,
+        ...(this.name === 'gemini'
+          ? { max_tokens: request.maxTokens ?? this.defaults.maxTokens }
+          : { max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens }),
+      }
+
+      if (request.tools && request.tools.length > 0) {
+        params.tools = request.tools
+        if (request.tool_choice) params.tool_choice = request.tool_choice
+      }
+
+      const completion = await this.client.chat.completions.create(params as any, {
+        timeout: request.timeoutMs ?? this.defaults.timeoutMs,
+        maxRetries: this.defaults.retryCount,
+      })
 
       const latencyMs = Date.now() - startedAt
+      const resolved = completion as { choices: Array<{ message?: { content?: string | null; tool_calls?: unknown[] } }>; model: string; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null }
+      const message = resolved.choices[0]?.message
 
       return {
-        text: completion.choices[0]?.message?.content ?? '',
-        model: completion.model,
-        usage: completion.usage
+        text: message?.content ?? '',
+        model: resolved.model,
+        provider: this.name,
+        usage: resolved.usage
           ? {
-              promptTokens: completion.usage.prompt_tokens,
-              completionTokens: completion.usage.completion_tokens,
-              totalTokens: completion.usage.total_tokens,
+              promptTokens: resolved.usage.prompt_tokens,
+              completionTokens: resolved.usage.completion_tokens,
+              totalTokens: resolved.usage.total_tokens,
             }
           : null,
         latencyMs,
+        toolCalls: mapToolCalls(message?.tool_calls as unknown[] | undefined),
       }
     } catch (error) {
-      throw mapOpenAiError(error)
+      throw mapOpenAiError(error, this.name)
     }
   }
 
   async *generateStream(request: AiGenerateRequest, signal?: AbortSignal): AsyncGenerator<AiStreamChunk> {
     try {
-      const stream = await this.client.chat.completions.create(
-        {
-          model: request.model,
-          messages: request.messages as ChatCompletionMessageParam[],
-          temperature: request.temperature ?? this.defaults.temperature,
-          max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens,
-          stream: true,
-        },
-        {
-          timeout: request.timeoutMs ?? this.defaults.timeoutMs,
-          maxRetries: this.defaults.retryCount,
-          signal,
-        },
-      )
+      const params: Record<string, unknown> = {
+        model: request.model,
+        messages: request.messages,
+        temperature: request.temperature ?? this.defaults.temperature,
+        ...(this.name === 'gemini'
+          ? { max_tokens: request.maxTokens ?? this.defaults.maxTokens }
+          : { max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens }),
+        stream: true,
+        stream_options: { include_usage: true },
+      }
+
+      if (request.tools && request.tools.length > 0) {
+        params.tools = request.tools
+        if (request.tool_choice) params.tool_choice = request.tool_choice
+      }
+
+      const stream = await this.client.chat.completions.create(params as any, {
+        timeout: request.timeoutMs ?? this.defaults.timeoutMs,
+        maxRetries: this.defaults.retryCount,
+        signal,
+      }) as unknown as AsyncIterable<{ choices: Array<{ delta?: { content?: string | null; tool_calls?: unknown[] } }>; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null }>
+
+      const toolCallsMap = new Map<number, { id: string; name: string; arguments: string }>()
 
       for await (const chunk of stream) {
         if (signal?.aborted) break
-        const text = chunk.choices[0]?.delta?.content ?? ''
+        const delta = chunk.choices[0]?.delta
+
+        const text = delta?.content ?? ''
         if (text) yield { text, done: false }
+
+        if (delta?.tool_calls) {
+          for (const tc of delta.tool_calls as Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>) {
+            const idx = tc.index ?? 0
+            if (!toolCallsMap.has(idx)) {
+              toolCallsMap.set(idx, { id: tc.id ?? `call_${idx}`, name: '', arguments: '' })
+            }
+            const existing = toolCallsMap.get(idx)!
+            if (tc.id) existing.id = tc.id
+            if (tc.function?.name) existing.name = tc.function.name
+            if (tc.function?.arguments) existing.arguments += tc.function.arguments
+          }
+        }
       }
+
+      if (toolCallsMap.size > 0) {
+        const toolCalls: AiToolCall[] = Array.from(toolCallsMap.values()).map((tc) => ({
+          id: tc.id,
+          type: 'function' as const,
+          function: { name: tc.name, arguments: tc.arguments },
+        }))
+        yield { text: '', done: false, toolCalls }
+      }
+
       yield { text: '', done: true }
     } catch (error) {
-      throw mapOpenAiError(error)
+      throw mapOpenAiError(error, this.name)
     }
   }
 }
 
-export function mapOpenAiError(error: unknown): AiProviderError {
+export function mapOpenAiError(error: unknown, providerName = 'openai'): AiProviderError {
+  const providerLabel = providerName === 'openrouter' ? 'OpenRouter' : providerName === 'gemini' ? 'Gemini' : 'OpenAI'
   if (error instanceof OpenAI.APIConnectionTimeoutError) {
-    return new AiProviderError('timeout', 'OpenAI request timed out', { cause: error })
+    return new AiProviderError('timeout', `${providerLabel} request timed out`, { cause: error })
   }
 
   if (error instanceof OpenAI.APIUserAbortError) {
-    return new AiProviderError('timeout', 'OpenAI request aborted', { cause: error })
+    return new AiProviderError('timeout', `${providerLabel} request aborted`, { cause: error })
   }
 
   if (error instanceof OpenAI.APIConnectionError) {
-    return new AiProviderError('unavailable', 'OpenAI connection failed', { cause: error, retryable: true })
+    return new AiProviderError('unavailable', `${providerLabel} connection failed`, { cause: error, retryable: true })
   }
 
   if (error instanceof OpenAI.AuthenticationError || error instanceof OpenAI.PermissionDeniedError) {
-    return new AiProviderError('configuration', 'OpenAI rejected the configured API key', { cause: error, retryable: false })
+    return new AiProviderError('configuration', `${providerLabel} rejected the configured API key`, { cause: error, retryable: false })
   }
 
   if (error instanceof OpenAI.RateLimitError) {
-    return new AiProviderError('rate_limit', 'OpenAI rate limit reached', { cause: error, retryable: true })
+    return new AiProviderError('rate_limit', `${providerLabel} rate limit reached`, { cause: error, retryable: true })
   }
 
   if (error instanceof OpenAI.InternalServerError) {
-    return new AiProviderError('unavailable', 'OpenAI server error', { cause: error, retryable: true })
+    return new AiProviderError('unavailable', `${providerLabel} server error`, { cause: error, retryable: true })
   }
 
   if (error instanceof OpenAI.BadRequestError || error instanceof OpenAI.UnprocessableEntityError) {
-    return new AiProviderError('invalid_request', 'OpenAI rejected the request payload', { cause: error, retryable: false })
+    return new AiProviderError('invalid_request', `${providerLabel} rejected the request payload`, { cause: error, retryable: false })
   }
 
   if (error instanceof OpenAI.APIError) {
     const status = error.status
     if (status === 429) {
-      return new AiProviderError('rate_limit', 'OpenAI rate limit reached', { cause: error, retryable: true })
+      return new AiProviderError('rate_limit', `${providerLabel} rate limit reached`, { cause: error, retryable: true })
     }
     if (status && status >= 500) {
-      return new AiProviderError('unavailable', 'OpenAI server error', { cause: error, retryable: true })
+      return new AiProviderError('unavailable', `${providerLabel} server error`, { cause: error, retryable: true })
     }
   }
 
-  return new AiProviderError('internal', 'OpenAI request failed unexpectedly', { cause: error, retryable: false })
+  return new AiProviderError('internal', `${providerLabel} request failed unexpectedly`, { cause: error, retryable: false })
 }

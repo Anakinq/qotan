@@ -28,6 +28,7 @@ interface ChannelRow {
   healthStatus: 'healthy' | 'degraded' | 'error' | 'unknown'
   lastHealthCheckAt: string | null
   webhookSecretId: string | null
+  metaAppSecretId: string | null
   outboundSecretId: string | null
   lastError: string | null
   lastErrorAt: string | null
@@ -41,6 +42,7 @@ interface WebhookRegisterResult {
   channel: ChannelType
   webhookUrl: string
   secretConfigured: boolean
+  metaAppSecretConfigured?: boolean
   details?: string
 }
 
@@ -53,6 +55,7 @@ const CHANNEL_LABELS: Record<ChannelType, string> = {
   x: 'X (Twitter)',
   tiktok: 'TikTok',
   email: 'Email',
+  whapi: 'WhatsApp (Whapi)',
 }
 
 export function IntegrationsPanel({ businessId, role }: { businessId: string; role?: BusinessRole }) {
@@ -65,6 +68,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
   const [newChannel, setNewChannel] = useState<ChannelType>('whatsapp')
   const [newDisplayName, setNewDisplayName] = useState('')
   const [inboundSecret, setInboundSecret] = useState('')
+  const [metaAppSecret, setMetaAppSecret] = useState('')
   const [outboundSecret, setOutboundSecret] = useState('')
   const [externalAccountId, setExternalAccountId] = useState('')
   const [webhookResult, setWebhookResult] = useState<WebhookRegisterResult | null>(null)
@@ -128,6 +132,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             inboundSecret: inboundSecret.trim() || null,
+            metaAppSecret: metaAppSecret.trim() || null,
             outboundSecret: outboundSecret.trim() || null,
           }),
         },
@@ -138,6 +143,7 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
         return false
       }
       setInboundSecret('')
+      setMetaAppSecret('')
       setOutboundSecret('')
       return true
     })
@@ -332,9 +338,17 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                 <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-muted-foreground">
                     <span>
-                      Inbound secret:{' '}
+                      {channel.channel === 'whatsapp' ? 'Meta verify token:' : 'Inbound secret:'}{' '}
                       <span className="font-semibold text-success">{channel.webhookSecretId ? 'stored' : 'not set'}</span>
                     </span>
+                    {channel.channel === 'whatsapp' && (
+                      <span>
+                        Meta App Secret:{' '}
+                        <span className="font-semibold text-success">
+                          {channel.metaAppSecretId ? 'stored' : 'not set'}
+                        </span>
+                      </span>
+                    )}
                     <span>
                       Outbound credential:{' '}
                       <span className="font-semibold text-success">
@@ -410,10 +424,24 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                         type="password"
                         value={inboundSecret}
                         onChange={(e) => setInboundSecret(e.target.value)}
-                        placeholder="Webhook secret (verifies inbound delivery)"
+                        placeholder={
+                          channel.channel === 'whatsapp'
+                            ? 'Meta webhook verify token (GET challenge)'
+                            : 'Webhook secret (verifies inbound delivery)'
+                        }
                         autoComplete="new-password"
                         className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
                       />
+                      {channel.channel === 'whatsapp' && (
+                        <input
+                          type="password"
+                          value={metaAppSecret}
+                          onChange={(e) => setMetaAppSecret(e.target.value)}
+                          placeholder="Meta App Secret (POST signature)"
+                          autoComplete="new-password"
+                          className="rounded-md border border-border px-3 py-2 text-xs outline-none focus:border-ring"
+                        />
+                      )}
                       <input
                         type="password"
                         value={outboundSecret}
@@ -478,8 +506,14 @@ export function IntegrationsPanel({ businessId, role }: { businessId: string; ro
                         <p className="mt-1 break-all text-muted-foreground">{webhookResult.webhookUrl}</p>
                         {webhookResult.details && <p className="mt-1 text-muted-foreground">{webhookResult.details}</p>}
                         <p className="mt-1 text-success">
-                          Verify token {webhookResult.secretConfigured ? 'configured (Vault secret).' : 'missing — store an inbound secret first.'}
+                          {channel.channel === 'whatsapp' ? 'Verify token' : 'Webhook secret'}{' '}
+                          {webhookResult.secretConfigured ? 'configured (Vault secret).' : 'missing — store an inbound secret first.'}
                         </p>
+                        {channel.channel === 'whatsapp' && (
+                          <p className="mt-1 text-success">
+                            Meta App Secret {webhookResult.metaAppSecretConfigured ? 'configured (Vault secret).' : 'missing — POST signatures will be rejected until stored.'}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

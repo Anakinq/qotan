@@ -308,6 +308,15 @@ export const paymentInfoSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required' })
 
+export const paystackSettingsSchema = z.object({
+  secretKey: z
+    .string()
+    .trim()
+    .min(8, 'Enter your Paystack secret key')
+    .max(255, 'That key looks too long')
+    .regex(/^sk_/, 'Paystack secret keys start with "sk_"'),
+})
+
 export const faqCreateSchema = z.object({
   question: z.string().trim().min(1, 'Question is required').max(500),
   answer: z.string().trim().min(1, 'Answer is required').max(5000),
@@ -389,6 +398,7 @@ export const channelTypeSchema = z.enum([
   'x',
   'tiktok',
   'email',
+  'whapi',
 ])
 
 export const aiConversationCreateSchema = z.object({
@@ -460,10 +470,14 @@ const channelSecretField = z.string().trim().min(1, 'Secret cannot be empty').ma
 export const channelSecretsWriteSchema = z
   .object({
     inboundSecret: channelSecretField.nullable().optional(),
+    metaAppSecret: channelSecretField.nullable().optional(),
     outboundSecret: channelSecretField.nullable().optional(),
   })
   .refine(
-    (value) => value.inboundSecret !== undefined || value.outboundSecret !== undefined,
+    (value) =>
+      value.inboundSecret !== undefined ||
+      value.metaAppSecret !== undefined ||
+      value.outboundSecret !== undefined,
     { message: 'At least one secret is required' },
   )
 

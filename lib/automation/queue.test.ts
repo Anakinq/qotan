@@ -51,7 +51,11 @@ class FakeChain {
     return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'eq', val }], this.ltFilters, this.orderBy, this.limitCount, this.mode, this.patchData)
   }
 
-  not(col: string, op: string, _val: unknown) {
+  is(col: string, val: unknown) {
+    return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'is', val }], this.ltFilters, this.orderBy, this.limitCount, this.mode, this.patchData)
+  }
+
+  not(col: string, _op: string, _val: unknown) {
     // Simplified: .not(col, 'is', null) means col is not null
     return new FakeChain(this.db, this.table, [...this.filters, { col, op: 'not_is_null', val: null }], this.ltFilters, this.orderBy, this.limitCount, this.mode, this.patchData)
   }
@@ -106,6 +110,7 @@ class FakeChain {
     const matched = rows.filter((r) => {
       for (const f of this.filters) {
         if (f.op === 'eq' && r[f.col] !== f.val) return false
+        if (f.op === 'is' && r[f.col] !== f.val) return false
         if (f.op === 'not_is_null' && (r[f.col] === null || r[f.col] === undefined)) return false
       }
       for (const f of this.ltFilters) {
@@ -141,6 +146,14 @@ class FakeChain {
 }
 
 function createFakeSupabase(db: FakeTable) {
+  if (!db.businesses) {
+    const businessIds = new Set(
+      Object.values(db).flatMap((rows) =>
+        rows.map((row) => (row as Record<string, unknown>).business_id).filter((id): id is string => typeof id === 'string'),
+      ),
+    )
+    db.businesses = [...businessIds].map((id) => ({ id, deleted_at: null }))
+  }
   return {
     from: (table: string) => new FakeChain(db, table),
     rpc: () => ({ single: () => ({ data: null, error: { message: 'rpc not implemented', code: 'PGRST000' } }), data: null, error: null }),
@@ -223,6 +236,34 @@ describe('sweepAutomationQueue', () => {
     const run = db.automation_runs[0] as Record<string, unknown>
     expect(run.status).toBe('failed')
   })
+
+  it('does not claim queued work for a tombstoned workspace', async () => {
+    const db: FakeTable = {
+      businesses: [{ id: 'b1', deleted_at: '2026-01-01T00:00:00.000Z' }],
+      automation_rules: [{
+        id: 'rule-1',
+        business_id: 'b1',
+        name: 'Staff notify',
+        actions: [{ type: 'notify_staff', params: { title: 'Hello', message: 'World' } }],
+      }],
+      automation_runs: [{
+        id: 'run-1',
+        business_id: 'b1',
+        rule_id: 'rule-1',
+        trigger_type: 'order.created',
+        trigger_event_id: 'e1',
+        status: 'queued',
+        attempt_count: 0,
+        claimed_at: null,
+        idempotency_key: 'key-1',
+      }],
+    }
+
+    const result = await sweepAutomationQueue(createFakeSupabase(db), 10)
+
+    expect(result.processed).toBe(0)
+    expect((db.automation_runs[0] as Record<string, unknown>).status).toBe('queued')
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -284,5 +325,29 @@ describe('sweepScheduledRules', () => {
     const result = await sweepScheduledRules(createFakeSupabase(db))
     expect(result.dispatched).toBe(0)
     expect(result.rules[0].status).toBe('skipped')
+  })
+
+  it('does not dispatch scheduled rules for a tombstoned workspace', async () => {
+    const past = new Date(Date.now() - 60000).toISOString()
+    const db: FakeTable = {
+      businesses: [{ id: 'b1', deleted_at: '2026-01-01T00:00:00.000Z' }],
+      automation_rules: [{
+        id: 'rule-s1',
+        business_id: 'b1',
+        name: 'Daily report',
+        trigger_type: 'scheduled_time_reached',
+        actions: [],
+        status: 'active',
+        schedule: { time_of_day: '09:00', timezone: 'UTC' },
+        next_run_at: past,
+      }],
+      automation_runs: [],
+    }
+
+    const result = await sweepScheduledRules(createFakeSupabase(db))
+
+    expect(result.dispatched).toBe(0)
+    expect(result.rules[0]).toMatchObject({ status: 'skipped', error: 'Business workspace is unavailable.' })
+    expect((db.automation_rules[0] as Record<string, unknown>).next_run_at).toBe(past)
   })
 })

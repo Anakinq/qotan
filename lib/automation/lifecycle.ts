@@ -167,8 +167,6 @@ export function computeNextRunAt(
   schedule: AutomationSchedule,
   firedAt: Date,
 ): Date | null {
-  const tz = schedule.timezone ?? 'UTC'
-
   if (schedule.interval_hours && schedule.interval_hours > 0) {
     return new Date(firedAt.getTime() + schedule.interval_hours * 60 * 60 * 1000)
   }

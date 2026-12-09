@@ -12,6 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { dispatchTriggerEvent } from './dispatch'
 import { computeNextRunAt } from './lifecycle'
 import type { TriggerType, AutomationSchedule } from './types'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -61,6 +62,16 @@ export async function sweepScheduledRules(
 
   for (const rule of rules as ScheduledRule[]) {
     try {
+      if (!(await isBusinessAvailable(supabase, rule.business_id))) {
+        result.rules.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          status: 'skipped',
+          error: 'Business workspace is unavailable.',
+        })
+        continue
+      }
+
       const schedule = rule.schedule
       if (!schedule) {
         result.rules.push({
@@ -72,7 +83,7 @@ export async function sweepScheduledRules(
         continue
       }
 
-      const dispatchResult = await dispatchTriggerEvent({
+      await dispatchTriggerEvent({
         supabase,
         businessId: rule.business_id,
         triggerType: 'scheduled_time_reached' as TriggerType,

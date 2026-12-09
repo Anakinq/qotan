@@ -21,9 +21,10 @@ import { writeAuditLog } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
 import { applyKnowledgeProposal } from './applicator'
-import { parseTeachingInstruction } from './parser'
+import { parseTeachingInstruction, teachingNeedsConversationContext } from './parser'
 import type { KnowledgeProposal, ParsedTeachingInstruction, TeachContext, TeachResult } from './types'
 import { validateProposalForConfirmation, validateTeachingInstruction } from './validator'
+import { resolveProductReference, rewriteProductReference } from './product-reference'
 
 // =============================================================================
 // Service Functions
@@ -38,6 +39,34 @@ export async function createKnowledgeProposal(
   message: string,
 ): Promise<TeachResult> {
   const { supabase, businessId, userId, conversationId } = ctx
+  let instructionMessage = message
+
+  if (teachingNeedsConversationContext(message)) {
+    const { data: products, error } = await supabase
+      .from('products')
+      .select('id, name')
+      .eq('business_id', businessId)
+      .eq('status', 'active')
+      .order('name', { ascending: true })
+      .limit(100)
+    if (error) {
+      logger.error('Product reference lookup failed', { businessId, error: error.message })
+      return { ok: false, error: 'I could not check the current product catalog. Please try again.', code: 'VALIDATION_FAILED' }
+    }
+
+    const reference = resolveProductReference(message, ctx.conversationContext ?? [], products ?? [])
+    if (reference.kind === 'ambiguous') {
+      return {
+        ok: false,
+        error: `Which product do you mean: ${reference.products.map((product) => product.name).join(', ')}?`,
+        code: 'AMBIGUOUS_INSTRUCTION',
+      }
+    }
+    if (reference.kind === 'unresolved') {
+      return { ok: false, error: 'Which product are you referring to?', code: 'AMBIGUOUS_INSTRUCTION' }
+    }
+    instructionMessage = rewriteProductReference(message, reference.product.name)
+  }
 
   // Get AI provider for instruction parsing via the gateway
   const { createGateway } = await import('@/lib/ai/gateway')
@@ -48,12 +77,15 @@ export async function createKnowledgeProposal(
   // Step 1: Parse natural language instruction — try deterministic fallback even if provider not configured
   let parseResult: Awaited<ReturnType<typeof parseTeachingInstruction>>
   if (!provider || !provider.available) {
+    if (teachingNeedsConversationContext(instructionMessage)) {
+      return { ok: false, error: 'I can add that, but I need the item name and its price. What should I record?', code: 'AMBIGUOUS_INSTRUCTION' }
+    }
     const { deterministicParseForService } = await import('./parser')
-    const fallback = deterministicParseForService(message)
+    const fallback = deterministicParseForService(instructionMessage)
     if (fallback) parseResult = fallback
     else return { ok: false, error: 'AI provider not configured and instruction requires AI interpretation. Please configure OPENAI_API_KEY or try a simpler command like "We sell 10kg rice for ₦18000".', code: 'INVALID_INSTRUCTION' }
   } else {
-    parseResult = await parseTeachingInstruction(message, provider, modelConfig.model)
+    parseResult = await parseTeachingInstruction(instructionMessage, provider, modelConfig.model, ctx.conversationContext)
   }
   if (!parseResult.ok) {
     return { ok: false, error: parseResult.error, code: parseResult.code }
@@ -101,6 +133,59 @@ export async function createKnowledgeProposal(
   return { ok: true, proposal, message: confirmationMessage }
 }
 
+export async function retargetPendingProductProposal(
+  ctx: Pick<TeachContext, 'supabase' | 'businessId'>,
+  proposalId: string,
+  product: { id: string; name: string; price?: number | null; currency?: string | null },
+): Promise<{ ok: boolean; message: string }> {
+  const { data, error } = await ctx.supabase
+    .from('knowledge_proposals')
+    .select('*')
+    .eq('id', proposalId)
+    .eq('business_id', ctx.businessId)
+    .eq('status', 'pending')
+    .maybeSingle()
+  if (error || !data) return { ok: false, message: 'That proposal is no longer pending. Please start a new request.' }
+
+  const proposal = data as KnowledgeProposal
+  if (new Date(proposal.expires_at).getTime() <= Date.now()) {
+    await ctx.supabase
+      .from('knowledge_proposals')
+      .update({ status: 'expired' })
+      .eq('id', proposalId)
+      .eq('business_id', ctx.businessId)
+      .eq('status', 'pending')
+    return { ok: false, message: 'That proposal has expired. Please start a new request.' }
+  }
+  if (!['products', 'prices'].includes(proposal.knowledge_area) || proposal.operation === 'create') {
+    return { ok: false, message: 'That clarification does not match the pending change. Please state the change again.' }
+  }
+
+  const currentData: Record<string, unknown> = {
+    id: product.id,
+    name: product.name,
+    price: product.price ?? null,
+    currency: product.currency ?? 'NGN',
+  }
+  const { data: updated, error: updateError } = await ctx.supabase
+    .from('knowledge_proposals')
+    .update({ target_id: product.id, target_name: product.name, current_data: currentData })
+    .eq('id', proposalId)
+    .eq('business_id', ctx.businessId)
+    .eq('status', 'pending')
+    .select('id')
+    .maybeSingle()
+  if (updateError || !updated) return { ok: false, message: 'The pending change was updated by another request. Please review it again.' }
+
+  const requestedPrice = proposal.proposed_data.price
+  const requestedPriceText = requestedPrice === undefined ? '' : ` Proposed price: ₦${Number(requestedPrice).toLocaleString()}.`
+  const currentPriceText = product.price == null ? '' : ` Current database price: ₦${Number(product.price).toLocaleString()}.`
+  return {
+    ok: true,
+    message: `I updated the existing pending change to refer to ${product.name}.${currentPriceText}${requestedPriceText} Should I save this change?`,
+  }
+}
+
 /**
  * Confirm a pending knowledge proposal.
  * Re-validates and applies the mutation.
@@ -136,6 +221,7 @@ export async function confirmKnowledgeProposal(
       .update({ status: 'expired' })
       .eq('id', proposalId)
       .eq('business_id', businessId)
+      .eq('status', 'pending')
 
     return { ok: false, error: 'Proposal has expired', code: 'PROPOSAL_EXPIRED' }
   }
@@ -147,7 +233,7 @@ export async function confirmKnowledgeProposal(
   }
 
   // Step 5: Mark as confirmed
-  const { error: updateError } = await supabase
+  const { data: claimedProposal, error: updateError } = await supabase
     .from('knowledge_proposals')
     .update({
       status: 'confirmed',
@@ -156,14 +242,17 @@ export async function confirmKnowledgeProposal(
     })
     .eq('id', proposalId)
     .eq('business_id', businessId)
+    .eq('status', 'pending')
+    .select('*')
+    .maybeSingle()
 
-  if (updateError) {
-    logger.error('Failed to confirm proposal', { proposalId, businessId, error: updateError.message })
-    return { ok: false, error: 'Failed to confirm proposal', code: 'PROPOSAL_NOT_FOUND' }
+  if (updateError || !claimedProposal) {
+    if (updateError) logger.error('Failed to confirm proposal', { proposalId, businessId, error: updateError.message })
+    return { ok: false, error: 'This proposal has already been confirmed or is no longer pending.', code: 'PROPOSAL_NOT_PENDING' }
   }
 
   // Step 6: Apply the mutation
-  const applicationResult = await applyKnowledgeProposal(admin, proposal as KnowledgeProposal, userId)
+  const applicationResult = await applyKnowledgeProposal(admin, claimedProposal as KnowledgeProposal, userId)
 
   // Step 7: Update proposal status based on application result
   if (applicationResult.success) {
@@ -176,6 +265,7 @@ export async function confirmKnowledgeProposal(
       })
       .eq('id', proposalId)
       .eq('business_id', businessId)
+      .eq('status', 'applying')
 
     // Record audit log
     await writeAuditLog({
@@ -202,6 +292,7 @@ export async function confirmKnowledgeProposal(
       })
       .eq('id', proposalId)
       .eq('business_id', businessId)
+      .eq('status', 'applying')
 
     return {
       ok: false,

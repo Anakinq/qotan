@@ -1,43 +1,44 @@
+import Link from 'next/link'
+
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { Surface } from '@/components/ui/surface'
+import { getPlatformSystemChecks } from '@/lib/platform/system-health'
 
 export const dynamic = 'force-dynamic'
 
 export default async function SystemPage() {
   const admin = createAdminSupabaseClient()
-  const checks: Array<{ name: string; ok: boolean; detail: string }> = []
-  try {
-    await admin.from('businesses').select('id').limit(1)
-    checks.push({ name: 'Database', ok: true, detail: 'businesses query succeeded' })
-  } catch (e) { checks.push({ name: 'Database', ok: false, detail: String(e) }) }
-  // AI provider check (env only, never expose key)
-  const provider = process.env.AI_PROVIDER ?? process.env.OPENAI_MODEL ?? 'unknown'
-  const hasKey = !!(process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY)
-  checks.push({ name: 'AI Provider', ok: hasKey, detail: hasKey ? `provider: ${provider} (key masked)` : 'No OPENAI/OPENROUTER key configured' })
-  // Recent errors from audit?
-  const { data: recentAu } = await admin.from('platform_audit_logs').select('id').limit(1)
-  checks.push({ name: 'Audit log', ok: true, detail: `most recent audit exists: ${!!recentAu?.length}` })
-  // Cron health (check automation_runs pending stale > 1h)
-  let stale = 0
-  try {
-    const r = await admin.from('automation_runs' as unknown as string).select('id,created_at').eq('status','pending' as unknown as string).limit(20)
-    stale = (r as { data: Array<{ created_at: string }> }).data?.filter(d=> new Date(d.created_at) < new Date(Date.now()-3600000)).length ?? 0
-  } catch {}
-  checks.push({ name: 'Automation queue', ok: stale===0, detail: stale ? `${stale} stale pending runs` : 'No stale pending runs' })
+  const checks = await getPlatformSystemChecks(admin)
+  const statusClass = {
+    healthy: 'border-green-200 bg-green-50 text-green-900',
+    warning: 'border-amber-200 bg-amber-50 text-amber-950',
+    unavailable: 'border-red-200 bg-red-50 text-red-900',
+  } as const
+
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">System Health</h1>
+      <div>
+        <h1 className="text-xl font-semibold">System readiness</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          These checks cover database reachability, provider configuration, audit storage, and stuck automation runs.
+          Provider configuration is not a live provider connection test.
+        </p>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {checks.map(c=> (
-          <div key={c.name} className={`rounded border p-4 ${c.ok?'bg-green-50 border-green-200':'bg-red-50 border-red-200'}`}>
-            <p className="text-sm font-semibold">{c.name} {c.ok ? '✓' : '✕'}</p>
-            <p className="text-xs text-muted-foreground">{c.detail}</p>
+        {checks.map((check) => (
+          <div key={check.name} className={`rounded border p-4 ${statusClass[check.status]}`}>
+            <p className="text-sm font-semibold">{check.name}: {check.status}</p>
+            <p className="mt-1 text-xs">{check.detail}</p>
           </div>
         ))}
       </div>
       <Surface className="p-4">
-        <h3 className="text-sm font-semibold">Recent platform errors (from logs)</h3>
-        <p className="mt-2 text-xs text-muted-foreground">Server errors are logged via lib/logger with correlation IDs. Check Vercel logs for x-qotan-request-id.</p>
+        <h2 className="text-sm font-semibold">Recovery notes</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+          <li>For provider failures, use the business AI diagnostics connection test and review the configured fallback chain.</li>
+          <li>For stale automation runs, inspect recent runs in <Link className="text-primary underline" href="/owner/automations">Automations</Link> before retrying them.</li>
+          <li>For database or audit errors, check deployment logs using the request correlation ID; this page never displays secret values.</li>
+        </ul>
       </Surface>
     </div>
   )

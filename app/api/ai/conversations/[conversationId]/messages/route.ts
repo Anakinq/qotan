@@ -5,6 +5,8 @@ import { requireBusinessAccess, isProtectedContext } from '@/lib/auth/route-prot
 import {
   AiDisabledError,
   AiNotConfiguredError,
+  AiPlanLimitError,
+  AiPlanUnavailableError,
   AiRateLimitedError,
   generateAgentResponse,
 } from '@/lib/ai/service'
@@ -109,6 +111,7 @@ export async function POST(request: Request) {
       conversationId,
       message: parsed.data.content,
       uiContext,
+      userId: auth.userId,
     })
 
     logger.info('AI chat message sent', {
@@ -138,7 +141,13 @@ export async function POST(request: Request) {
   } catch (err) {
     logger.error('Send AI message error', { requestId, error: err instanceof Error ? err.message : 'Unknown error' })
 
-    if (err instanceof AiNotConfiguredError || err instanceof AiDisabledError || err instanceof AiRateLimitedError) {
+    if (
+      err instanceof AiNotConfiguredError ||
+      err instanceof AiDisabledError ||
+      err instanceof AiPlanLimitError ||
+      err instanceof AiPlanUnavailableError ||
+      err instanceof AiRateLimitedError
+    ) {
       const response: Record<string, unknown> = { error: err.message }
       if (err instanceof AiRateLimitedError) {
         response.retryAfterSeconds = err.retryAfterSeconds

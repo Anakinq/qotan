@@ -8,6 +8,7 @@
 
 import { logger } from '@/lib/logger'
 import { registerConcreteChannelAdapters } from '@/lib/channels/providers'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 import { processPendingPublications, enqueuePublication } from './publishing'
 import { transitionContentStatus } from './content'
 import type { ContentStatus, MarketingChannel } from './types'
@@ -201,7 +202,16 @@ export interface MarketingSweepResult {
 export async function runMarketingSweep(supabase: any): Promise<MarketingSweepResult> {
   registerConcreteChannelAdapters()
 
-  const businessIds = await findPendingMarketingBusinesses(supabase)
+  const discoveredBusinessIds = await findPendingMarketingBusinesses(supabase)
+  const availableBusinesses = await Promise.all(
+    discoveredBusinessIds.map(async (businessId) => ({
+      businessId,
+      available: await isBusinessAvailable(supabase, businessId),
+    })),
+  )
+  const businessIds = availableBusinesses
+    .filter(({ available }) => available)
+    .map(({ businessId }) => businessId)
   let scheduledProcessed = 0
   let publicationsProcessed = 0
   let publicationsSent = 0

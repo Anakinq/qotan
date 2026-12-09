@@ -85,7 +85,7 @@ function seedDb(): FakeDatabase {
 }
 
 function rpcHandler() {
-  return (name: string, args: Record<string, unknown>) => {
+  return (name: string, _args: Record<string, unknown>) => {
     if (name === 'is_business_open') {
       return { data: { ok: true, open: true, timezone: 'Africa/Lagos', day_of_week: 3, local_time: '12:00', day_closed: false }, error: null }
     }

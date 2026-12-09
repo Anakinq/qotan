@@ -247,4 +247,94 @@ describe('retrieveBusinessContext', () => {
     const context = await retrieveBusinessContext({ supabase: supabase as never, businessId: business.id, query: 'hello', now })
     expect(context.currentTimeIso).toBe('2026-08-14T12:00:00.000Z')
   })
+
+  it('returns businessStateSummary for any intent when isManager is true', async () => {
+    const supabase = makeSupabase({
+      businesses: businessRow(),
+      tables: {
+        ...baseTables,
+        business_profiles: [{ id: 'prof1' }],
+        business_hours: [{ id: 'h1' }],
+        business_delivery: [{ id: 'd1' }],
+        business_payment_info: [{ id: 'p1' }],
+        business_policies: [{ id: 'pol1' }],
+        business_faqs: [{ id: 'f1' }],
+      },
+    })
+    const context = await retrieveBusinessContext({
+      supabase: supabase as never,
+      businessId: business.id,
+      query: 'fix my account',
+      isManager: true,
+    })
+    expect(context.intent).toBe('UNKNOWN')
+    expect(context.businessStateSummary).toBeDefined()
+    expect(context.businessStateSummary!.profileConfigured).toBe(true)
+    expect(context.businessStateSummary!.hoursConfigured).toBe(true)
+    expect(context.businessStateSummary!.deliveryConfigured).toBe(true)
+    expect(context.businessStateSummary!.paymentConfigured).toBe(true)
+    expect(context.businessStateSummary!.policyCount).toBe(1)
+    expect(context.businessStateSummary!.faqCount).toBe(1)
+  })
+
+  it('does NOT return businessStateSummary for UNKNOWN intent when isManager is false', async () => {
+    const supabase = makeSupabase({ businesses: businessRow(), tables: baseTables })
+    const context = await retrieveBusinessContext({
+      supabase: supabase as never,
+      businessId: business.id,
+      query: 'fix my account',
+      isManager: false,
+    })
+    expect(context.intent).toBe('UNKNOWN')
+    expect(context.businessStateSummary).toBeUndefined()
+  })
+
+  it('does NOT return businessStateSummary for UNKNOWN intent when isManager is omitted', async () => {
+    const supabase = makeSupabase({ businesses: businessRow(), tables: baseTables })
+    const context = await retrieveBusinessContext({
+      supabase: supabase as never,
+      businessId: business.id,
+      query: 'reset the thing',
+    })
+    expect(context.intent).toBe('UNKNOWN')
+    expect(context.businessStateSummary).toBeUndefined()
+  })
+
+  it('returns businessStateSummary for known intents when isManager is true', async () => {
+    const supabase = makeSupabase({
+      businesses: businessRow(),
+      tables: {
+        ...baseTables,
+        business_profiles: [{ id: 'prof1' }],
+        business_hours: [{ id: 'h1' }],
+      },
+    })
+    const context = await retrieveBusinessContext({
+      supabase: supabase as never,
+      businessId: business.id,
+      query: 'Are you open now?',
+      isManager: true,
+    })
+    expect(context.intent).toBe('BUSINESS_HOURS')
+    expect(context.businessStateSummary).toBeDefined()
+  })
+
+  it('businessStateSummary counts products as zero when no active products exist', async () => {
+    const supabase = makeSupabase({ businesses: businessRow(), tables: baseTables })
+    const context = await retrieveBusinessContext({
+      supabase: supabase as never,
+      businessId: business.id,
+      query: 'restore everything',
+      isManager: true,
+    })
+    expect(context.intent).toBe('UNKNOWN')
+    expect(context.businessStateSummary).toBeDefined()
+    expect(context.businessStateSummary!.productCount).toBe(0)
+    expect(context.businessStateSummary!.profileConfigured).toBe(false)
+    expect(context.businessStateSummary!.hoursConfigured).toBe(false)
+    expect(context.businessStateSummary!.deliveryConfigured).toBe(false)
+    expect(context.businessStateSummary!.paymentConfigured).toBe(false)
+    expect(context.businessStateSummary!.policyCount).toBe(0)
+    expect(context.businessStateSummary!.faqCount).toBe(0)
+  })
 })

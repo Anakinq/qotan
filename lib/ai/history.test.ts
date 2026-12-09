@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { buildHistoryMessages } from '@/lib/ai/history'
+import { buildHistoryMessages, loadRecentMessages } from '@/lib/ai/history'
 import type { ConversationTurn } from '@/lib/ai/history'
 
 describe('bounded conversation history', () => {
@@ -37,5 +38,33 @@ describe('bounded conversation history', () => {
 
   it('clamps a degenerate limit to at least one message', () => {
     expect(buildHistoryMessages(turns, 0)).toHaveLength(1)
+  })
+
+  it('loads the newest bounded window and returns it in chronological order', async () => {
+    const orders: Array<{ column: string; ascending: boolean }> = []
+    const builder = {
+      select: vi.fn(() => builder),
+      eq: vi.fn(() => builder),
+      order: vi.fn((column: string, options: { ascending: boolean }) => {
+        orders.push({ column, ascending: options.ascending })
+        return builder
+      }),
+      limit: vi.fn(async (count: number) => ({
+        data: [
+          { id: 'm5', role: 'assistant', content: 'message-5' },
+          { id: 'm4', role: 'user', content: 'message-4' },
+          { id: 'm3', role: 'assistant', content: 'message-3' },
+        ].slice(0, count),
+      })),
+    }
+    const supabase = { from: vi.fn(() => builder) } as unknown as SupabaseClient
+
+    const recent = await loadRecentMessages(supabase, 'conversation-1', 3)
+
+    expect(orders).toEqual([
+      { column: 'created_at', ascending: false },
+      { column: 'id', ascending: false },
+    ])
+    expect(recent.map((turn) => turn.content)).toEqual(['message-3', 'message-4', 'message-5'])
   })
 })

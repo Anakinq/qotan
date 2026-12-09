@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { KnowledgeArea, KnowledgeProposal, ParsedTeachingInstruction } from './types'
 import { logger } from '@/lib/logger'
+import { escapeLikePattern } from '@/lib/retrieval/matching'
 
 // =============================================================================
 // Validation Result
@@ -23,7 +24,7 @@ import { logger } from '@/lib/logger'
 export interface ValidationResult {
   ok: boolean
   error?: string
-  code?: 'TARGET_NOT_FOUND' | 'STALE_PROPOSAL' | 'CONFLICT_DETECTED' | 'INVALID_FIELDS'
+  code?: 'TARGET_NOT_FOUND' | 'STALE_PROPOSAL' | 'CONFLICT_DETECTED' | 'INVALID_FIELDS' | 'AMBIGUOUS_TARGET'
   currentData?: Record<string, unknown>
 }
 
@@ -88,10 +89,11 @@ export async function validateTeachingInstruction(
     // Duplicate product check: if product with same name already exists,
     // convert to update instead of rejecting
     if (knowledge_area === 'products' && typeof fields.name === 'string') {
-      const { data: existing } = await supabase.from('products').select('*').eq('business_id', businessId).ilike('name', fields.name).limit(1).maybeSingle()
-      if (existing) {
+      const existingResult = await findProductMatches(supabase, businessId, fields.name)
+      if (existingResult.error) return existingResult.error
+      if (existingResult.product) {
         // Convert the instruction to an update of the existing product
-        const existingRecord = existing as Record<string, unknown>
+        const existingRecord = existingResult.product
         instruction.operation = 'update'
         instruction.target_id = existingRecord.id as string
         instruction.target_name = (existingRecord.name as string) || fields.name
@@ -191,6 +193,15 @@ async function validateTargetExists(
   const entry = tableMap[knowledgeArea]
   if (!entry) return { ok: true }
 
+  if (knowledgeArea === 'products' || knowledgeArea === 'prices') {
+    const result = await findProductMatches(supabase, businessId, targetName, targetId)
+    if (result.error) return result.error
+    if (!result.product) {
+      return { ok: false, error: `Product not found: ${targetName}`, code: 'TARGET_NOT_FOUND' }
+    }
+    return { ok: true, currentData: result.product }
+  }
+
   let query = supabase.from(entry.table).select('*').eq('business_id', businessId)
   if (targetId) {
     query = query.eq('id', targetId)
@@ -206,6 +217,51 @@ async function validateTargetExists(
     return { ok: false, error: `Target not found: ${targetName}`, code: 'TARGET_NOT_FOUND' }
   }
   return { ok: true, currentData: data as Record<string, unknown> }
+}
+
+async function findProductMatches(
+  supabase: SupabaseClient,
+  businessId: string,
+  targetName: string,
+  targetId?: string,
+): Promise<{ product?: Record<string, unknown>; error?: ValidationResult }> {
+  const base = () => supabase.from('products').select('*').eq('business_id', businessId).eq('status', 'active')
+  if (targetId) {
+    const { data, error } = await base().eq('id', targetId).maybeSingle()
+    if (error) return { error: { ok: false, error: 'Failed to validate product target', code: 'TARGET_NOT_FOUND' } }
+    return { product: data as Record<string, unknown> | undefined }
+  }
+
+  const safeName = escapeLikePattern(targetName.trim())
+  const { data: exactMatches, error: exactError } = await base().ilike('name', safeName).limit(10)
+  if (exactError) {
+    logger.error('Product target lookup failed', { businessId, error: exactError.message })
+    return { error: { ok: false, error: 'Failed to validate product target', code: 'TARGET_NOT_FOUND' } }
+  }
+  const exact = (exactMatches ?? []) as Record<string, unknown>[]
+  if (exact.length === 1) return { product: exact[0] }
+  if (exact.length > 1) {
+    return { error: ambiguousProductResult(exact) }
+  }
+
+  const { data: candidates, error } = await base().ilike('name', `%${safeName}%`).limit(10)
+  if (error) {
+    logger.error('Product candidate lookup failed', { businessId, error: error.message })
+    return { error: { ok: false, error: 'Failed to validate product target', code: 'TARGET_NOT_FOUND' } }
+  }
+  const matches = (candidates ?? []) as Record<string, unknown>[]
+  if (matches.length === 1) return { product: matches[0] }
+  if (matches.length > 1) return { error: ambiguousProductResult(matches) }
+  return {}
+}
+
+function ambiguousProductResult(products: Record<string, unknown>[]): ValidationResult {
+  const names = products.map((product) => String(product.name ?? '')).filter(Boolean).slice(0, 5)
+  return {
+    ok: false,
+    error: `More than one product matches. Which one do you mean: ${names.join(', ')}?`,
+    code: 'AMBIGUOUS_TARGET',
+  }
 }
 
 /**

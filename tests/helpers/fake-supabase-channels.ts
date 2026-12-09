@@ -12,12 +12,14 @@ export interface FakeRow {
 }
 
 export interface FakeChannelStore {
+  businesses: FakeRow[]
   channelConnections: FakeRow[]
   channelIdentities: FakeRow[]
   channelMessages: FakeRow[]
   conversations: FakeRow[]
   customers: FakeRow[]
   auditLogs: FakeRow[]
+  ownerChatLinks: FakeRow[]
   /** secretId -> secret */
   secrets: Map<string, string>
   now: () => string
@@ -90,12 +92,14 @@ function uniqueKey(row: FakeRow, index: UniqueIndex): string {
 
 export function createFakeChannelClient(now = () => new Date().toISOString()): { client: FakeChannelClient; store: FakeChannelStore } {
   const store: FakeChannelStore = {
+    businesses: [],
     channelConnections: [],
     channelIdentities: [],
     channelMessages: [],
     conversations: [],
     customers: [],
     auditLogs: [],
+    ownerChatLinks: [],
     secrets: new Map(),
     now,
     queryErrors: {},
@@ -103,6 +107,8 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
 
   function tableRows(table: string): FakeRow[] {
     switch (table) {
+      case 'businesses':
+        return store.businesses
       case 'channel_connections':
         return store.channelConnections
       case 'channel_identities':
@@ -115,6 +121,8 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
         return store.customers
       case 'integration_audit_logs':
         return store.auditLogs
+      case 'owner_chat_links':
+        return store.ownerChatLinks
       default:
         throw new Error(`Fake client has no table "${table}".`)
     }
@@ -147,7 +155,7 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
   }
 
   class Chain implements FakeChain {
-    private filters: Array<{ field: string; value: unknown }> = []
+    private filters: Array<{ field: string; value: unknown; op?: 'eq' | 'is' | `not_${string}` }> = []
     private orderField: string | null = null
     private orderAscending = true
     private columns = '*'
@@ -164,6 +172,16 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
 
     eq(field: string, value: unknown) {
       this.filters.push({ field, value })
+      return this
+    }
+
+    is(field: string, value: unknown) {
+      this.filters.push({ field, value, op: 'is' })
+      return this
+    }
+
+    not(field: string, op: string, value: unknown) {
+      this.filters.push({ field, value, op: `not_${op}` })
       return this
     }
 
@@ -189,7 +207,18 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
     }
 
     private matches(row: FakeRow): boolean {
-      return this.filters.every((filter) => row[filter.field] === filter.value)
+      return this.filters.every((filter) => {
+        if (filter.op === 'is') {
+          return row[filter.field] === filter.value
+        }
+        if (filter.op?.startsWith('not_')) {
+          const op = filter.op.slice(4)
+          if (op === 'eq') return row[filter.field] !== filter.value
+          if (op === 'is') return row[filter.field] !== filter.value
+          return row[filter.field] !== filter.value
+        }
+        return row[filter.field] === filter.value
+      })
     }
 
     private async execute(): Promise<{ rows: FakeRow[]; error: { code: string; message: string } | null }> {
@@ -328,6 +357,17 @@ export function createFakeChannelClient(now = () => new Date().toISOString()): {
         return { data: store.secrets.get(secretId) ?? null, error: null }
       }
 
+      if (name === 'get_channel_meta_app_secret') {
+        const connectionId = String(args.p_connection_id)
+        const connection = store.channelConnections.find((row) => row.id === connectionId)
+        if (!connection) {
+          return { data: null, error: null }
+        }
+        const secretId = connection.meta_app_secret_id as string | null | undefined
+        if (!secretId) return { data: null, error: null }
+        return { data: store.secrets.get(secretId) ?? null, error: null }
+      }
+
       if (name === 'get_channel_outbound_secret') {
         const connectionId = String(args.p_connection_id)
         const connection = store.channelConnections.find((row) => row.id === connectionId)
@@ -354,6 +394,10 @@ export function seedConnection(
   store: FakeChannelStore,
   input: Partial<FakeRow> & { business_id: string; channel: string },
 ): FakeRow {
+  if (!store.businesses.some((business) => business.id === input.business_id)) {
+    store.businesses.push({ id: input.business_id, deleted_at: null })
+  }
+
   const row: FakeRow = {
     id: input.id ?? uuid(),
     business_id: input.business_id,
@@ -364,6 +408,7 @@ export function seedConnection(
     enabled: input.enabled ?? true,
     config_metadata: input.config_metadata ?? {},
     webhook_secret_id: input.webhook_secret_id ?? null,
+    meta_app_secret_id: input.meta_app_secret_id ?? null,
     outbound_secret_id: input.outbound_secret_id ?? null,
     inbound_enabled: input.inbound_enabled ?? true,
     outbound_enabled: input.outbound_enabled ?? true,

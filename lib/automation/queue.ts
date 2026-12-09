@@ -20,6 +20,7 @@ import {
 import type { AutomationRun } from './types'
 import { executeActions } from './actions'
 import { markRunSucceeded, markRunFailed } from './store'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -135,6 +136,8 @@ async function claimRun(
   candidate: ClaimableCandidate,
   now: Date,
 ): Promise<AutomationRun | null> {
+  if (!(await isBusinessAvailable(supabase, candidate.business_id))) return null
+
   const staleCutoff = new Date(now.getTime() - AUTOMATION_CLAIM_TTL_MS).toISOString()
   const retryCutoff = new Date(now.getTime() - AUTOMATION_RETRY_BACKOFF_MS[0]).toISOString()
 

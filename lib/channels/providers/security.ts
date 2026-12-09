@@ -52,7 +52,7 @@ export function verifyHmacSha256Signature(secret: string, signature: string | nu
     return false
   }
   const expected = hmacSha256Hex(secret, rawBody)
-  if (provided.length !== expected.length) {
+  if (provided.length !== expected.length || !/^[0-9a-f]+$/i.test(provided)) {
     return false
   }
   return timingSafeEqual(Buffer.from(provided, 'hex'), Buffer.from(expected, 'hex'))

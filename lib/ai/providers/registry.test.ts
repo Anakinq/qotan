@@ -6,8 +6,9 @@ import { OPENROUTER_BASE_URL, createProviderByName, isProviderRegistered, listPr
 
 describe('provider registry', () => {
   it('registers the built-in providers', () => {
-    expect(listProviders()).toEqual(expect.arrayContaining(['openai', 'openrouter']))
+    expect(listProviders()).toEqual(expect.arrayContaining(['openai', 'openrouter', 'gemini']))
     expect(isProviderRegistered('openrouter')).toBe(true)
+    expect(isProviderRegistered('gemini')).toBe(true)
   })
 
   it('returns null for unknown providers', () => {
@@ -29,6 +30,12 @@ describe('provider registry', () => {
     expect(createProviderByName('openrouter', { OPENROUTER_API_KEY: 'your-key' })).toBeNull()
   })
 
+  it('creates Gemini with its own server-side API key', () => {
+    const provider = createProviderByName('gemini', { GEMINI_API_KEY: 'gemini-test-key' })
+    expect(provider?.name).toBe('gemini')
+    expect(createProviderByName('gemini', { GEMINI_API_KEY: 'your-gemini-api-key' })).toBeNull()
+  })
+
   it('gateway availability follows AI_PROVIDER selection', () => {
     expect(getProviderName({ AI_PROVIDER: ' openrouter ' })).toBe('openrouter')
 
@@ -40,6 +47,11 @@ describe('provider registry', () => {
 
     const unconfigured = createGateway({ providerName: 'openrouter', env: {} })
     expect(unconfigured.available).toBe(false)
+    const fallbackOnly = createGateway({
+      providerName: 'openrouter',
+      env: { GEMINI_API_KEY: 'gemini-test-key' },
+    })
+    expect(fallbackOnly.available).toBe(true)
     expect(OPENROUTER_BASE_URL).toContain('openrouter.ai')
   })
 })

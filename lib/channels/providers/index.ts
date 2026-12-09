@@ -18,6 +18,7 @@ import { registerChannel } from '@/lib/channels/registry'
 
 import { FacebookAdapter } from './meta/facebook'
 import { InstagramAdapter } from './meta/instagram'
+import { WhapiAdapter } from './meta/whapi'
 import { WhatsAppAdapter } from './meta/whatsapp'
 import { TelegramAdapter } from './telegram'
 
@@ -27,6 +28,9 @@ let registered = false
  * Register the concrete adapters. Idempotent and safe to call repeatedly.
  * Contract-only adapters (email, x, tiktok) are intentionally NOT registered:
  * no inbound route may exist for a channel whose webhook path is unproven.
+ *
+ * Whapi is registered alongside the Meta channels: it is an independent
+ * WhatsApp gateway with its own verified inbound webhook + outbound path.
  */
 export function registerConcreteChannelAdapters(): void {
   if (registered) {
@@ -38,4 +42,5 @@ export function registerConcreteChannelAdapters(): void {
   registerChannel(new WhatsAppAdapter())
   registerChannel(new InstagramAdapter())
   registerChannel(new FacebookAdapter())
+  registerChannel(new WhapiAdapter())
 }

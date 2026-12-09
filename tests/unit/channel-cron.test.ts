@@ -40,7 +40,14 @@ function iso(ms: number): string {
 }
 
 function emptyDb(): FakeDatabase {
-  return { channel_messages: [], channel_outbound_messages: [] } as unknown as FakeDatabase
+  return {
+    businesses: Array.from({ length: 10 }, (_, index) => ({
+      id: `b-${index}`,
+      deleted_at: null,
+    })),
+    channel_messages: [],
+    channel_outbound_messages: [],
+  } as unknown as FakeDatabase
 }
 
 describe('cron pending-work discovery', () => {

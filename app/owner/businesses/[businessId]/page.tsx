@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { getBusinessDetail } from '@/lib/platform/queries'
+import { BusinessActions } from '@/components/owner/business-actions'
 import { Surface } from '@/components/ui/surface'
 
 export const dynamic = 'force-dynamic'
@@ -57,34 +58,6 @@ export default async function BusinessDetail({ params }: { params: Promise<{ bus
       <Health businessId={businessId} />
     </div>
   )
-}
-
-function BusinessActions({ businessId, status }: { businessId: string; status: string }) {
-  return (
-    <div className="flex gap-2">
-      <form action={suspend} className="contents">
-        <input type="hidden" name="businessId" value={businessId} />
-        <button className="rounded border px-3 py-2 text-xs hover:bg-muted">{status==='suspended' ? 'Reactivate' : 'Suspend'}</button>
-      </form>
-    </div>
-  )
-}
-
-async function suspend(formData: FormData) {
-  'use server'
-  const businessId = String(formData.get('businessId') ?? '')
-  const { createAdminSupabaseClient } = await import('@/lib/auth/supabase-server')
-  const { getCurrentUser } = await import('@/lib/auth/supabase-server')
-  const { getPlatformRole, writePlatformAudit } = await import('@/lib/platform/auth')
-  const user = await getCurrentUser()
-  if (!user) return
-  const role = await getPlatformRole(user.id)
-  if (role !== 'qotan_owner') return
-  const admin = createAdminSupabaseClient()
-  const { data: biz } = await admin.from('businesses').select('status').eq('id', businessId).maybeSingle()
-  const next = biz?.status === 'suspended' ? 'active' : 'suspended'
-  await admin.from('businesses').update({ status: next }).eq('id', businessId)
-  await writePlatformAudit(user.id, user.email ?? '', next==='suspended' ? 'BUSINESS_SUSPENDED' : 'BUSINESS_REACTIVATED', { targetType: 'business', targetId: businessId, businessId, metadata: { from: biz?.status, to: next } })
 }
 
 async function Health({ businessId }: { businessId: string }) {

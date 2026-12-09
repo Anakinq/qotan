@@ -11,17 +11,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { extractSkus } from './extract'
-import { escapeLikePattern, extractProductSearchTerms } from './matching'
+import { escapeLikePattern, extractMeaningfulTerms, extractProductSearchTerms, PRODUCT_IDENTITY_TERMS } from './matching'
+import { classifyProductSubIntent, type ProductSubIntent } from './product-subintent'
 import { searchBusinessKnowledge } from '@/lib/knowledge/search'
 import type {
   BusinessDelivery,
   BusinessOpenStatus,
   BusinessPaymentInfo,
   BusinessProfile,
-  Customer,
   KnowledgeSearchResult,
-  Order,
+  TopicRule,
+  ScopeGuard,
 } from '@/lib/types/database'
+import { logger } from '@/lib/logger'
 
 import type { RetrievedCustomer, RetrievedHoursDay, RetrievedKnowledgeItem, RetrievedOrder, RetrievedProduct } from './types'
 
@@ -30,6 +32,7 @@ type Supabase = SupabaseClient
 export interface SearchProductsResult {
   products: RetrievedProduct[]
   stockByProduct: Record<string, { quantity: number; low_stock_threshold: number }>
+  subIntent: ProductSubIntent
 }
 
 function toRetrievedProduct(
@@ -129,35 +132,134 @@ export async function searchProducts(
   query: string,
   limit = 8,
 ): Promise<SearchProductsResult> {
-  // Deterministic term extraction. With zero meaningful identity terms there
-  // is nothing safe to match on, so no query is issued at all — wildcarding
-  // the raw sentence (the old behavior) is what starved the deterministic
-  // engine and forced AI escalation.
   const terms = extractProductSearchTerms(query)
   const skus = extractSkus(query)
-  if (terms.length === 0 && skus.length === 0) {
-    return { products: [], stockByProduct: {} }
+  const meaningfulTerms = extractMeaningfulTerms(query)
+
+  const { detectPriceConstraint, detectQuantity } = await import('./product-subintent')
+  const domainTermsMatched = meaningfulTerms.filter((t) => PRODUCT_IDENTITY_TERMS.has(t))
+  const priceConstraint = detectPriceConstraint(query)
+  const quantity = detectQuantity(query)
+
+  // Probe ILIKE against meaningful terms to detect productNameMatch.
+  // Skip when all meaningful terms are domain/intent words — they won't match product names.
+  const probeableTerms = meaningfulTerms.filter((t) => !PRODUCT_IDENTITY_TERMS.has(t))
+  let productNameMatch = false
+  if (probeableTerms.length > 0) {
+    const probeConditions = ilikeConditionsForTerms(probeableTerms)
+    const { data: probeData } = await supabase
+      .from('products')
+      .select('name')
+      .eq('business_id', businessId)
+      .eq('status', 'active')
+      .or(probeConditions.join(','))
+      .limit(1)
+    productNameMatch = (probeData ?? []).length > 0
   }
 
+  const subIntent = classifyProductSubIntent({
+    meaningfulTerms,
+    domainTermsMatched,
+    productNameMatch,
+    priceConstraint,
+    quantity,
+  })
+
+  if (subIntent === 'CATALOG_BROWSE') {
+    return loadAllActiveProducts(supabase, businessId, 20, 'CATALOG_BROWSE')
+  }
+
+  if (subIntent === 'FILTER') {
+    return loadAllActiveProducts(supabase, businessId, limit, 'FILTER')
+  }
+
+  if (subIntent === 'AMBIGUOUS') {
+    return { products: [], stockByProduct: {}, subIntent: 'AMBIGUOUS' }
+  }
+
+  // SPECIFIC_LOOKUP / CALCULATION: use ILIKE search with the extracted terms
+  if (terms.length > 0 || skus.length > 0) {
+    return ilikeSearch(supabase, businessId, terms, skus, limit, subIntent)
+  }
+
+  // productNameMatch was true but no ILIKE terms — fall back to meaningful terms
+  if (productNameMatch && meaningfulTerms.length > 0) {
+    return ilikeSearch(supabase, businessId, meaningfulTerms, [], limit, subIntent)
+  }
+
+  return { products: [], stockByProduct: {}, subIntent }
+}
+
+function ilikeConditionsForTerms(terms: string[]): string[] {
   const conditions: string[] = []
   for (const term of terms) {
-    const pattern = escapeLikePattern(term)
-    conditions.push(`name.ilike.%${pattern}%`, `description.ilike.%${pattern}%`)
+    const p = escapeLikePattern(term)
+    conditions.push(`name.ilike.%${p}%`, `description.ilike.%${p}%`)
+    if (term.endsWith('s') && term.length > 3) {
+      const singular = escapeLikePattern(term.slice(0, -1))
+      conditions.push(`name.ilike.%${singular}%`, `description.ilike.%${singular}%`)
+    }
   }
+  return conditions
+}
+
+async function loadAllActiveProducts(
+  supabase: Supabase,
+  businessId: string,
+  limit: number,
+  subIntent: ProductSubIntent,
+): Promise<SearchProductsResult> {
+  const { data } = await supabase
+    .from('products')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('status', 'active')
+    .order('name', { ascending: true })
+    .limit(limit)
+  const rows = ((data ?? []) as Record<string, unknown>[])
+  const productIds = rows.map((r) => String(r.id))
+  const inventoryResult = productIds.length > 0
+    ? await supabase.from('inventory').select('product_id, quantity, low_stock_threshold').eq('business_id', businessId).in('product_id', productIds)
+    : { data: [] as unknown[] }
+  const stockByProductId = new Map<string, { quantity: number; low_stock_threshold: number }>()
+  for (const row of (inventoryResult.data ?? []) as Array<Record<string, unknown>>) {
+    if (typeof row.product_id !== 'string') continue
+    const qty = Number(row.quantity)
+    if (!Number.isFinite(qty)) continue
+    stockByProductId.set(row.product_id, { quantity: qty, low_stock_threshold: Number(row.low_stock_threshold ?? 5) })
+  }
+  const products: RetrievedProduct[] = []
+  const stockByProduct: Record<string, { quantity: number; low_stock_threshold: number }> = {}
+  for (const row of rows) {
+    const pid = String(row.id)
+    const stock = stockByProductId.get(pid) ?? { quantity: null, low_stock_threshold: 5 }
+    const product = toRetrievedProduct(row, stock)
+    products.push(product)
+    if (stock.quantity !== null && stock.quantity !== undefined) stockByProduct[pid] = stock
+  }
+  return { products, stockByProduct, subIntent }
+}
+
+async function ilikeSearch(
+  supabase: Supabase,
+  businessId: string,
+  terms: string[],
+  skus: string[],
+  limit: number,
+  subIntent: ProductSubIntent,
+): Promise<SearchProductsResult> {
+  const conditions: string[] = ilikeConditionsForTerms(terms)
   for (const sku of skus) {
     const pattern = escapeLikePattern(sku.toLowerCase())
     conditions.push(`name.ilike.%${pattern}%`, `sku.ilike.%${pattern}%`)
   }
 
-  // Fetch a bounded candidate pool, then rank deterministically in-process so
-  // an alphabetically-late exact match can never lose to an early weak one.
   const candidateLimit = Math.min(Math.max(limit * 4, 12), 32)
   const { data } = await supabase
     .from('products')
     .select('*')
     .eq('business_id', businessId)
     .eq('status', 'active')
-    .eq('availability', 'available')
     .or(conditions.join(','))
     .order('name', { ascending: true })
     .limit(candidateLimit)
@@ -166,10 +268,6 @@ export async function searchProducts(
     .map((row) => scoreProductCandidate(row, terms, skus))
     .sort((a, b) => b.score - a.score || String(a.row.name ?? '').localeCompare(String(b.row.name ?? '')))
 
-  // Dominance cut-off: when an exact or full-phrase match exists (score >=
-  // 400), weak partial matches (description/name-substring noise) must not
-  // turn a clear answer into a false ambiguity. Genuine ties stay intact so
-  // ambiguous questions still produce a deterministic clarification.
   const topScore = ranked[0]?.score ?? 0
   const candidates =
     topScore >= 400 ? ranked.filter((candidate) => candidate.score >= Math.max(200, topScore * 0.3)) : ranked
@@ -236,7 +334,7 @@ export async function searchProducts(
     }
   }
 
-  return { products, stockByProduct }
+  return { products, stockByProduct, subIntent }
 }
 
 export async function getBusinessProfileData(supabase: Supabase, businessId: string): Promise<BusinessProfile | null> {
@@ -404,4 +502,113 @@ export async function getOrderByNumber(
   }
 }
 
-export type { Customer, Order }
+/**
+ * Lightweight existence/count checks for business setup state.
+ * Used when intent is UNKNOWN and the caller is a manager — provides
+ * minimal grounding so the LLM can reason about completeness.
+ */
+export interface BusinessStateSummary {
+  profileConfigured: boolean
+  productCount: number
+  hoursConfigured: boolean
+  deliveryConfigured: boolean
+  paymentConfigured: boolean
+  policyCount: number
+  faqCount: number
+}
+
+export async function getBusinessStateSummary(
+  supabase: Supabase,
+  businessId: string,
+): Promise<BusinessStateSummary> {
+  const [profileRes, productsRes, hoursRes, deliveryRes, paymentRes, policiesRes, faqsRes] =
+    await Promise.all([
+      supabase.from('business_profiles').select('id').eq('business_id', businessId).limit(1),
+      supabase.from('products').select('id').eq('business_id', businessId).eq('status', 'active'),
+      supabase.from('business_hours').select('id').eq('business_id', businessId).limit(1),
+      supabase.from('business_delivery').select('id').eq('business_id', businessId).limit(1),
+      supabase.from('business_payment_info').select('id').eq('business_id', businessId).limit(1),
+      supabase.from('business_policies').select('id').eq('business_id', businessId),
+      supabase.from('business_faqs').select('id').eq('business_id', businessId),
+    ])
+
+  return {
+    profileConfigured: (profileRes.data ?? []).length > 0,
+    productCount: (productsRes.data ?? []).length,
+    hoursConfigured: (hoursRes.data ?? []).length > 0,
+    deliveryConfigured: (deliveryRes.data ?? []).length > 0,
+    paymentConfigured: (paymentRes.data ?? []).length > 0,
+    policyCount: (policiesRes.data ?? []).length,
+    faqCount: (faqsRes.data ?? []).length,
+  }
+}
+
+/** Fetch topic rules for a business (always_handoff and never_discuss). */
+export async function getTopicRules(
+  supabase: Supabase,
+  businessId: string,
+): Promise<TopicRule[]> {
+  const { data, error } = await supabase
+    .from('ai_topic_rules')
+    .select('id, business_id, rule_type, topic, description, created_at, updated_at')
+    .eq('business_id', businessId)
+    .order('rule_type', { ascending: true })
+    .order('topic', { ascending: true })
+
+  if (error) {
+    const code = String((error as { code?: string }).code ?? '')
+    const missingTable = code === 'PGRST205' || code === '42P01' || /Could not find the table|relation .* does not exist/i.test(error.message)
+    if (missingTable) {
+      logger.warn('Optional AI topic-rules table unavailable; using defaults', { businessId, code })
+      return []
+    }
+    throw new Error(`Failed to fetch topic rules: ${error.message}`)
+  }
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    businessId: row.business_id,
+    ruleType: row.rule_type,
+    topic: row.topic,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }))
+}
+
+/** Fetch scope guard configuration for a business (Phase 5.3). */
+export async function getScopeGuard(
+  supabase: Supabase,
+  businessId: string,
+): Promise<ScopeGuard | null> {
+  const { data, error } = await supabase
+    .from('ai_scope_guard')
+    .select('id, business_id, enabled, allowed_topics, blocked_topics, strictness, redirect_message, created_at, updated_at')
+    .eq('business_id', businessId)
+    .maybeSingle()
+
+  if (error) {
+    const code = String((error as { code?: string }).code ?? '')
+    const missingTable = code === 'PGRST205' || code === '42P01' || /Could not find the table|relation .* does not exist/i.test(error.message)
+    if (missingTable) {
+      logger.warn('Optional AI scope-guard table unavailable; using defaults', { businessId, code })
+      return null
+    }
+    throw new Error(`Failed to fetch scope guard: ${error.message}`)
+  }
+
+  if (!data) return null
+
+  const row = data as Record<string, unknown>
+  return {
+    id: row.id as string,
+    businessId: row.business_id as string,
+    enabled: row.enabled as boolean,
+    allowedTopics: (row.allowed_topics as string[]) ?? [],
+    blockedTopics: (row.blocked_topics as string[]) ?? [],
+    strictness: row.strictness as 'low' | 'medium' | 'high',
+    redirectMessage: row.redirect_message as string,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+  }
+}
