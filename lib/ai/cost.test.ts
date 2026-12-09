@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   buildUsageSummary,
   estimateCostUsd,
+  getAiUsageSummary,
   recordAiRequest,
   resolveModelPricing,
   DEFAULT_MODEL_PRICING,
@@ -128,6 +129,60 @@ describe('buildUsageSummary', () => {
       costUsd: 0,
       byBusiness: [],
       byModel: [],
+    })
+  })
+
+  describe('getAiUsageSummary', () => {
+    function adminWithUsageResult(result: { data: unknown[] | null; count: number | null; error: { message: string } | null }) {
+      const limit = vi.fn().mockResolvedValue(result)
+      const admin = {
+        from: vi.fn(() => ({
+          select: vi.fn(() => ({
+            gte: vi.fn(() => ({ limit })),
+          })),
+        })),
+      } as never
+      return { admin, limit }
+    }
+
+    it('distinguishes an empty period from a zero-cost period', async () => {
+      const { admin } = adminWithUsageResult({ data: [], count: 0, error: null })
+      const summary = await getAiUsageSummary(admin, { since: '2026-12-01T00:00:00.000Z' })
+
+      expect(summary.dataStatus).toBe('empty')
+      expect(summary.recordCount).toBe(0)
+    })
+
+    it('reports database errors as unavailable instead of zero usage', async () => {
+      const { admin } = adminWithUsageResult({ data: null, count: null, error: { message: 'unavailable' } })
+      const summary = await getAiUsageSummary(admin, { since: '2026-12-01T00:00:00.000Z' })
+
+      expect(summary.dataStatus).toBe('unavailable')
+      expect(summary.recordCount).toBeNull()
+    })
+
+    it('marks a capped response as partial when exact row count exceeds loaded rows', async () => {
+      const { admin } = adminWithUsageResult({
+        data: [{ business_id: 'b-1', model: 'gpt-4o-mini', total_tokens: 10 }],
+        count: 5001,
+        error: null,
+      })
+      const summary = await getAiUsageSummary(admin, { since: '2026-12-01T00:00:00.000Z' })
+
+      expect(summary.dataStatus).toBe('truncated')
+      expect(summary.recordCount).toBe(5001)
+    })
+
+    it('marks requests without provider token counts as incomplete rather than zero usage', async () => {
+      const { admin } = adminWithUsageResult({
+        data: [{ business_id: 'b-1', model: 'gpt-4o-mini', total_tokens: 0 }],
+        count: 1,
+        error: null,
+      })
+      const summary = await getAiUsageSummary(admin, { since: '2026-12-01T00:00:00.000Z' })
+
+      expect(summary.dataStatus).toBe('incomplete')
+      expect(summary.unknownTokenRequests).toBe(1)
     })
   })
 })

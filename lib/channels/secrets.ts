@@ -69,6 +69,54 @@ export async function getChannelSecret(admin: ChannelDb, connectionId: string): 
   return (data as string | null) ?? null
 }
 
+export function channelMetaAppSecretName(connectionId: string): string {
+  return `channel_connection_meta_app:${connectionId}`
+}
+
+/** Write the Meta App Secret to its own Vault slot, separate from the GET verify token. */
+export async function writeChannelMetaAppSecret(admin: ChannelDb, connectionId: string, secret: string): Promise<string> {
+  const { data, error } = await admin.rpc('create_secret', {
+    secret,
+    name: channelMetaAppSecretName(connectionId),
+  })
+
+  if (error) {
+    logger.error('Channel Meta App Secret write failed', { connectionId, error: error.message })
+    throw new ChannelSecretError('Unable to store channel Meta App Secret.')
+  }
+
+  return data as string
+}
+
+/** Bind the Meta App Secret's Vault reference to a connection. */
+export async function bindChannelMetaAppSecret(
+  admin: ChannelDb,
+  connectionId: string,
+  secretId: string | null,
+): Promise<void> {
+  const { error } = await admin
+    .from('channel_connections')
+    .update({ meta_app_secret_id: secretId })
+    .eq('id', connectionId)
+
+  if (error) {
+    logger.error('Channel Meta App Secret bind failed', { connectionId, error: error.message })
+    throw new ChannelSecretError('Unable to bind channel Meta App Secret.')
+  }
+}
+
+/** Read the decrypted Meta App Secret; this is never returned to a client or logged. */
+export async function getChannelMetaAppSecret(admin: ChannelDb, connectionId: string): Promise<string | null> {
+  const { data, error } = await admin.rpc('get_channel_meta_app_secret', { p_connection_id: connectionId })
+
+  if (error) {
+    logger.error('Channel Meta App Secret read failed', { connectionId, error: error.message })
+    throw new ChannelSecretError('Unable to read channel Meta App Secret.')
+  }
+
+  return (data as string | null) ?? null
+}
+
 /**
  * The Vault secret-name prefix for a connection's OUTBOUND credential (Phase
  * 4.4D). Separate from the inbound webhook secret so the two rotate

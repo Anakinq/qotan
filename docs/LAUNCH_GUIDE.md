@@ -32,21 +32,24 @@ A practical, ordered checklist to deploy Qotan to production (Vercel + Supabase)
 Notes: The AI diagnostics panel surfaces safety issues (key/provider/model mismatches). Keys must live in the slot matching `AI_PROVIDER`.
 
 ### Cron secrets (all five required if using scheduled jobs)
-These are checked per route (`x-qotan-cron-secret` or `Authorization: Bearer`). Vercel Cron invokes the route with `GET` and sends `Authorization: Bearer $CRON_SECRET`; set Vercel's `CRON_SECRET` and all five route secrets below to the same strong random value:
+Each route checks its own secret in the `x-qotan-cron-secret` header. Set all five route secrets below as strong random values in Vercel Production and add the matching values to Supabase Vault using the names shown:
 - `CRON_CHANNELS_SECRET`
 - `CRON_AUTOMATIONS_SECRET`
 - `CRON_MARKETING_SECRET`
 - `CRON_AUDIT_CLEANUP_SECRET`
 - `CRON_BRIEFING_SECRET`
 
-Generate strong secrets (e.g. `openssl rand -base64 32`).
-The configured schedule runs every 2, 5, and 15 minutes, hourly, and daily. QOTAN is a commercial product: Vercel Hobby is limited to personal/non-commercial use and its cron schedule is once per day at hour-level precision. Use Vercel Pro (or move scheduled work to a suitable commercial worker) for the current frequent schedules. The five jobs are within Vercel's current 100-cron-per-project limit.
+Use these Supabase Vault names: `qotan_cron_channels_secret`, `qotan_cron_automations_secret`, `qotan_cron_marketing_secret`, `qotan_cron_audit_cleanup_secret`, and `qotan_cron_briefing_secret`. Also add `qotan_app_url` with the public production HTTPS origin (no path); it must be reachable without Vercel deployment authentication. Never put secret values in migrations or source control. Generate strong random values (e.g. `openssl rand -base64 32`).
+
+Supabase Cron (`pg_cron` + `pg_net`) runs the schedules defined in `supabase/migrations/039_supabase_cron.sql`. Add the Vault entries before applying the migration. To avoid duplicate runs during the transition, deploy the production version with the Vercel `crons` configuration removed first, then apply the Supabase migration. Monitor executions in Supabase **Integrations → Cron** and review the application logs for failed requests.
+
+Moving scheduled work off Vercel avoids its Hobby cron frequency limit; it does not change other Vercel plan restrictions. Confirm the hosting plan is eligible for the intended use.
 
 ## 3. Domain, SSL, and Webhooks
 
 - [ ] Configure custom domain in Vercel (provision SSL).
 - [ ] Update `NEXT_PUBLIC_APP_URL` to the live HTTPS domain (before registering channel webhooks).
-- [ ] Review `vercel.json` cron definitions (channels, automations, marketing, audit-cleanup, briefing). Ensure they are enabled in Vercel after deploy.
+- [ ] Confirm the Vercel project has no Cron schedules; scheduled work is managed by Supabase Cron.
 - [ ] For each channel, register webhooks pointing to `/api/webhooks/[channel]` using HTTPS only. See `docs/CHANNEL_SETUP.md`.
 
 ## 3.1 Supabase Auth and account protection
@@ -71,7 +74,7 @@ See `MANUAL_TODO.md` item 2 for details.
 
 ## 5. Cron & Monitoring
 
-- [ ] Verify all five cron jobs are active in Vercel Cron dashboard (channels, automations, marketing, audit-cleanup, briefing).
+- [ ] Verify all five cron jobs are active in Supabase **Integrations → Cron** and requests reach the production endpoints.
 - [ ] Confirm proxy allows `/api/cron/*` only when a valid secret is present (already enforced).
 - [ ] Monitor logs and `/api/ai/diagnostics` for AI config health; investigate any safety warnings/errors.
 - [ ] Add an uptime check for `/api/health` and an error alert channel before inviting public users.

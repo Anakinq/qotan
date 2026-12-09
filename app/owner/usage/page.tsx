@@ -30,13 +30,34 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
 
   // Merge cost data into business rows
   const bizCost = new Map(usageSummary.byBusiness.map(b => [b.businessId, b]))
+  const usageLabel = usageSummary.dataStatus === 'unavailable'
+    ? 'Usage logs could not be read; totals are unavailable.'
+    : usageSummary.dataStatus === 'empty'
+      ? 'No provider usage logs were found for this period. Zero logged rows do not prove zero provider cost.'
+      : usageSummary.dataStatus === 'truncated'
+        ? `Showing a partial rollup of ${usageSummary.requests.toLocaleString()} of ${usageSummary.recordCount?.toLocaleString() ?? 'unknown'} logged requests.`
+        : usageSummary.dataStatus === 'incomplete'
+          ? `${usageSummary.unknownTokenRequests} request(s) have no positive token count; token and cost totals may be partial.`
+        : 'Token totals are provider-reported when available. Dollar costs are provisional estimates from an in-app price table, not provider invoices.'
+  const tokensLabel = usageSummary.dataStatus === 'available'
+      ? usageSummary.totalTokens.toLocaleString()
+      : usageSummary.dataStatus === 'truncated' || usageSummary.dataStatus === 'incomplete'
+      ? `≥${usageSummary.totalTokens.toLocaleString()}`
+      : '—'
+  const costLabel = usageSummary.dataStatus === 'available'
+    ? `$${usageSummary.costUsd.toFixed(4)}`
+      : usageSummary.dataStatus === 'truncated' || usageSummary.dataStatus === 'incomplete'
+      ? 'Partial estimate'
+      : '—'
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">AI Usage</h1>
+      <p className="text-xs text-muted-foreground">{usageLabel}</p>
+      <p className="text-xs text-muted-foreground">USD costs are provisional app-side estimates, not provider invoices, and are not used to block customer replies.</p>
       <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Requests</p><p className="text-lg font-semibold">{usageSummary.requests}</p></div>
-        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Tokens</p><p className="text-lg font-semibold">{usageSummary.totalTokens.toLocaleString()}</p></div>
-        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Est. cost</p><p className="text-lg font-semibold">${usageSummary.costUsd.toFixed(4)}</p></div>
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Requests</p><p className="text-lg font-semibold">{usageSummary.dataStatus === 'unavailable' ? '—' : usageSummary.recordCount ?? usageSummary.requests}</p></div>
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Tokens</p><p className="text-lg font-semibold">{tokensLabel}</p></div>
+        <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Est. cost</p><p className="text-lg font-semibold">{costLabel}</p></div>
         <div className="rounded border bg-card p-4"><p className="text-xs text-muted-foreground">Period</p><p className="text-lg font-semibold">{period ?? '30d'}</p><a href="?period=7d" className="text-xs text-primary">7d</a> <a href="?period=90d" className="text-xs text-primary">90d</a></div>
       </div>
       <Surface className="p-4">

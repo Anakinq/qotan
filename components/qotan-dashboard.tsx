@@ -8,6 +8,7 @@ import {
   BookOpen,
   Bot,
   ChevronDown,
+  CreditCard,
   Home,
   Inbox,
   LogOut,
@@ -42,6 +43,7 @@ import { AnalyticsPanel } from '@/components/analytics-panel'
 import { AutomationsPanel } from '@/components/automations-panel'
 import { AiDiagnosticsPanel } from '@/components/ai-diagnostics-panel'
 import { AiChatPanel } from '@/components/ai-chat-panel'
+import { SubscriptionPanel } from '@/components/subscription-panel'
 import { QotanActivation, useOnboardingState } from '@/components/onboarding/qotan-activation'
 import { QotanUiContextProvider, useQotanUiContext } from '@/lib/qotan/ui-context-provider'
 import { SECTION_TO_UI } from '@/lib/qotan/ui-context'
@@ -85,6 +87,7 @@ type Section =
   | 'Integrations'
   | 'Connectors'
   | 'Diagnostics'
+  | 'Billing'
   | 'AI'
 
 const NAV_GROUPS: { label: string; items: { label: Section; icon: typeof Home }[] }[] = [
@@ -117,6 +120,7 @@ const NAV_GROUPS: { label: string; items: { label: Section; icon: typeof Home }[
       { label: 'Integrations', icon: PlugZap },
       { label: 'Connectors', icon: Waypoints },
       { label: 'Settings', icon: Settings },
+      { label: 'Billing', icon: CreditCard },
       { label: 'Diagnostics', icon: Activity },
     ],
   },
@@ -144,6 +148,7 @@ const SECTION_META: Record<Section, { kicker: string }> = {
   Integrations: { kicker: 'System · Channels & payments' },
   Connectors: { kicker: 'System · Data import' },
   Diagnostics: { kicker: 'System · AI Health' },
+  Billing: { kicker: 'System · Subscription' },
   AI: { kicker: 'Grow · Intelligence' },
 }
 
@@ -506,6 +511,9 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
             )}
             {active === 'Connectors' && activeBusiness && <ConnectorsPanel businessId={activeBusiness.id} role={activeBusiness.role} />}
             {active === 'Diagnostics' && activeBusiness && <AiDiagnosticsPanel businessId={activeBusiness.id} />}
+            {active === 'Billing' && activeBusiness && (
+              <SubscriptionPanel businessId={activeBusiness.id} role={activeBusiness.role} />
+            )}
           </div>
         </div>
       </section>
@@ -531,7 +539,7 @@ export function QotanDashboard({ user, businesses, selectedBusinessId }: Dashboa
         <button
           onClick={() => setNavSheetOpen(true)}
           className={`flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium ${
-            ['Products', 'Knowledge', 'Marketing', 'Analytics', 'Automations', 'Settings', 'Integrations', 'Connectors', 'Diagnostics'].includes(active)
+            ['Products', 'Knowledge', 'Marketing', 'Analytics', 'Automations', 'Settings', 'Integrations', 'Connectors', 'Diagnostics', 'Billing'].includes(active)
               ? 'text-primary'
               : 'text-muted-foreground'
           }`}

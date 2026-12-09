@@ -96,6 +96,8 @@ export interface ChannelConnection {
   enabled: boolean
   config_metadata: Record<string, unknown>
   webhook_secret_id: string | null
+  meta_app_secret_id: string | null
+  outbound_secret_id?: string | null
   last_error: string | null
   last_error_at: string | null
   last_webhook_at: string | null

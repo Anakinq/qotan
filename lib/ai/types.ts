@@ -74,6 +74,8 @@ export interface AiUsage {
 export interface AiProviderResult {
   text: string
   model: string
+  /** Provider that produced this response (may differ from the configured primary after failover). */
+  provider?: string
   usage?: AiUsage | null
   latencyMs: number
   toolCalls?: AiToolCall[]

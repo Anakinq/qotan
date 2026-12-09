@@ -7,15 +7,14 @@
  * key is consumed server-side here and never escapes.
  */
 
-import { getProviderName } from '@/lib/ai/config'
-import { createProviderByName, isProviderRegistered } from '@/lib/ai/providers'
+import { createGateway } from '@/lib/ai/gateway'
 import type { AiProvider } from '@/lib/ai/types'
 
 export function createAiProvider(env: typeof process.env = process.env): AiProvider | null {
-  return createProviderByName(getProviderName(env), env)
+  const gateway = createGateway({ env })
+  return gateway.available ? gateway : null
 }
 
 export function isAiProviderAvailable(env: typeof process.env = process.env): boolean {
-  const name = getProviderName(env)
-  return isProviderRegistered(name) && createProviderByName(name, env) !== null
+  return createGateway({ env }).available
 }

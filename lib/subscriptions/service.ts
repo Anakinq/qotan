@@ -27,7 +27,7 @@ const PLAN_COLUMNS =
   'id, code, name, description, price_ngn, billing_interval, trial_days, is_default, sort_order, monthly_ai_messages, max_channels, max_team_seats'
 
 const SUBSCRIPTION_COLUMNS =
-  `id, status, plan_id, current_period_start, current_period_end, trial_ends_at, plans(${PLAN_COLUMNS})`
+  `id, status, cancel_at_period_end, plan_id, current_period_start, current_period_end, trial_ends_at, plans(${PLAN_COLUMNS})`
 
 function toLimit(value: unknown): number | null {
   if (value === null || value === undefined) return null
@@ -61,6 +61,7 @@ export function normalizeSubscription(row: Record<string, unknown>): Subscriptio
   return {
     id: String(row.id),
     status: row.status as SubscriptionStatus,
+    cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
     planId: String(row.plan_id),
     currentPeriodStart: (row.current_period_start as string | null) ?? null,
     currentPeriodEnd: (row.current_period_end as string | null) ?? null,

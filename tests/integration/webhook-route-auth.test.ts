@@ -68,6 +68,24 @@ describe('provider webhook route authentication', () => {
     expect(mocks.handleWebhookPost).toHaveBeenCalledOnce()
   })
 
+  it('returns a non-success response for invalid Meta signatures so delivery is not acknowledged', async () => {
+    mocks.handleWebhookPost.mockRejectedValue(
+      new AppError('WhatsApp webhook signature verification failed.', {
+        statusCode: 400,
+        code: 'CHANNEL_INPUT_INVALID',
+      }),
+    )
+    const request = new Request('https://qotan.example.com/api/webhooks/whatsapp?businessId=business-a', {
+      method: 'POST',
+      body: JSON.stringify({ object: 'whatsapp_business_account' }),
+    })
+
+    const response = await POST(request, routeContext('whatsapp'))
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'Webhook verification failed.' })
+  })
+
   it('returns the same generic response for unknown businesses and invalid signatures', async () => {
     mocks.handleWebhookPost
       .mockRejectedValueOnce(new AppError('No channel connection found for this business.', {

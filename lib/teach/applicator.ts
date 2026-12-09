@@ -37,17 +37,15 @@ export async function applyKnowledgeProposal(
     // Double-check proposal is still confirmed
     const { data: currentProposal, error: fetchError } = await admin
       .from('knowledge_proposals')
-      .select('status')
+      .update({ status: 'applying' })
       .eq('id', proposal.id)
       .eq('business_id', proposal.business_id)
+      .eq('status', 'confirmed')
+      .select('id')
       .maybeSingle()
 
     if (fetchError || !currentProposal) {
-      return { success: false, appliedAt, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found' } }
-    }
-
-    if (currentProposal.status !== 'confirmed') {
-      return { success: false, appliedAt, error: { code: 'PROPOSAL_NOT_PENDING', message: `Proposal is ${currentProposal.status}, not confirmed` } }
+      return { success: false, appliedAt, error: { code: 'PROPOSAL_NOT_PENDING', message: 'Proposal is not available for application' } }
     }
 
     // Apply the mutation based on knowledge area

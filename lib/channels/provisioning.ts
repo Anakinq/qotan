@@ -15,14 +15,17 @@ import { logger } from '@/lib/logger'
 
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from './audit'
 import { getChannelConnection, setConnectionHealth, setConnectionStatus } from './connection'
-import { ChannelConnectionError } from './errors'
+import { ChannelConnectionError, ChannelInputError } from './errors'
 import { ChannelProvisioningError } from './errors'
 import { assertLifecycleTransition } from './lifecycle'
 import {
+  bindChannelMetaAppSecret,
   bindChannelOutboundSecret,
   bindChannelSecret,
+  getChannelMetaAppSecret,
   getChannelOutboundSecret,
   getChannelSecret,
+  writeChannelMetaAppSecret,
   writeChannelOutboundSecret,
   writeChannelSecret,
 } from './secrets'
@@ -33,12 +36,15 @@ import { WHAPI_BASE_URL } from './providers/meta/whapi'
 export interface ProvisionSecretsInput {
   /** Inbound webhook-verification secret. null = leave unchanged. */
   inboundSecret?: string | null
+  /** Meta App Secret for WhatsApp POST signatures; distinct from inboundSecret. */
+  metaAppSecret?: string | null
   /** Outbound provider credential (bot token / access token). null = leave unchanged. */
   outboundSecret?: string | null
 }
 
 export interface ProvisionSecretsResult {
   inboundConfigured: boolean
+  metaAppSecretConfigured?: boolean
   outboundConfigured: boolean
 }
 
@@ -56,7 +62,12 @@ export async function setConnectionSecrets(
   }
 
   let inboundConfigured = connection.webhookSecretId !== null
+  let metaAppSecretConfigured = connection.metaAppSecretId !== null
   let outboundConfigured = connection.outboundSecretId !== null
+
+  if (input.metaAppSecret !== undefined && input.metaAppSecret !== null && connection.channel !== 'whatsapp') {
+    throw new ChannelInputError('A Meta App Secret can only be configured for WhatsApp.')
+  }
 
   if (input.inboundSecret !== undefined && input.inboundSecret !== null) {
     const secretId = await writeChannelSecret(admin, connectionId, input.inboundSecret)
@@ -68,6 +79,19 @@ export async function setConnectionSecrets(
       action: CHANNEL_AUDIT_EVENTS.secretSet,
       actor,
       metadata: { connectionId },
+    })
+  }
+
+  if (input.metaAppSecret !== undefined && input.metaAppSecret !== null) {
+    const secretId = await writeChannelMetaAppSecret(admin, connectionId, input.metaAppSecret)
+    await bindChannelMetaAppSecret(admin, connectionId, secretId)
+    metaAppSecretConfigured = true
+    await logChannelEvent(admin, {
+      businessId,
+      channel: connection.channel,
+      action: CHANNEL_AUDIT_EVENTS.secretSet,
+      actor,
+      metadata: { connectionId, purpose: 'meta_app_secret' },
     })
   }
 
@@ -84,7 +108,11 @@ export async function setConnectionSecrets(
     })
   }
 
-  return { inboundConfigured, outboundConfigured }
+  return {
+    inboundConfigured,
+    ...(connection.channel === 'whatsapp' ? { metaAppSecretConfigured } : {}),
+    outboundConfigured,
+  }
 }
 
 export interface VerifyConnectionInput {
@@ -404,6 +432,8 @@ export async function registerWebhook(
 
   if (isMetaChannel(connection.channel)) {
     const secretConfigured = Boolean(await getChannelSecret(admin, connectionId))
+    const metaAppSecretConfigured =
+      connection.channel === 'whatsapp' ? Boolean(await getChannelMetaAppSecret(admin, connectionId)) : undefined
     await logChannelEvent(admin, {
       businessId,
       channel: connection.channel,
@@ -416,8 +446,11 @@ export async function registerWebhook(
       channel: connection.channel,
       webhookUrl,
       secretConfigured,
+      ...(metaAppSecretConfigured === undefined ? {} : { metaAppSecretConfigured }),
       details:
-        'Meta webhooks are app-scoped: paste this URL (and the webhook secret as the verify token) into the Meta developer dashboard app webhook settings.',
+        connection.channel === 'whatsapp'
+          ? 'Meta webhooks are app-scoped: configure this URL, use the stored verify token for the GET challenge, and store the separate Meta App Secret for POST signature checks.'
+          : 'Meta webhooks are app-scoped: configure this URL and the stored verify token in the Meta developer dashboard app webhook settings.',
     }
   }
 

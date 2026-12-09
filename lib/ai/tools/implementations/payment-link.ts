@@ -95,7 +95,12 @@ async function execute(ctx: ToolContext, params: Record<string, unknown>): Promi
 
   let customerEmail: string | null = null
   if (order.customer_id) {
-    const { data: customer } = await admin.from('customers').select('email').eq('id', order.customer_id).maybeSingle()
+    const { data: customer } = await admin
+      .from('customers')
+      .select('email')
+      .eq('id', order.customer_id)
+      .eq('business_id', businessId)
+      .maybeSingle()
     customerEmail = (customer as { email?: string | null } | null)?.email ?? null
   }
 

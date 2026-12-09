@@ -186,17 +186,58 @@ export async function runDeterministicEngine(
 ): Promise<DeterministicResponse & { productSubIntent?: import('@/lib/retrieval/product-subintent').ProductSubIntent }> {
   const intent = classifyQuery(message)
 
+  if (intent === 'GREETING') {
+    const { data } = await admin
+      .from('businesses')
+      .select('name')
+      .eq('id', businessId)
+      .maybeSingle()
+    return respondDeterministically(admin, {
+      businessId,
+      conversationId,
+      customerId,
+      message,
+      intent,
+      context: {
+        businessId,
+        businessName: data?.name ?? '',
+        businessSlug: null,
+        businessDescription: null,
+        query: message,
+        intent,
+        currentTimeIso: new Date().toISOString(),
+        timezone: null,
+        profile: null,
+        hours: [],
+        isOpenNow: null,
+        delivery: null,
+        deliveryZones: [],
+        payment: null,
+        faqs: [],
+        policies: [],
+        knowledge: [],
+        products: [],
+        orders: [],
+        customer: null,
+        recommendations: [],
+        customerIntelligence: null,
+        topicRules: [],
+        scopeGuard: null,
+        provenance: [],
+      },
+      productSubIntent: undefined,
+    }).then((result) => ({ ...result, productSubIntent: undefined }))
+  }
+
   const context = await retrieveBusinessContext({
     supabase: admin,
     businessId,
     query: message,
     customerId,
+    includeOptionalAiConfig: false,
   })
 
-  // The sub-intent is computed during searchProducts() and carried on the
-  // BusinessContext. We extract it here to pass to the responder and to
-  // tryDeterministicResponse for the AMBIGUOUS early-return check.
-  const productSubIntent = (context as unknown as { productSubIntent?: import('@/lib/retrieval/product-subintent').ProductSubIntent }).productSubIntent
+  const productSubIntent = context.productSubIntent
 
   return {
     ...await respondDeterministically(admin, {

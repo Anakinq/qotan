@@ -60,6 +60,16 @@ describe('migration schema assertions', () => {
     expect(sql).toContain('grant execute on function public.get_business_secret(uuid, text) to service_role')
   })
 
+  it('042 stores the WhatsApp Meta App Secret separately and exposes it only to service_role', () => {
+    const sql = readMigration('042_whatsapp_meta_app_secret.sql')
+
+    expect(sql).toContain('add column if not exists meta_app_secret_id uuid')
+    expect(sql).toContain('references vault.secrets(id) on delete set null')
+    expect(sql).toContain('create or replace function public.get_channel_meta_app_secret')
+    expect(sql).toContain('revoke execute on function public.get_channel_meta_app_secret(uuid) from public, anon, authenticated')
+    expect(sql).toContain('grant execute on function public.get_channel_meta_app_secret(uuid) to service_role')
+  })
+
   it('004 creates every Phase 2 business-core table', () => {
     const sql = readMigration('004_business_core.sql')
 
@@ -1030,6 +1040,8 @@ expect(sql).toContain('language sql')
 
     expect(sql).toContain('create table if not exists public.plans')
     expect(sql).toContain('create table if not exists public.subscriptions')
+    expect(sql).toContain('cancel_at_period_end boolean not null default false')
+    expect(sql).toContain('current_period_end timestamptz')
     expect(sql).toContain('uq_subscriptions_active_business')
     expect(sql).toContain("('free_trial'")
     expect(sql).toContain("('starter'")
@@ -1235,6 +1247,35 @@ expect(sql).toContain('language sql')
     expect(sql).toContain('grant execute on function public.is_platform_member(uuid) to service_role')
   })
 
+  it('035 seeds topic-rule defaults for existing and new businesses', () => {
+    const sql = readMigration('035_topic_rules.sql')
+
+    expect(sql).toContain('create table if not exists public.ai_topic_rules')
+    expect(sql).toContain('alter table public.ai_topic_rules enable row level security')
+    expect(sql).toContain('default extensions.uuid_generate_v4()')
+    expect(sql).toContain('create or replace function public.seed_default_ai_topic_rules_for_new_business()')
+    expect(sql).toContain('after insert on public.businesses')
+    expect(sql).toContain("(new.id, 'always_handoff', 'refunds'")
+    expect(sql).toContain("(new.id, 'never_discuss', 'politics'")
+    expect(sql).toContain('on conflict (business_id, rule_type, topic) do nothing')
+    expect(sql).toContain('grant select, insert, update, delete on public.ai_topic_rules to authenticated')
+    expect(sql).toContain('revoke execute on function public.seed_default_ai_topic_rules_for_new_business() from public, anon, authenticated')
+  })
+
+  it('035 and 036 provide the RLS-protected tables used by deterministic retrieval', () => {
+    const topicRules = readMigration('035_topic_rules.sql')
+    const scopeGuard = readMigration('036_scope_guard.sql')
+    const sources = readFileSync(join(process.cwd(), 'lib', 'retrieval', 'sources.ts'), 'utf8')
+
+    expect(sources).toContain(".from('ai_topic_rules')")
+    expect(sources).toContain(".from('ai_scope_guard')")
+    expect(topicRules).toContain('create table if not exists public.ai_topic_rules')
+    expect(topicRules).toContain('alter table public.ai_topic_rules enable row level security')
+    expect(scopeGuard).toContain('create table if not exists public.ai_scope_guard')
+    expect(scopeGuard).toContain('alter table public.ai_scope_guard enable row level security')
+    expect(scopeGuard).toContain('create policy "ai_scope_guard viewable to business members"')
+  })
+
   it('verify.ts has Whapi verification probe', () => {
     const sql = readFileSync(join(process.cwd(), 'lib', 'channels', 'verify.ts'), 'utf8')
     expect(sql).toContain('async function verifyWhapi')
@@ -1253,5 +1294,22 @@ expect(sql).toContain('language sql')
     expect(sql).toContain("connection.channel === 'whapi'")
     expect(sql).toContain('WHAPI_BASE_URL')
     expect(sql).toContain("CHANNEL_WEBHOOK_CREDENTIAL_MISSING")
+  })
+
+  it('043 implements reversible tombstones without changing business or billing status', () => {
+    const sql = readMigration('043_reversible_business_soft_delete.sql')
+
+    expect(sql).toContain('add column if not exists deleted_at timestamptz')
+    expect(sql).toContain('create or replace function public.soft_delete_business')
+    expect(sql).toContain('create or replace function public.restore_business')
+    expect(sql).toContain('create trigger businesses_protect_tombstone')
+    expect(sql).toContain("'business.soft_deleted'")
+    expect(sql).toContain("'business.restored'")
+    expect(sql).toContain('public.is_business_member(id)')
+    expect(sql).toContain('public.is_business_auditor(business_id)')
+    expect(sql).toContain('drop policy if exists "businesses can be deleted by owners"')
+    expect(sql).not.toContain('delete from public.businesses')
+    expect(sql).not.toContain('update public.subscriptions')
+    expect(sql).not.toContain("set status = 'archived'")
   })
 })

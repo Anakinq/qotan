@@ -32,7 +32,7 @@ export type InsertInterceptor = (
   payload: Record<string, unknown>,
 ) => { data?: unknown; error?: { code?: string; message: string } } | null
 
-type Filter = { key: string; value: unknown; op: 'eq' | 'in' | 'is' | 'lt' | 'gt' | 'gte' | 'lte' }
+type Filter = { key: string; value: unknown; op: 'eq' | 'in' | 'is' | 'lt' | 'gt' | 'gte' | 'lte' | 'ilike' }
 
 function matches(row: FakeRow, filters: Filter[]): boolean {
   return filters.every((filter) => {
@@ -45,6 +45,10 @@ function matches(row: FakeRow, filters: Filter[]): boolean {
     if (filter.op === 'gt') return (row[filter.key] as string | number) > (filter.value as string | number)
     if (filter.op === 'gte') return (row[filter.key] as string | number) >= (filter.value as string | number)
     if (filter.op === 'lte') return (row[filter.key] as string | number) <= (filter.value as string | number)
+    if (filter.op === 'ilike') {
+      const pattern = String(filter.value).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.')
+      return new RegExp(`^${pattern}$`, 'i').test(String(row[filter.key] ?? ''))
+    }
     return row[filter.key] === filter.value
   })
 }
@@ -75,6 +79,11 @@ export function createFakeSupabase(
 
     eq(key: string, value: unknown) {
       this.filters.push({ key, value, op: 'eq' })
+      return this
+    }
+
+    ilike(key: string, value: string) {
+      this.filters.push({ key, value, op: 'ilike' })
       return this
     }
 

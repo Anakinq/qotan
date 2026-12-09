@@ -44,6 +44,7 @@ export function mapChannelConnectionRow(row: ConnectionRow): ChannelConnectionLi
     enabled: Boolean(row.enabled),
     configMetadata: (row.config_metadata as Record<string, unknown> | null) ?? {},
     webhookSecretId: (row.webhook_secret_id as string | null) ?? null,
+    metaAppSecretId: (row.meta_app_secret_id as string | null) ?? null,
     outboundSecretId: (row.outbound_secret_id as string | null) ?? null,
     inboundEnabled: (row.inbound_enabled as boolean | null) ?? true,
     outboundEnabled: (row.outbound_enabled as boolean | null) ?? true,

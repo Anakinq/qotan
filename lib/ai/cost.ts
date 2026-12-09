@@ -147,6 +147,12 @@ export interface AiUsageSummary {
   byModel: Array<{ model: string; requests: number; tokens: number; costUsd: number }>
 }
 
+export interface AiUsageQuerySummary extends AiUsageSummary {
+  dataStatus: 'available' | 'empty' | 'unavailable' | 'truncated' | 'incomplete'
+  recordCount: number | null
+  unknownTokenRequests: number
+}
+
 /** Pure aggregation over `ai_request_logs` rows — DB-free for unit tests. */
 export function buildUsageSummary(rows: AiUsageLogRow[]): AiUsageSummary {
   let requests = 0
@@ -200,12 +206,36 @@ export function buildUsageSummary(rows: AiUsageLogRow[]): AiUsageSummary {
   }
 }
 
-export async function getAiUsageSummary(admin: SupabaseClient, input: { since: string }): Promise<AiUsageSummary> {
-  const { data } = await admin
-    .from('ai_request_logs')
-    .select('business_id,model,prompt_tokens,completion_tokens,total_tokens,cost_usd,status')
-    .gte('created_at', input.since)
-    .limit(5000)
+export async function getAiUsageSummary(admin: SupabaseClient, input: { since: string }): Promise<AiUsageQuerySummary> {
+  try {
+    const { data, count, error } = await admin
+      .from('ai_request_logs')
+      .select('business_id,model,prompt_tokens,completion_tokens,total_tokens,cost_usd,status', { count: 'exact' })
+      .gte('created_at', input.since)
+      .limit(5000)
 
-  return buildUsageSummary((data ?? []) as AiUsageLogRow[])
+    if (error || !data) {
+      return { ...buildUsageSummary([]), dataStatus: 'unavailable', recordCount: null, unknownTokenRequests: 0 }
+    }
+
+    const unknownTokenRequests = data.filter((row) => {
+      const tokens = Number(row.total_tokens)
+      return !Number.isSafeInteger(tokens) || tokens <= 0
+    }).length
+    const dataStatus = data.length === 0
+      ? 'empty'
+      : count != null && count > data.length
+        ? 'truncated'
+        : unknownTokenRequests > 0
+          ? 'incomplete'
+          : 'available'
+    return {
+      ...buildUsageSummary(data as AiUsageLogRow[]),
+      dataStatus,
+      recordCount: count ?? data.length,
+      unknownTokenRequests,
+    }
+  } catch {
+    return { ...buildUsageSummary([]), dataStatus: 'unavailable', recordCount: null, unknownTokenRequests: 0 }
+  }
 }

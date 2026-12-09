@@ -69,6 +69,40 @@ export async function executeTool(
     }
   }
 
+  const required = tool.parameterSchema.required
+  if (Array.isArray(required)) {
+    for (const key of required) {
+      if (params[key] === undefined || params[key] === null || (typeof params[key] === 'string' && params[key].trim() === '')) {
+        return {
+          toolCallId: toolCall.id,
+          toolName,
+          result: { success: false, error: `Missing required tool parameter: ${key}` },
+          serialized: JSON.stringify({ error: `Missing required tool parameter: ${key}` }),
+          durationMs: Date.now() - startedAt,
+        }
+      }
+    }
+  }
+
+  const properties = tool.parameterSchema.properties as Record<string, { type?: string; enum?: unknown[] }> | undefined
+  if (properties) {
+    for (const [key, schema] of Object.entries(properties)) {
+      if (!(key in params) || params[key] === undefined) continue
+      if (schema.type === 'string' && typeof params[key] !== 'string') {
+        return { toolCallId: toolCall.id, toolName, result: { success: false, error: `Invalid type for tool parameter: ${key}` }, serialized: JSON.stringify({ error: `Invalid type for tool parameter: ${key}` }), durationMs: Date.now() - startedAt }
+      }
+      if (schema.type === 'number' && typeof params[key] !== 'number') {
+        return { toolCallId: toolCall.id, toolName, result: { success: false, error: `Invalid type for tool parameter: ${key}` }, serialized: JSON.stringify({ error: `Invalid type for tool parameter: ${key}` }), durationMs: Date.now() - startedAt }
+      }
+      if (schema.type === 'object' && (typeof params[key] !== 'object' || params[key] === null || Array.isArray(params[key]))) {
+        return { toolCallId: toolCall.id, toolName, result: { success: false, error: `Invalid type for tool parameter: ${key}` }, serialized: JSON.stringify({ error: `Invalid type for tool parameter: ${key}` }), durationMs: Date.now() - startedAt }
+      }
+      if (schema.enum && !schema.enum.includes(params[key])) {
+        return { toolCallId: toolCall.id, toolName, result: { success: false, error: `Invalid value for tool parameter: ${key}` }, serialized: JSON.stringify({ error: `Invalid value for tool parameter: ${key}` }), durationMs: Date.now() - startedAt }
+      }
+    }
+  }
+
   try {
     const result = await tool.execute(ctx, params)
     const serialized = JSON.stringify(result.data ?? result.error ?? 'Tool executed.')

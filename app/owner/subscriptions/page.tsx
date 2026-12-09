@@ -38,17 +38,18 @@ export default async function SubscriptionsPage() {
           <p className="mt-1 text-xs text-amber-600">
             Placeholder NGN prices — confirm the published prices before launch.
           </p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-xs">
+        <div className="mt-3 overflow-x-auto" role="region" aria-label="Subscription plans" tabIndex={0}>
+          <table className="w-full min-w-[640px] text-xs">
+            <caption className="sr-only">Available subscription plans and limits</caption>
             <thead>
               <tr className="text-left text-muted-foreground">
-                <th className="py-1 pr-4">Plan</th>
-                <th className="py-1 pr-4">Price</th>
-                <th className="py-1 pr-4">AI msgs/mo</th>
-                <th className="py-1 pr-4">Channels</th>
-                <th className="py-1 pr-4">Seats</th>
-                <th className="py-1 pr-4">Trial</th>
-                <th className="py-1 pr-4">Subscribers</th>
+                <th scope="col" className="py-1 pr-4">Plan</th>
+                <th scope="col" className="py-1 pr-4">Price</th>
+                <th scope="col" className="py-1 pr-4">AI msgs/mo</th>
+                <th scope="col" className="py-1 pr-4">Channels</th>
+                <th scope="col" className="py-1 pr-4">Seats</th>
+                <th scope="col" className="py-1 pr-4">Trial</th>
+                <th scope="col" className="py-1 pr-4">Subscribers</th>
               </tr>
             </thead>
             <tbody>
@@ -57,11 +58,11 @@ export default async function SubscriptionsPage() {
                 const bucket = summary.byPlan.find((p) => p.code === code)
                 return (
 <tr key={code} className="border-t">
-                    <td className="py-1.5 pr-4">
+                    <th scope="row" className="py-1.5 pr-4 text-left">
                       <span className="font-medium">{String(plan.name)}</span>
                       {plan.is_default ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px]">default</span> : null}
                       {plan.is_public ? null : <span className="ml-2 text-[10px] text-muted-foreground">hidden</span>}
-                    </td>
+                    </th>
                     <td className="py-1.5 pr-4">{formatMoney(Number(plan.price_ngn ?? 0))}/mo</td>
                     <td className="py-1.5 pr-4">{limit(plan.monthly_ai_messages)}</td>
                     <td className="py-1.5 pr-4">{limit(plan.max_channels)}</td>
@@ -83,11 +84,11 @@ export default async function SubscriptionsPage() {
         ) : (
           <ul className="mt-3 space-y-2">
             {rows.map((row) => (
-              <li key={`${row.businessId}-${row.planCode ?? 'x'}`} className="flex items-center justify-between gap-3 text-xs">
-                <span className="font-medium">{row.businessName ?? row.businessId.slice(0, 8)}</span>
-                <span className="text-muted-foreground">{row.planName ?? '—'}</span>
+              <li key={`${row.businessId}-${row.planCode ?? 'x'}`} className="flex min-w-0 flex-col gap-1 border-b border-border py-2 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                <span className="min-w-0 break-words font-medium">{row.businessName ?? row.businessId.slice(0, 8)}</span>
+                <span className="min-w-0 break-words text-muted-foreground">{row.planName ?? '—'}</span>
                 <span>{formatMoney(row.priceNgn)}</span>
-                <span className="rounded bg-muted px-1.5 py-0.5">{row.status}</span>
+                <span className="w-fit rounded bg-muted px-1.5 py-0.5">{row.status}</span>
                 <span className="text-muted-foreground">
                   {row.currentPeriodEnd ? `ends ${new Date(row.currentPeriodEnd).toLocaleDateString()}` : '—'}
                 </span>

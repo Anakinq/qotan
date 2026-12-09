@@ -48,6 +48,8 @@ export interface RetrieveContextInput {
   /** When true and intent is UNKNOWN, a lightweight business-state summary is
    *  attached to the context so the LLM can ground completeness questions. */
   isManager?: boolean
+  /** Skip optional AI configuration tables for deterministic retrieval. */
+  includeOptionalAiConfig?: boolean
 }
 
 function provenanceEntry(
@@ -65,6 +67,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
   const { supabase, businessId, query } = input
   const customerId = input.customerId ?? null
   const now = input.now ?? new Date()
+  const includeOptionalAiConfig = input.includeOptionalAiConfig !== false
 
   const businessRes = await supabase
     .from('businesses')
@@ -109,8 +112,8 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     sources.includes('customer') || (sources.includes('recommendations') && Boolean(customerId))
       ? getCustomerData(supabase, businessId, customerId)
       : null,
-    getTopicRules(supabase, businessId),
-    getScopeGuard(supabase, businessId),
+    includeOptionalAiConfig ? getTopicRules(supabase, businessId) : Promise.resolve([]),
+    includeOptionalAiConfig ? getScopeGuard(supabase, businessId) : Promise.resolve(null),
   ])
 
   let orders: Awaited<ReturnType<typeof getCustomerOrders>> = []
@@ -257,6 +260,7 @@ export async function retrieveBusinessContext(input: RetrieveContextInput): Prom
     policies: knowledgeBundle?.policies ?? [],
     knowledge: knowledgeBundle?.knowledge ?? [],
     products: productSearch?.products ?? [],
+    productSubIntent: productSearch?.subIntent,
     orders,
     customer,
     recommendations: recommendationData?.recommendations ?? [],

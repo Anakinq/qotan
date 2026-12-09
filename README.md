@@ -19,7 +19,7 @@ Qotan is a multi-tenant SaaS platform for small businesses to manage products, o
 2. Create `.env.local` from `.env.example` and fill values:
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
    - `NEXT_PUBLIC_APP_URL`
-   - AI (optional): `AI_PROVIDER` (`openrouter` default), `OPENROUTER_API_KEY` and/or `OPENAI_API_KEY`, `OPENAI_MODEL` (prefixed slug for OpenRouter, plain name for OpenAI), tuning/limits as needed
+   - AI (optional): `AI_PROVIDER` (`openrouter` default), provider key(s), `AI_FALLBACK_PROVIDERS` (`gemini,openai` by default), and provider-specific models. Gemini setup and free-tier privacy notes are in `docs/USER_GUIDE.md`.
    - Cron secrets (optional for local): `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET`
 3. Apply migrations (001–023+) via Supabase SQL Editor or CLI: all migrations live in `supabase/migrations/`.
 4. Run dev: `npm run dev` (http://localhost:3000)
@@ -36,7 +36,7 @@ npm run build      # Production build
 
 - **Framework**: Next.js 16.3.0, React 19, TypeScript 5.7.3, Tailwind CSS 4
 - **Auth/DB**: Supabase (Auth + Postgres + RLS). Multi-layer tenant isolation (code + DB RLS).
-- **AI**: Pluggable provider factory (`openai`, `openrouter`) using the same OpenAI-compatible client; safety validation flags key/provider/model mismatches.
+- **AI**: Pluggable provider factory (`openai`, `openrouter`, `gemini`) using OpenAI-compatible APIs; the gateway fails over through the configured provider chain and safety validation checks keys/models.
 - **Channels**: Telegram, WhatsApp Meta Cloud API, Whapi; outbound queue + cron reconcile.
 - **Platform owner**: Admin UI under `/owner/*` with metrics, businesses, users, audit, system, usage, subscriptions, teach, knowledge, conversations, automations.
 
@@ -59,8 +59,8 @@ Client writes to money tables (`orders`, `order_items`, `payments`, `inventory`,
 
 See `.env.example` for the canonical variables. Notable:
 - Canonical app keys: `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
-- AI: `AI_PROVIDER` (default `openrouter`), `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL` (vendor-prefixed for openrouter), `OPENAI_TEMPERATURE`, `OPENAI_MAX_TOKENS`, `OPENAI_TIMEOUT_MS`, `OPENAI_RETRY_COUNT`, `OPENAI_HISTORY_LIMIT`
-- Cron (four secrets; Vercel `CRON_SECRET` may equal all four): `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET`
+- AI: `AI_PROVIDER` (default `openrouter`), `AI_FALLBACK_PROVIDERS` (default `gemini,openai`), `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENAI_MODEL`, `GEMINI_MODEL`, `OPENAI_FALLBACK_MODEL`, `GEMINI_FALLBACK_MODEL`, plus shared temperature/token/timeout/retry/history limits
+- Cron (five route secrets; Supabase Cron sends each in `x-qotan-cron-secret`): `CRON_CHANNELS_SECRET`, `CRON_AUTOMATIONS_SECRET`, `CRON_MARKETING_SECRET`, `CRON_AUDIT_CLEANUP_SECRET`, `CRON_BRIEFING_SECRET`
 
 Channel/webhook secrets are stored per-business in Supabase Vault; do not commit secrets. The AI diagnostics panel surfaces safety issues.
 
@@ -84,6 +84,7 @@ Bootstrap: `npm run bootstrap:owner -- owner@example.com` (uses service role; sa
 ## Docs
 
 - `docs/USER_GUIDE.md` — complete business-user, AI, channel, payment, and deployment guide
+- `docs/IMPROVEMENT_BACKLOG.md` — prioritized public-launch blockers and product improvements
 - `docs/SUPABASE_SETUP.md` — setup guide
 - `docs/ARCHITECTURE.md` — system design
 - `docs/SECURITY.md` — security model

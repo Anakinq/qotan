@@ -35,6 +35,7 @@ export interface Plan {
 export interface Subscription {
   id: string
   status: SubscriptionStatus
+  cancelAtPeriodEnd: boolean
   planId: string
   currentPeriodStart: string | null
   currentPeriodEnd: string | null

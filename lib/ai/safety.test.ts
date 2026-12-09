@@ -126,6 +126,7 @@ describe('AI configuration safety validation', () => {
   it('warns about a key that is set but ignored by the active provider', () => {
     const issues = validateAiConfig({
       AI_PROVIDER: 'openrouter',
+      AI_FALLBACK_PROVIDERS: 'gemini',
       OPENROUTER_API_KEY: OPENROUTER_KEY,
       OPENAI_API_KEY: OPENAI_KEY,
     })
@@ -138,6 +139,16 @@ describe('AI configuration safety validation', () => {
   it('does not report stray keys as mismatches when the active slot is empty', () => {
     // Only AI_KEY_MISSING + AI_KEY_WRONG_SLOT should surface, no AI_KEY_IGNORED.
     expect(codes({ AI_PROVIDER: 'openrouter', OPENAI_API_KEY: OPENAI_KEY })).not.toContain('AI_KEY_IGNORED')
+  })
+
+  it('treats a missing primary as a warning when Gemini fallback is configured', () => {
+    const issues = validateAiConfig({ AI_PROVIDER: 'openrouter', GEMINI_API_KEY: 'gemini-test-key' })
+    expect(issues.some((issue) => issue.code === 'AI_PRIMARY_KEY_MISSING' && issue.severity === 'warning')).toBe(true)
+    expect(issues.some((issue) => issue.severity === 'error')).toBe(false)
+  })
+
+  it('accepts Gemini as the primary provider', () => {
+    expect(validateAiConfig({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'gemini-test-key' })).toEqual([])
   })
 
   it('treats placeholder keys as missing', () => {

@@ -470,10 +470,14 @@ const channelSecretField = z.string().trim().min(1, 'Secret cannot be empty').ma
 export const channelSecretsWriteSchema = z
   .object({
     inboundSecret: channelSecretField.nullable().optional(),
+    metaAppSecret: channelSecretField.nullable().optional(),
     outboundSecret: channelSecretField.nullable().optional(),
   })
   .refine(
-    (value) => value.inboundSecret !== undefined || value.outboundSecret !== undefined,
+    (value) =>
+      value.inboundSecret !== undefined ||
+      value.metaAppSecret !== undefined ||
+      value.outboundSecret !== undefined,
     { message: 'At least one secret is required' },
   )
 

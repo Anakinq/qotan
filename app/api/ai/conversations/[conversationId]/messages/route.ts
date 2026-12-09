@@ -111,6 +111,7 @@ export async function POST(request: Request) {
       conversationId,
       message: parsed.data.content,
       uiContext,
+      userId: auth.userId,
     })
 
     logger.info('AI chat message sent', {

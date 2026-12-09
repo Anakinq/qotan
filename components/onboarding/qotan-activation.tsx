@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Sparkles, X, ChevronRight, Lightbulb, Users, BookOpen, Waypoints, Command, MessageSquare, Upload, CheckCircle2 } from 'lucide-react'
 
 import { QotanCore, type CoreState } from '@/components/ui/qotan-core'
@@ -104,6 +104,7 @@ function useSpotlight(targetId: string | null) {
 }
 
 export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null)
   const [step, setStep] = useState<TourStep>('activating')
   const [teachInput, setTeachInput] = useState('')
   const [teachBusy, setTeachBusy] = useState(false)
@@ -188,17 +189,65 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
     onExit()
   }, [persist, businessId, step, onExit])
 
-  // Keyboard: Esc to exit, Enter to next where appropriate
+  // Keep keyboard focus within the onboarding dialog and return it when the dialog closes.
   useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog === null) return
+    const dialogElement = dialog as HTMLDivElement
+
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const focusHeading = () => {
+      const heading = dialogElement.querySelector<HTMLElement>('h2')
+      if (heading) {
+        heading.tabIndex = -1
+        heading.focus()
+      }
+    }
+
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault()
         handleSkip()
+        return
+      }
+      if (e.key !== 'Tab') return
+
+      const focusable = Array.from(
+        dialogElement.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null)
+      if (focusable.length === 0) {
+        e.preventDefault()
+        dialogElement.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && (document.activeElement === first || !dialogElement.contains(document.activeElement))) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && (document.activeElement === last || !dialogElement.contains(document.activeElement))) {
+        e.preventDefault()
+        first.focus()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+
+    focusHeading()
+    dialogElement.addEventListener('keydown', onKey)
+    return () => {
+      dialogElement.removeEventListener('keydown', onKey)
+      previousFocus?.focus()
+    }
   }, [handleSkip])
+
+  useEffect(() => {
+    const heading = dialogRef.current?.querySelector<HTMLElement>('h2')
+    if (heading) {
+      heading.tabIndex = -1
+      heading.focus()
+    }
+  }, [step])
 
   // Reduced motion
   const prefersReducedMotion = useMemo(() => {
@@ -347,7 +396,7 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
   const isMobile = typeof window !== 'undefined' ? window.innerWidth < 768 : false
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col" role="dialog" aria-modal="true" aria-label="QOTAN Activation">
+    <div ref={dialogRef} className="fixed inset-0 z-40 flex flex-col" role="dialog" aria-modal="true" aria-label="QOTAN onboarding" tabIndex={-1}>
       {/* Dim backdrop */}
       <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={handleSkip} />
 
@@ -367,11 +416,13 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
       )}
 
       {/* Content */}
-      <div className="relative flex flex-1 flex-col items-center justify-center p-4">
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto p-4">
         {/* Header: QotanCore */}
         <div className="mb-6 flex flex-col items-center">
           <QotanCore state={coreState} size="lg" />
-          <p className="mt-3 text-xs font-medium tracking-widest text-white/70">QOTAN • {STEP_LABEL[step]}</p>
+          <p aria-live="polite" aria-atomic="true" className="mt-3 text-xs font-medium tracking-widest text-white/70">
+            QOTAN • Step {STEP_ORDER.indexOf(step) + 1} of {STEP_ORDER.length}: {STEP_LABEL[step]}
+          </p>
         </div>
 
         {/* Card - desktop centered, mobile bottom sheet */}
@@ -441,14 +492,14 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
                 <input
                   value={teachInput}
                   onChange={(e) => setTeachInput(e.target.value)}
+                  aria-label="Business fact to teach QOTAN"
                   placeholder="We deliver across Lagos."
                   className="flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-ring"
-                  autoFocus
                 />
                 <button onClick={handleTeach} disabled={teachBusy || !teachInput.trim() || !!teachProposalId} className="rounded-lg bg-primary px-4 text-xs font-semibold text-white disabled:opacity-50">{teachBusy ? 'Saving…' : 'Review'}</button>
               </div>
               {teachResult && (
-                <div className="rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-xs">
+                <div aria-live="polite" className="rounded-lg border border-success/30 bg-success/10 px-3 py-2.5 text-xs">
                   <p className="font-medium">{teachProposalId ? 'Review this update:' : teachSaved ? 'Saved:' : 'What happened:'}</p>
                   <p className="mt-1 text-muted-foreground">{teachResult}</p>
                   {teachProposalId && (
@@ -472,7 +523,7 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
               <h2 className="text-base font-semibold">Connect a messaging channel.</h2>
               <p className="text-sm leading-6 text-muted-foreground">Let your customers reach you where they already are — WhatsApp or Telegram. I&apos;ll handle conversations and hand off when you need to step in.</p>
               <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2" role="status" aria-live="polite">
                   <span className="size-5 rounded-full bg-green-100 text-green-700 grid place-items-center">W</span>
                   <div><p className="font-medium">WhatsApp</p><p className="text-muted-foreground">Business API via Meta</p></div>
                 </div>
@@ -540,6 +591,7 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
                 <input
                   value={aiPrompt}
                   onChange={(e) => setAiPrompt(e.target.value)}
+                  aria-label="Question for QOTAN"
                   placeholder="Type a question…"
                   className="flex-1 rounded-lg border border-input px-3 py-2 text-sm outline-none focus:border-ring"
                   onKeyDown={(e) => { if (e.key === 'Enter') handleFirstAi(aiPrompt) }}
@@ -549,7 +601,7 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
                 </button>
               </div>
               {(aiResponse || aiError) && (
-                <div className={`rounded-xl px-3.5 py-3 text-xs leading-6 ${aiError ? 'border border-destructive/30 bg-destructive/10 text-destructive' : 'bg-muted'}`}>
+                <div aria-live={aiError ? 'assertive' : 'polite'} className={`rounded-xl px-3.5 py-3 text-xs leading-6 ${aiError ? 'border border-destructive/30 bg-destructive/10 text-destructive' : 'bg-muted'}`}>
                   {aiError ? (
                     <>
                       <p>Something interrupted my response.</p>
@@ -585,6 +637,11 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
               <h2 className="text-base font-semibold">Final check before going live.</h2>
               <p className="text-sm leading-6 text-muted-foreground">Make sure everything is set up and test one more time.</p>
               <div className="space-y-2 text-xs">
+                <p className="sr-only" role="status" aria-live="polite">
+                  {goLiveLoading
+                    ? 'Loading go-live checklist.'
+                    : `${goLiveChecks.filter((check) => check.passed).length} of ${goLiveChecks.length} checklist items complete.`}
+                </p>
                 {goLiveLoading ? (
                   <div className="flex items-center gap-2">
                     <span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -625,7 +682,7 @@ export function QotanActivation({ businessId, onExit, onNavigate }: Props) {
         </div>
 
         {/* Progress dots */}
-        <div className="mt-4 flex items-center gap-1.5">
+        <div className="mt-4 flex items-center gap-1.5" aria-hidden="true">
           {STEP_ORDER.filter(s => s !== 'complete').map((s) => (
             <span key={s} className={`h-1.5 rounded-full transition-all ${s === step ? 'w-6 bg-white' : STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(step) ? 'w-1.5 bg-white/60' : 'w-1.5 bg-white/25'}`} />
           ))}

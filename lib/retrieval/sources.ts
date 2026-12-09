@@ -23,6 +23,7 @@ import type {
   TopicRule,
   ScopeGuard,
 } from '@/lib/types/database'
+import { logger } from '@/lib/logger'
 
 import type { RetrievedCustomer, RetrievedHoursDay, RetrievedKnowledgeItem, RetrievedOrder, RetrievedProduct } from './types'
 
@@ -151,7 +152,6 @@ export async function searchProducts(
       .select('name')
       .eq('business_id', businessId)
       .eq('status', 'active')
-      .eq('availability', 'available')
       .or(probeConditions.join(','))
       .limit(1)
     productNameMatch = (probeData ?? []).length > 0
@@ -214,7 +214,6 @@ async function loadAllActiveProducts(
     .select('*')
     .eq('business_id', businessId)
     .eq('status', 'active')
-    .eq('availability', 'available')
     .order('name', { ascending: true })
     .limit(limit)
   const rows = ((data ?? []) as Record<string, unknown>[])
@@ -261,7 +260,6 @@ async function ilikeSearch(
     .select('*')
     .eq('business_id', businessId)
     .eq('status', 'active')
-    .eq('availability', 'available')
     .or(conditions.join(','))
     .order('name', { ascending: true })
     .limit(candidateLimit)
@@ -558,6 +556,12 @@ export async function getTopicRules(
     .order('topic', { ascending: true })
 
   if (error) {
+    const code = String((error as { code?: string }).code ?? '')
+    const missingTable = code === 'PGRST205' || code === '42P01' || /Could not find the table|relation .* does not exist/i.test(error.message)
+    if (missingTable) {
+      logger.warn('Optional AI topic-rules table unavailable; using defaults', { businessId, code })
+      return []
+    }
     throw new Error(`Failed to fetch topic rules: ${error.message}`)
   }
 
@@ -584,6 +588,12 @@ export async function getScopeGuard(
     .maybeSingle()
 
   if (error) {
+    const code = String((error as { code?: string }).code ?? '')
+    const missingTable = code === 'PGRST205' || code === '42P01' || /Could not find the table|relation .* does not exist/i.test(error.message)
+    if (missingTable) {
+      logger.warn('Optional AI scope-guard table unavailable; using defaults', { businessId, code })
+      return null
+    }
     throw new Error(`Failed to fetch scope guard: ${error.message}`)
   }
 

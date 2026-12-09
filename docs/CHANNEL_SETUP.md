@@ -30,10 +30,10 @@ All channel credentials are stored per-business in Supabase Vault (via the chann
 7. Message templates: create and get approved for outbound messages requiring templates (depending on region/policy).
 8. In the app (Business → Channels), connect WhatsApp Meta Cloud API and store secrets in Vault. Use the per-business channel UI to verify connectivity and webhook registration.
 
-**Production limitation:** QOTAN currently uses the same stored inbound secret as Meta's GET verification token and its POST signature key. Meta expects a distinct webhook verify token and App Secret, and QOTAN does not yet collect them separately. Do not enable Meta WhatsApp for public customers until the application supports separate values and the full webhook handshake/signature flow has been verified. See [USER_GUIDE.md](USER_GUIDE.md#whatsapp-with-meta-cloud-api).
+**Keep the credentials distinct:** Store the Meta webhook verify token in the inbound verification field and the Meta App Secret in the dedicated **Meta App Secret** field. QOTAN uses the verify token only for the GET challenge and the App Secret only for `X-Hub-Signature-256` POST validation. The App Secret must be configured; missing or invalid signatures are rejected. Apply migration `042_whatsapp_meta_app_secret.sql` before deploying this change. Before public launch, verify the Meta dashboard handshake and signed delivery using a development number and test recipients.
 
 ### Notes
-- Webhook verification is handled by the channel's webhook route; verify token is retrieved from Vault for the business/channel.
+- The GET handshake uses the per-business verify token from Vault; POST signature validation uses the separately stored Meta App Secret.
 - Raw body is needed for signature verification where applicable — the app receives the body as-is for verification.
 - Local testing: use ngrok to expose `http://localhost:3000` as HTTPS and register that temporary URL (or swap back to production before going live).
 
@@ -97,7 +97,7 @@ Tip: ngrok free URLs change on restart unless you have a static domain.
 ## Troubleshooting
 
 - **Webhook not receiving events**: check HTTPS, correct path, and that the provider can reach your domain (firewall/Vercel). Also confirm cron/reconciliation not interfering.
-- **Signature/secret verification fails**: ensure the raw body is preserved (Next.js App Router receives raw body for webhook routes as needed). Verify tokens match Vault values.
+- **Signature/secret verification fails**: ensure the raw body is preserved and the Meta App Secret is stored in its dedicated field. The GET verify token is not used to validate POST signatures.
 - **Messages not appearing in inbox**: check channel is connected/verified, business membership, and conversation mapping.
 - **RLS/Vault access errors**: secrets are retrieved via business-scoped RPCs; ensure the requesting user is a member of that business with appropriate role.
 - **AI diagnostics**: visit `/api/ai/diagnostics` (or the diagnostics panel) if AI features behave unexpectedly.

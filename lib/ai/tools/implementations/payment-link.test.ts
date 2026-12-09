@@ -28,7 +28,7 @@ function makeCtx(db: FakeDatabase, overrides: Partial<ToolContext> = {}): ToolCo
 function freshDb(): FakeDatabase {
   return {
     orders: [],
-    customers: [{ id: 'c-1', email: 'buyer@example.com' }],
+    customers: [{ id: 'c-1', business_id: 'b-1', email: 'buyer@example.com' }],
     action_requests: [],
   }
 }

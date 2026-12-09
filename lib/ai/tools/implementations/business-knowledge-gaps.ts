@@ -140,7 +140,7 @@ export const getBusinessKnowledgeGaps: ToolDefinition = {
   name: 'get_business_knowledge_gaps',
   description: 'Analyzes what business information is available and what is missing. Use this when the business owner asks what they should update, what information would make you more useful, or when they want to know what is incomplete about their business setup.',
   category: 'business',
-  requiresManager: false,
+  requiresManager: true,
   parameterSchema: {
     type: 'object',
     properties: {},

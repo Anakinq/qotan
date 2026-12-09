@@ -1,5 +1,6 @@
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
 import { getPlatformMetrics, getPlatformSubscriptions } from '@/lib/platform/queries'
+import { getPlatformDashboardAlerts } from '@/lib/platform/dashboard-alerts'
 import { formatMoney } from '@/lib/utils'
 import { Surface } from '@/components/ui/surface'
 import Link from 'next/link'
@@ -16,13 +17,20 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
   const m = await getPlatformMetrics(p)
   const { summary: subs } = await getPlatformSubscriptions()
   const admin = createAdminSupabaseClient()
-  const { data: recentBiz } = await admin.from('businesses').select('id,name,status,created_at').order('created_at', { ascending: false }).limit(5)
-  const { data: recentConv } = await admin.from('ai_conversations').select('id,business_id,status,created_at').order('created_at', { ascending: false }).limit(5)
-  const { data: recentBriefings } = await admin
-    .from('briefings')
-    .select('business_id,period_start,revenue_ngn,orders_count,new_customers,unanswered_conversations,handed_over_conversations,low_stock_products,failed_outbound_messages,suggested_action')
-    .order('period_start', { ascending: false })
-    .limit(10)
+  const [alerts, { data: recentBiz }, { data: recentConv }, { data: recentBriefings }] = await Promise.all([
+    getPlatformDashboardAlerts(admin),
+    admin.from('businesses').select('id,name,status,created_at').order('created_at', { ascending: false }).limit(5),
+    admin.from('ai_conversations').select('id,business_id,status,created_at').order('created_at', { ascending: false }).limit(5),
+    admin
+      .from('briefings')
+      .select('business_id,period_start,revenue_ngn,orders_count,new_customers,unanswered_conversations,handed_over_conversations,low_stock_products,failed_outbound_messages,suggested_action')
+      .order('period_start', { ascending: false })
+      .limit(10),
+  ])
+  const alertStyle = {
+    warning: 'border-amber-300 bg-amber-50 text-amber-950',
+    info: 'border-border bg-muted/40 text-foreground',
+  } as const
 
   return (
     <div className="space-y-6">
@@ -40,6 +48,24 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
         <Card label="Conversations" value={m.conversations.total} hint={`${m.conversations.active} open • ${m.conversations.escalated} escalated`} />
         <Card label="AI Requests" value={m.messages.aiTotal} hint={`${m.messages.aiFailed} failed • ${m.messages.today} msgs today`} />
       </div>
+      <Surface className="p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold">Operations &amp; AI usage alerts</h2>
+          <p className="text-xs text-muted-foreground">Dashboard-only warnings; customer replies are never blocked.</p>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {alerts.map((alert) => (
+            <li key={alert.id} className={`rounded border p-3 text-xs ${alertStyle[alert.severity]}`}>
+              <p className="font-semibold">{alert.title}</p>
+              <p className="mt-1">{alert.detail}</p>
+              <Link href={alert.href} className="mt-1 inline-block underline">{alert.linkLabel} →</Link>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-[11px] text-muted-foreground">
+          Dollar costs are estimated with provisional model pricing, so they are not used to trigger budget alerts.
+        </p>
+      </Surface>
       <div className="grid gap-4 lg:grid-cols-2">
         <Surface className="p-4">
           <h3 className="text-sm font-semibold">New businesses — period {p}</h3>

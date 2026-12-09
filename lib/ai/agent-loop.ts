@@ -42,6 +42,7 @@ export interface AgentLoopInput {
 export interface AgentLoopResult {
   text: string
   model: string
+  provider: string
   toolCallsMade: number
   toolNames: string[]
   iterations: number
@@ -85,7 +86,10 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<AgentLoopResu
   let totalToolCalls = 0
   const allToolNames: string[] = []
   let lastText = ''
+  let lastModel = modelConfig.model
+  let lastProvider = provider.name
   let lastUsage: AgentLoopResult['usage'] = null
+  const executedSignatures = new Set<string>()
 
   for (let i = 0; i < MAX_AGENT_ITERATIONS; i++) {
     iterations = i + 1
@@ -109,6 +113,8 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<AgentLoopResu
     const result = await callProviderWithRetry(provider, request, modelConfig.retryCount + 1)
 
     lastText = result.text
+    lastModel = result.model
+    lastProvider = result.provider ?? provider.name
     lastUsage = result.usage ?? null
 
     // If no tool calls, we're done — the LLM produced a final text response
@@ -128,15 +134,30 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<AgentLoopResu
       break
     }
 
+    const uniqueCalls = result.toolCalls.filter((toolCall) => {
+      const signature = `${toolCall.function.name}:${toolCall.function.arguments}`
+      if (executedSignatures.has(signature)) return false
+      executedSignatures.add(signature)
+      return true
+    })
+    if (uniqueCalls.length === 0) {
+      logger.warn('AGENT_LOOP_REPEATED_TOOL_CALLS', {
+        iteration: iterations,
+        businessId: toolContext.businessId,
+      })
+      lastText = lastText || 'I found a response but could not complete another tool request. Please try rephrasing your question.'
+      break
+    }
+
     // Append the assistant message with tool calls to the conversation
     messages.push({
       role: 'assistant',
       content: result.text || '',
-      tool_calls: result.toolCalls,
+      tool_calls: uniqueCalls,
     })
 
     // Execute tool calls
-    const toolResults = await executeToolCalls(toolContext, result.toolCalls)
+    const toolResults = await executeToolCalls(toolContext, uniqueCalls)
 
     // Track tool usage
     for (const tr of toolResults) {
@@ -162,7 +183,8 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<AgentLoopResu
 
   return {
     text: lastText,
-    model: modelConfig.model,
+    model: lastModel,
+    provider: lastProvider,
     toolCallsMade: totalToolCalls,
     toolNames: allToolNames,
     iterations,

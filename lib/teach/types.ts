@@ -37,7 +37,7 @@ export type Operation = (typeof OPERATIONS)[number]
 // Proposal Status
 // =============================================================================
 
-export const PROPOSAL_STATUSES = ['pending', 'confirmed', 'rejected', 'expired', 'applied', 'failed'] as const
+export const PROPOSAL_STATUSES = ['pending', 'confirmed', 'applying', 'rejected', 'expired', 'applied', 'failed'] as const
 
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number]
 
@@ -98,6 +98,8 @@ export interface TeachContext {
   conversationId?: string | null
   /** Recent dialogue used only to resolve references such as "that item". */
   conversationContext?: TeachingConversationTurn[]
+  /** Existing proposal being clarified; updates must retain its identity. */
+  pendingProposalId?: string
 }
 
 // =============================================================================
@@ -123,6 +125,7 @@ export type TeachErrorCode =
   | 'TARGET_NOT_FOUND'
   | 'STALE_PROPOSAL'
   | 'INVALID_FIELDS'
+  | 'AMBIGUOUS_TARGET'
 
 // =============================================================================
 // Proposal Confirmation Result

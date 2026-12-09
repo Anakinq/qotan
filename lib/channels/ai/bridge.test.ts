@@ -110,6 +110,23 @@ const ACTION_BLOCK_CREATE_ORDER =
   'Great idea! <action>{"action":"CREATE_ORDER","parameters":{"items":[{"sku":"SUYA-01","quantity":2}]}}</action>'
 
 describe('processPendingChannelMessages', () => {
+  it('does not claim inbound work for a tombstoned workspace', async () => {
+    const db = seedDb()
+    const business = db.businesses[0] as Record<string, unknown>
+    business.deleted_at = '2026-08-01T11:00:00.000Z'
+    db.channel_messages = [messageRow()]
+    const provider = new RecordingProvider(() => ({
+      text: 'Not sent',
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+    }))
+
+    const results = await processPendingChannelMessages(bridgeAdmin(db), 'b-1', { deps: deps(provider) })
+
+    expect(results).toEqual([])
+    expect(provider.calls).toBe(0)
+    expect((db.channel_messages[0] as Record<string, unknown>).ai_status).toBeNull()
+  })
+
   it('completes a general turn, links transcript ids, and audits completion', async () => {
     const db = seedDb()
     db.channel_messages = [messageRow()]
@@ -291,7 +308,7 @@ describe('processPendingChannelMessages', () => {
     expect(db.integration_audit_logs.some((entry) => entry.action === 'channel.ai_skipped')).toBe(true)
   })
 
-  it('fails without calling the provider when the business record is missing', async () => {
+  it('does not claim work when the business record is missing', async () => {
     const db = seedDb()
     db.businesses = []
     db.channel_messages = [messageRow()]
@@ -299,11 +316,9 @@ describe('processPendingChannelMessages', () => {
 
     const results = await processPendingChannelMessages(bridgeAdmin(db), 'b-1', { deps: deps(provider) })
 
-    expect(results[0].status).toBe('failed')
-    expect(results[0].error?.code).toBe('NOT_FOUND')
-    expect(results[0].error?.retryable).toBe(false)
+    expect(results).toEqual([])
     expect(provider.calls).toBe(0)
-    expect(db.integration_audit_logs.some((entry) => entry.action === 'channel.ai_failed')).toBe(true)
+    expect(db.channel_messages[0].ai_status).toBeNull()
   })
 
   it('records a retryable provider failure and reclaims it after the retry delay', async () => {

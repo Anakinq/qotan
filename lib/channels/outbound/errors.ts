@@ -29,6 +29,7 @@ export type OutboundErrorCode =
   | 'ASSISTANT_MESSAGE_MISSING'
   | 'OUTBOUND_UNSUPPORTED'
   | 'OUTBOUND_EXHAUSTED'
+  | 'BUSINESS_UNAVAILABLE'
 
 /** Codes that should trigger a retry (transient failures). */
 export const RETRYABLE_OUTBOUND_CODES: OutboundErrorCode[] = [
@@ -36,6 +37,7 @@ export const RETRYABLE_OUTBOUND_CODES: OutboundErrorCode[] = [
   'OUTBOUND_UNAVAILABLE',
   'OUTBOUND_TIMEOUT',
   'OUTBOUND_NETWORK',
+  'BUSINESS_UNAVAILABLE',
 ]
 
 /** Codes that are permanent and should never retry. */

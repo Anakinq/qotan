@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { createAdminSupabaseClient } from '@/lib/auth/supabase-server'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 import { logger } from '@/lib/logger'
 import { enqueueOperatorChannelOutbound } from '@/lib/channels/outbound/queue'
 import { resolveConversation } from '@/lib/channels/conversation'
@@ -187,6 +188,7 @@ export async function persistBriefing(
 /** Generate and persist briefing for a single business, then deliver to owner's linked chat. */
 export async function runBriefingForBusiness(businessId: string): Promise<void> {
   const admin = createAdminSupabaseClient()
+  if (!(await isBusinessAvailable(admin, businessId))) return
   const now = new Date()
   const periodEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const periodStart = new Date(periodEnd.getTime() - 24 * 60 * 60 * 1000)
@@ -270,6 +272,7 @@ export async function runDailyBriefingCron(): Promise<void> {
     .from('businesses')
     .select('id')
     .eq('briefing_enabled', true)
+    .is('deleted_at', null)
 
   if (!businesses || businesses.length === 0) {
     logger.info('Daily briefing cron: no businesses with briefing_enabled')
@@ -294,6 +297,7 @@ export async function runHourlyBriefingCron(): Promise<void> {
     .from('businesses')
     .select('id, briefing_time')
     .eq('briefing_enabled', true)
+    .is('deleted_at', null)
 
   if (!businesses || businesses.length === 0) {
     logger.info('Hourly briefing cron: no businesses with briefing_enabled')

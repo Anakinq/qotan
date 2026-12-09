@@ -36,8 +36,9 @@ import { retrieveBusinessContext } from '@/lib/retrieval/orchestrator'
 import { handlePendingTurn, parseAndPropose, pendingActionNote } from '@/lib/actions/service'
 import { findActiveProposal } from '@/lib/actions/store'
 import type { ActionContext, ActionTurnResult } from '@/lib/actions/types'
-import { createKnowledgeProposal, confirmKnowledgeProposal, rejectKnowledgeProposal } from '@/lib/teach'
+import { createKnowledgeProposal, confirmKnowledgeProposal, rejectKnowledgeProposal, retargetPendingProductProposal } from '@/lib/teach'
 import { isTeachingInstruction } from '@/lib/teach/detection'
+import { isProductClarification, resolveProductReference } from '@/lib/teach/product-reference'
 import { isConfirmation, isDecline } from '@/lib/actions/confirmation'
 import type { TeachContext } from '@/lib/teach'
 import { runAgentLoop } from '@/lib/ai/agent-loop'
@@ -99,6 +100,8 @@ export interface AgentTurnInput {
   businessId: string
   conversationId: string
   message: string
+  /** Authenticated member ID supplied by the HTTP route to avoid a duplicate auth round trip. */
+  userId?: string
   /**
    * Optional safe, pre-rendered channel context section (Phase 4.4C). Never
    * identifiers, secrets or raw payloads — only display-safe prose describing
@@ -303,10 +306,10 @@ async function findPendingKnowledgeProposal(
   supabase: SupabaseClient,
   businessId: string,
   conversationId: string,
-): Promise<{ id: string; status: string } | null> {
+): Promise<import('@/lib/teach/types').KnowledgeProposal | null> {
   const { data } = await supabase
     .from('knowledge_proposals')
-    .select('id, status')
+    .select('*')
     .eq('business_id', businessId)
     .eq('conversation_id', conversationId)
     .eq('status', 'pending')
@@ -314,7 +317,7 @@ async function findPendingKnowledgeProposal(
     .limit(1)
     .maybeSingle()
 
-  return data as { id: string; status: string } | null
+  return data as import('@/lib/teach/types').KnowledgeProposal | null
 }
 
 /**
@@ -373,6 +376,7 @@ async function tryDeterministicResponse(
 
 interface NormalFlowResult {
   response: NormalizedAgentResponse
+  provider: string | null
   queryType: string
   sources: string[]
   retrievalLatencyMs: number
@@ -405,6 +409,7 @@ async function runNormalFlow(
   if (deterministicResult?.response) {
     return {
       response: { text: deterministicResult.response, model: 'deterministic-engine', usage: null, latencyMs: 0 },
+      provider: null,
       queryType: deterministicResult.intent ?? 'deterministic',
       sources: [deterministicResult.source],
       retrievalLatencyMs: 0,
@@ -487,6 +492,7 @@ async function runNormalFlow(
 
   return {
     response,
+    provider: agentResult.provider,
     queryType,
     sources,
     retrievalLatencyMs,
@@ -560,15 +566,16 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     }
   }
 
-  const userInsert = await supabase
+  const userInsertPromise = supabase
     .from('ai_messages')
     .insert({ conversation_id: input.conversationId, business_id: input.businessId, role: 'user', content: input.message, metadata: {} })
     .select('id')
     .single()
 
+  const historyPromise = loadRecentMessages(supabase, input.conversationId, deps.historyLimit)
+  const [userInsert, historyWithPriorOrCurrent] = await Promise.all([userInsertPromise, historyPromise])
   markTiming(timings, 'databaseWriteCompletedAt')
   logAiRequestStage(timings, 'database_write_completed')
-
   if (userInsert.error || !userInsert.data) {
     logger.error('AI user message insert failed', { businessId: input.businessId, conversationId: input.conversationId, error: userInsert.error?.message })
     logAiRequestSummary(timings, 'deterministic', 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId })
@@ -629,7 +636,9 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     }
   }
 
-  const history = await loadRecentMessages(supabase, input.conversationId, deps.historyLimit)
+  const history = historyWithPriorOrCurrent.filter((turn, index, turns) =>
+    index !== turns.length - 1 || turn.role !== 'user' || turn.content !== input.message,
+  )
 
   const customerId = (conversation.data as { customer_id: string | null } | null)?.customer_id ?? null
 
@@ -648,6 +657,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   let sources: string[] = []
   let retrievalLatencyMs = 0
   let actionTurn: ActionTurnResult | null = null
+  let responseProvider: string | null = null
   let _request: AiGenerateRequest | null = null
   let route: 'deterministic' | 'ai' = 'deterministic'
 
@@ -685,6 +695,35 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       response = { text: result.ok ? `Okay, I won't save that. ${result.message}` : `Failed to reject proposal: ${result.error}`, model: 'teach-engine', usage: null, latencyMs: 0 }
       queryType = 'teach.reject'
       sources = ['knowledge_proposals']
+    } else if (pendingProposal && isProductClarification(input.message)) {
+      const { data: products, error } = await supabase
+        .from('products')
+        .select('id, name, price, currency')
+        .eq('business_id', input.businessId)
+        .eq('status', 'active')
+        .order('name', { ascending: true })
+        .limit(100)
+      const reference = error
+        ? { kind: 'unresolved' as const }
+        : resolveProductReference(input.message, getTeachingConversationContext(history, input.message), products ?? [])
+      if (error) {
+        logger.error('Pending proposal product clarification lookup failed', { businessId: input.businessId, conversationId: input.conversationId, error: error.message })
+      }
+      const clarification = reference.kind === 'resolved'
+        ? await retargetPendingProductProposal(
+            { supabase, businessId: input.businessId },
+            pendingProposal.id,
+            reference.product,
+          )
+        : {
+            ok: false,
+            message: reference.kind === 'ambiguous'
+              ? `Which product do you mean: ${reference.products.map((product) => product.name).join(', ')}?`
+              : 'Which product are you referring to?',
+          }
+      response = { text: clarification.message, model: 'teach-engine', usage: null, latencyMs: 0 }
+      queryType = clarification.ok ? 'teach.clarify' : 'teach.clarify_needed'
+      sources = ['knowledge_proposals', 'products']
     } else if (isTeachingInstruction(input.message)) {
       const teachCtx: TeachContext = {
         supabase,
@@ -711,6 +750,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       logAiRequestStage(timings, 'route_decided')
       
       response = normal.response
+      responseProvider = normal.provider
       queryType = normal.queryType
       sources = normal.sources
       retrievalLatencyMs = normal.retrievalLatencyMs
@@ -731,6 +771,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
     logAiRequestStage(timings, 'route_decided')
     
     response = normal.response
+    responseProvider = normal.provider
     queryType = normal.queryType
     sources = normal.sources
     retrievalLatencyMs = normal.retrievalLatencyMs
@@ -746,7 +787,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
   const isApprovalMode = settings.replyMode === 'approval'
   const assistantContent = isApprovalMode ? '' : response.text
   const assistantMetadata = {
-    provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider!.name,
+    provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : responseProvider ?? deps.provider!.name,
     model: response.model,
     latency_ms: response.latencyMs,
     usage: response.usage ?? null,
@@ -776,11 +817,11 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
 
   if (assistantInsert.error || !assistantInsert.data) {
     logger.error('AI assistant message insert failed', { businessId: input.businessId, conversationId: input.conversationId, error: assistantInsert.error?.message })
-    logAiRequestSummary(timings, route, 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider?.name ?? null, model: response.model, queryType })
+    logAiRequestSummary(timings, route, 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId, provider: responseProvider ?? deps.provider?.name ?? null, model: response.model, queryType })
     throw new AppError('Unable to record the AI response', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
   }
 
-  logAiRequestSummary(timings, route, 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : deps.provider?.name ?? null, model: response.model, queryType })
+  logAiRequestSummary(timings, route, 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: actionTurn ? 'action-engine' : response.model === 'teach-engine' ? 'teach-engine' : response.model === 'deterministic-engine' ? 'deterministic' : responseProvider ?? deps.provider?.name ?? null, model: response.model, queryType })
 
   // Record AI usage for cost tracking (AI provider calls only)
   if (deps.recordUsage && route === 'ai' && deps.provider) {
@@ -788,7 +829,7 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
       await deps.recordUsage(context.admin, {
         businessId: input.businessId,
         conversationId: input.conversationId,
-        provider: deps.provider.name,
+        provider: responseProvider ?? deps.provider.name,
         model: response.model,
         promptTokens: response.usage?.promptTokens ?? null,
         completionTokens: response.usage?.completionTokens ?? null,
@@ -818,14 +859,17 @@ export async function runAgentTurn(context: AgentTurnContext, input: AgentTurnIn
  * membership, then delegates to the testable `runAgentTurn`.
  */
 export async function generateAgentResponse(input: AgentTurnInput): Promise<AgentTurnResult> {
-  const user = await getCurrentUser()
-  if (!user) {
-    throw new UnauthorizedError()
-  }
-
-  const membership = await getUserBusinessMembership(user.id, input.businessId)
-  if (!membership) {
-    throw new ForbiddenError()
+  let userId = input.userId ?? null
+  if (!userId) {
+    const user = await getCurrentUser()
+    if (!user) {
+      throw new UnauthorizedError()
+    }
+    const membership = await getUserBusinessMembership(user.id, input.businessId)
+    if (!membership) {
+      throw new ForbiddenError()
+    }
+    userId = user.id
   }
 
   const supabase = await createServerSupabaseClient()
@@ -835,7 +879,7 @@ export async function generateAgentResponse(input: AgentTurnInput): Promise<Agen
     {
       supabase,
       admin,
-      userId: user.id,
+      userId,
       deps: createAgentDeps(),
     },
     input,
@@ -1002,6 +1046,44 @@ if (result.ok) text = `Done. I've saved that to your business information. ${res
       yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: 'teach.reject', sources: ['knowledge_proposals'] }
       return
     }
+    if (pendingProposal && isProductClarification(input.message)) {
+      const { data: products, error } = await supabase
+        .from('products')
+        .select('id, name, price, currency')
+        .eq('business_id', input.businessId)
+        .eq('status', 'active')
+        .order('name', { ascending: true })
+        .limit(100)
+      if (error) {
+        logger.error('Pending proposal product clarification lookup failed (stream)', { businessId: input.businessId, conversationId: input.conversationId, error: error.message })
+      }
+      const reference = error
+        ? { kind: 'unresolved' as const }
+        : resolveProductReference(input.message, getTeachingConversationContext(history, input.message), products ?? [])
+      const clarification = reference.kind === 'resolved'
+        ? await retargetPendingProductProposal(
+            { supabase, businessId: input.businessId },
+            pendingProposal.id,
+            reference.product,
+          )
+        : {
+            ok: false,
+            message: reference.kind === 'ambiguous'
+              ? `Which product do you mean: ${reference.products.map((product) => product.name).join(', ')}?`
+              : 'Which product are you referring to?',
+          }
+      const text = clarification.message
+      const draftContent = isApprovalMode ? text : undefined
+      const responseText = isApprovalMode ? '' : text
+      const assistantInsert = await admin.from('ai_messages').insert({
+        conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
+        metadata: { provider: 'teach-engine', model: 'teach-engine', latency_ms: 0, usage: null, query_type: clarification.ok ? 'teach.clarify' : 'teach.clarify_needed', sources: ['knowledge_proposals', 'products'], retrieval_latency_ms: 0, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent },
+      }).select('id').single()
+      logAiRequestSummary(timings, 'deterministic', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: 'teach-engine', model: 'teach-engine', queryType: clarification.ok ? 'teach.clarify' : 'teach.clarify_needed' })
+      yield { text: responseText, done: false, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: clarification.ok ? 'teach.clarify' : 'teach.clarify_needed', sources: ['knowledge_proposals', 'products'] }
+      yield { text: '', done: true, requestId, conversationId: input.conversationId, userMessageId, assistantMessageId: assistantInsert.data?.id, model: 'teach-engine', queryType: clarification.ok ? 'teach.clarify' : 'teach.clarify_needed', sources: ['knowledge_proposals', 'products'] }
+      return
+    }
     if (isTeachingInstruction(input.message)) {
       const teachCtx: TeachContext = {
         supabase,
@@ -1102,16 +1184,16 @@ if (result.ok) text = `Done. I've saved that to your business information. ${res
 
   const assistantInsert = await admin.from('ai_messages').insert({
     conversation_id: input.conversationId, business_id: input.businessId, role: 'assistant', content: responseText,
-    metadata: { provider: deps.provider.name, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: queryType, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent, ...(actionTurn ? { action: actionTurn } : {}) },
+    metadata: { provider: agentResult.provider, model: normalized.model, latency_ms: normalized.latencyMs, usage: normalized.usage ?? null, query_type: queryType, sources, retrieval_latency_ms: retrievalLatencyMs, deterministic: false, is_draft: isApprovalMode, draft_content: draftContent, ...(actionTurn ? { action: actionTurn } : {}) },
   }).select('id').single()
 
   if (assistantInsert.error || !assistantInsert.data) {
-    logAiRequestSummary(timings, 'ai', 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider.name, model: normalized.model, queryType })
+    logAiRequestSummary(timings, 'ai', 'failed', 'AI_MESSAGE_WRITE_FAILED', { businessId: input.businessId, conversationId: input.conversationId, provider: agentResult.provider, model: normalized.model, queryType })
     throw new AppError('Unable to record the AI response', { statusCode: 500, code: 'AI_MESSAGE_WRITE_FAILED' })
   }
 
   markTiming(timings, 'databaseWriteCompletedAt')
-  logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: deps.provider.name, model: normalized.model, queryType })
+  logAiRequestSummary(timings, 'ai', 'success', undefined, { businessId: input.businessId, conversationId: input.conversationId, provider: agentResult.provider, model: normalized.model, queryType })
 
   // Record AI usage for cost tracking
   if (deps.recordUsage) {
@@ -1119,7 +1201,7 @@ if (result.ok) text = `Done. I've saved that to your business information. ${res
       await deps.recordUsage(context.admin, {
         businessId: input.businessId,
         conversationId: input.conversationId,
-        provider: deps.provider.name,
+        provider: agentResult.provider,
         model: normalized.model,
         promptTokens: normalized.usage?.promptTokens ?? null,
         completionTokens: normalized.usage?.completionTokens ?? null,

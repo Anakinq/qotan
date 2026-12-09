@@ -17,12 +17,14 @@
 import {
   getAiModelConfig,
   getProviderName,
+  getFallbackModelForProvider,
+  getProviderOrder,
   type AiEnv,
   type AiModelConfig,
 } from '@/lib/ai/config'
 import { normalizeProviderResult, type NormalizedAgentResponse } from '@/lib/ai/normalize'
 import { createProviderByName } from '@/lib/ai/providers'
-import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult } from '@/lib/ai/types'
+import { AiProviderError, type AiGenerateRequest, type AiProvider, type AiProviderResult, type AiStreamChunk } from '@/lib/ai/types'
 import { logger } from '@/lib/logger'
 
 // ---------------------------------------------------------------------------
@@ -31,39 +33,91 @@ import { logger } from '@/lib/logger'
 
 export class AiGateway implements AiProvider {
   readonly name: string
-  private readonly inner: AiProvider | null
+  private readonly providers: AiProvider[]
+  private readonly env: AiEnv
   private readonly defaults: AiModelConfig
 
-  constructor(options: { providerName: string; env?: AiEnv }) {
+  constructor(options: { providerName: string; env?: AiEnv; providers?: AiProvider[] }) {
     this.name = options.providerName
-    this.defaults = getAiModelConfig(options.env)
-    this.inner = createProviderByName(options.providerName, options.env)
+    this.env = options.env ?? process.env
+    this.defaults = getAiModelConfig(this.env)
+    this.providers = options.providers ?? getProviderOrder(this.env, this.name)
+      .map((providerName) => createProviderByName(providerName, this.env))
+      .filter((provider): provider is AiProvider => provider !== null)
   }
 
-  /** True when the underlying provider is configured and available. */
+  /** True when at least one provider in the configured chain is available. */
   get available(): boolean {
-    return this.inner !== null
+    return this.providers.length > 0
   }
 
   async generateResponse(request: AiGenerateRequest): Promise<AiProviderResult> {
-    if (!this.inner) {
-      throw new AiProviderError('configuration', `AI provider '${this.name}' is not configured`, { retryable: false })
+    if (this.providers.length === 0) {
+      throw new AiProviderError('configuration', `No configured AI provider is available (primary: '${this.name}')`, { retryable: false })
     }
-    return this.inner.generateResponse(request)
+
+    let lastError: unknown
+    for (let index = 0; index < this.providers.length; index += 1) {
+      const provider = this.providers[index]
+      try {
+        const result = await provider.generateResponse(this.requestForProvider(request, provider))
+        if (!result.text.trim() && (!result.toolCalls || result.toolCalls.length === 0)) {
+          throw new AiProviderError('unavailable', `${provider.name} returned an empty response`, { retryable: true })
+        }
+        return { ...result, provider: result.provider ?? provider.name }
+      } catch (error) {
+        lastError = error
+        if (index < this.providers.length - 1) {
+          this.logFallback(provider.name, this.providers[index + 1].name, error instanceof AiProviderError ? error.code : 'provider_error')
+        }
+      }
+    }
+
+    throw lastError ?? new AiProviderError('unavailable', 'No AI provider completed the request')
   }
 
-  async *generateStream(request: AiGenerateRequest, signal?: AbortSignal): AsyncGenerator<{ text: string; done: boolean }> {
-    if (!this.inner) {
-      throw new AiProviderError('configuration', `AI provider '${this.name}' is not configured`, { retryable: false })
+  async *generateStream(request: AiGenerateRequest, signal?: AbortSignal): AsyncGenerator<AiStreamChunk> {
+    if (this.providers.length === 0) {
+      throw new AiProviderError('configuration', `No configured AI provider is available (primary: '${this.name}')`, { retryable: false })
     }
-    if (!this.inner.generateStream) {
-      // Fallback: single chunk
-      const result = await this.inner.generateResponse(request)
-      yield { text: result.text, done: false }
-      yield { text: '', done: true }
-      return
+
+    for (let index = 0; index < this.providers.length; index += 1) {
+      const provider = this.providers[index]
+      let outputStarted = false
+      try {
+        const providerRequest = this.requestForProvider(request, provider)
+        if (!provider.generateStream) {
+          const result = await provider.generateResponse(providerRequest)
+          if (!result.text.trim() && (!result.toolCalls || result.toolCalls.length === 0)) {
+            throw new AiProviderError('unavailable', `${provider.name} returned an empty response`, { retryable: true })
+          }
+          yield { text: result.text, done: false }
+          if (result.toolCalls?.length) yield { text: '', done: false, toolCalls: result.toolCalls }
+          yield { text: '', done: true }
+          return
+        }
+
+        for await (const chunk of provider.generateStream(providerRequest, signal)) {
+          if (chunk.text || chunk.toolCalls?.length) outputStarted = true
+          yield chunk
+          if (chunk.done) return
+        }
+        yield { text: '', done: true }
+        return
+      } catch (error) {
+        if (signal?.aborted || outputStarted || index === this.providers.length - 1) throw error
+        this.logFallback(provider.name, this.providers[index + 1].name, error instanceof AiProviderError ? error.code : 'provider_error')
+      }
     }
-    yield* this.inner.generateStream(request, signal)
+  }
+
+  private requestForProvider(request: AiGenerateRequest, provider: AiProvider): AiGenerateRequest {
+    if (provider.name === this.name) return request
+    return { ...request, model: getFallbackModelForProvider(provider.name, this.env) }
+  }
+
+  private logFallback(from: string, to: string, reason: string): void {
+    logger.warn('AI_PROVIDER_FALLBACK', { from, to, reason })
   }
 }
 
@@ -75,6 +129,8 @@ export interface GatewayOptions {
   env?: AiEnv
   /** Override the provider name (default: read from PROVIDER_NAME env var). */
   providerName?: string
+  /** Provider injection is used by unit tests; production uses the registry. */
+  providers?: AiProvider[]
 }
 
 /**
@@ -85,7 +141,7 @@ export interface GatewayOptions {
 export function createGateway(options: GatewayOptions = {}): AiGateway {
   const env = options.env ?? process.env
   const name = options.providerName ?? getProviderName(env)
-  return new AiGateway({ providerName: name, env })
+  return new AiGateway({ providerName: name, env, providers: options.providers })
 }
 
 // ---------------------------------------------------------------------------

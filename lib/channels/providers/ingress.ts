@@ -23,6 +23,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 import { processPendingChannelMessages } from '@/lib/channels/ai/bridge'
 import { CHANNEL_AUDIT_EVENTS, logChannelEvent } from '@/lib/channels/audit'
@@ -31,7 +32,7 @@ import { getChannelConnectionByChannel } from '@/lib/channels/connection'
 import { ChannelConnectionError, ChannelVerificationError } from '@/lib/channels/errors'
 import { ingestInboundMessage } from '@/lib/channels/ingest'
 import { getChannel } from '@/lib/channels/registry'
-import { getChannelSecret } from '@/lib/channels/secrets'
+import { getChannelMetaAppSecret, getChannelSecret } from '@/lib/channels/secrets'
 import type { ChannelConnectionLike, ChannelDb, ChannelType } from '@/lib/channels/types'
 import { getOwnerChatLinkByExternal } from '@/lib/owner-chat'
 import { executeOwnerCommand, parseOwnerCommand } from '@/lib/owner-chat/commands'
@@ -60,6 +61,14 @@ function assertSupportedWebhookChannel(value: string): ChannelType {
 }
 
 async function resolveConnection(admin: ChannelDb, businessId: string, channel: ChannelType): Promise<ChannelConnectionLike> {
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    throw new ChannelConnectionError(
+      'No channel connection found for this business.',
+      'CHANNEL_CONNECTION_NOT_FOUND',
+      404,
+    )
+  }
+
   const connection = await getChannelConnectionByChannel(admin, businessId, channel)
   if (!connection) {
     throw new ChannelConnectionError(
@@ -96,7 +105,12 @@ export async function handleWebhookPost(
   const channel = assertSupportedWebhookChannel(channelParam)
   const connection = await resolveConnection(admin, businessId, channel)
 
-  const secret = await getChannelSecret(admin, connection.id)
+  // WhatsApp's POST HMAC is signed with Meta's App Secret, not the GET
+  // challenge verify token. Keep the two credentials in separate Vault slots.
+  const secret =
+    channel === 'whatsapp'
+      ? await getChannelMetaAppSecret(admin, connection.id)
+      : await getChannelSecret(admin, connection.id)
   const adapter = getChannel(channel)
 
   let payload
@@ -126,6 +140,14 @@ export async function handleWebhookPost(
   } catch (error) {
     await auditRejected(admin, connection, 'invalid_payload')
     throw error
+  }
+
+  if (!(await isBusinessAvailable(admin, businessId))) {
+    throw new ChannelConnectionError(
+      'No channel connection found for this business.',
+      'CHANNEL_CONNECTION_NOT_FOUND',
+      404,
+    )
   }
 
   let accepted = 0

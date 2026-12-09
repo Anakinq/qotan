@@ -119,18 +119,23 @@ QOTAN can use a limited set of business tools. Some actions are presented as pro
 
 ### Current provider configuration
 
-The application supports **OpenRouter** and **OpenAI** through an OpenAI-compatible server-side adapter. The local environment on this project is configured for OpenRouter with `openai/gpt-4o-mini`, which is a paid model. Having a key configured does not prove the provider can be reached, and it does not mean that the model is free.
+The application supports **OpenRouter**, **Gemini**, and **OpenAI** through server-side OpenAI-compatible adapters. The default chain is the selected `AI_PROVIDER` (currently OpenRouter), then Gemini, then OpenAI. QOTAN moves to the next provider on an API/provider error or an empty response; it does not call another model just because an answer is uncertain, refused, or unsatisfactory. That avoids bypassing refusals and multiplying costs. Having a key configured does not prove the provider can be reached, and it does not mean that the model is free.
 
 To try OpenRouter's free route in a local environment or Vercel Preview, set these server-side variables:
 
 ~~~dotenv
 AI_PROVIDER=openrouter
+AI_FALLBACK_PROVIDERS=gemini,openai
 OPENROUTER_API_KEY=your_openrouter_key
+GEMINI_API_KEY=your_gemini_key
+OPENAI_API_KEY=your_openai_key
 OPENAI_MODEL=openrouter/free
+GEMINI_MODEL=gemini-3.1-flash-lite
+OPENAI_FALLBACK_MODEL=gpt-4o-mini
 OPENAI_MAX_TOKENS=512
 ~~~
 
-The model name is called `OPENAI_MODEL` for historical reasons, even when OpenRouter is selected. Do not put provider keys in any `NEXT_PUBLIC_` variable. Keep billing alerts and quotas enabled where the provider offers them. Free models have changing availability and strict usage limits; a free tier is appropriate for a prototype or small trial, not a dependable customer promise. For example, OpenRouter currently documents low daily request caps for free model variants, and says failed requests count toward the cap. Review its [current free-model limits](https://openrouter.ai/collections/free-models/) before launch.
+`OPENAI_MODEL` retains its historical name and is used for the selected OpenRouter or OpenAI primary. Gemini uses `GEMINI_MODEL`; when it is a fallback, its model defaults to `gemini-3.1-flash-lite`. OpenAI fallback defaults to `gpt-4o-mini`. The actual successful provider and model appear in Diagnostics and are stored with usage records. Do not put provider keys in any `NEXT_PUBLIC_` variable. Keep billing alerts and quotas enabled where providers offer them. Gemini offers free API access for some models, but availability and limits can change; Google says content submitted on its free tier can be used to improve products. Do not send sensitive customer information through that tier. Review [Gemini's OpenAI-compatible API](https://ai.google.dev/gemini-api/docs/openai) and [current pricing and data-use terms](https://ai.google.dev/gemini-api/docs/pricing) before choosing a tier. OpenRouter free models also have changing availability and usage limits; review its [current free-model limits](https://openrouter.ai/collections/free-models/) before launch.
 
 Google currently offers free Gemini API usage for some models, but its pricing page states that free-tier content may be used to improve its products. QOTAN handles customer conversations, so do not route real customer data to a free tier until you have reviewed the provider's data terms, configured customer disclosures, and decided that the terms meet your privacy requirements. See [Gemini API pricing and data-use notes](https://ai.google.dev/gemini-api/docs/pricing).
 
@@ -164,7 +169,7 @@ Owners and admins manage channel secrets and enable/disable switches. Inbound an
 
 You need a Meta Developer app with WhatsApp enabled, a WhatsApp Business Account, an approved phone number, the phone-number ID, and a server access token with the required WhatsApp messaging permissions. Meta may require business verification and app review. Use approved message templates where Meta requires them for business-initiated conversations. QOTAN's current Meta sender supports text messages; do not assume that media, interactive messages, or templates are supported by this app.
 
-**Do not enable Meta WhatsApp for public customer use yet.** The current QOTAN channel implementation uses the same stored inbound secret for Meta's GET webhook verification token and the POST signature check, where Meta expects a separate verify token and App Secret. The channel form does not collect these as two independent values. This needs an implementation change before I can recommend a safe Meta production setup. The exact webhook URL returned by QOTAN is still needed after that fix.
+Store the Meta webhook verify token and Meta App Secret in their separate fields under channel credentials. QOTAN uses the verify token for Meta's GET challenge and the App Secret for POST signature validation; a missing App Secret or invalid signature is rejected. Apply migration `042_whatsapp_meta_app_secret.sql` before deploying this change. Before enabling public traffic, complete the Meta dashboard handshake and test signed webhook delivery with a development number and test recipients.
 
 For a local development test, expose the local server over HTTPS with a temporary tunnel and use only a Meta development number and test recipients. Replace the webhook URL with the permanent production-domain URL before going live. More background is in [CHANNEL_SETUP.md](CHANNEL_SETUP.md).
 
@@ -197,17 +202,20 @@ At minimum, configure the following in the correct Vercel environment. Preview a
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase key; access is still governed by RLS. |
 | `SUPABASE_URL` | Matching Supabase URL for server-side clients. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only key. Never expose or commit it. |
-| `AI_PROVIDER` | `openrouter` or `openai`. |
-| `OPENROUTER_API_KEY` or `OPENAI_API_KEY` | Server-side key for the selected AI provider. Use only the matching provider key. |
-| `OPENAI_MODEL` | Provider-specific model ID. Use a vendor-prefixed ID for OpenRouter. |
-| `CRON_SECRET` and the five `CRON_*_SECRET` values | Protect scheduled routes. Set the five route secrets to the same strong random value as Vercel's `CRON_SECRET`, as described in `.env.example`. |
+| `AI_PROVIDER` | Primary provider: `openrouter`, `gemini`, or `openai`. |
+| `AI_FALLBACK_PROVIDERS` | Comma-separated backups (default `gemini,openai` after the primary, with duplicates removed). |
+| `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` | Server-side provider keys. Add each key for a provider that should be available in the chain. |
+| `OPENAI_MODEL` | Primary OpenRouter/OpenAI model. Use a vendor-prefixed ID for OpenRouter and a plain model name for OpenAI. |
+| `GEMINI_MODEL` | Primary Gemini model (default `gemini-3.1-flash-lite`). |
+| `OPENAI_FALLBACK_MODEL`, `GEMINI_FALLBACK_MODEL`, `OPENROUTER_FALLBACK_MODEL` | Optional model overrides when that provider is used as a fallback. |
+| The five `CRON_*_SECRET` values | Protect scheduled routes. Set each matching value in Supabase Vault; Supabase Cron sends it in `x-qotan-cron-secret`. |
 | `PAYSTACK_MODE`, `PAYSTACK_SECRET_KEY` | Platform billing mode and server-only Paystack key. Keep test and live deployments separate. |
 
 Never paste secrets into chat, issue comments, logs, or GitHub. `.env.local` is local-only and must stay untracked.
 
 ### Scheduled work and the Vercel plan
 
-QOTAN currently schedules channel work every two minutes, automations every five minutes, marketing every fifteen minutes, a daily audit cleanup, and an hourly briefing. Vercel documents that Hobby allows only once-daily cron schedules and is for personal, non-commercial use; this app's schedule requires a compatible commercial plan or a separate scheduler. Confirm the plan before relying on channels, automations, or briefings in production. See the [Vercel cron limits](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing) and [Hobby plan terms](https://vercel.com/docs/plans/hobby).
+Supabase Cron runs channel work every two minutes, automations every five minutes, marketing every fifteen minutes, a daily audit cleanup, and an hourly briefing. The schedules are declared in `supabase/migrations/039_supabase_cron.sql`; configure the required Supabase Vault entries before applying it. Vercel Cron is not used. Moving schedules off Vercel does not change Vercel Hobby's other plan restrictions; verify that the hosting plan is eligible for the intended use. See the [Vercel cron limits](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing) and [Hobby plan terms](https://vercel.com/docs/plans/hobby).
 
 ### Platform owner daily checks
 
@@ -246,7 +254,7 @@ Check Supabase Auth redirect URLs, allowed origins, email confirmation settings,
 The current branch has strong automated coverage, but that is not the same as a fully verified production launch. As of 8 December 2026, the following still need attention:
 
 - **AI provider:** the AI-focused automated tests pass, but a real OpenRouter model request from this environment did not return a model response. The local model setting is a paid OpenRouter model, not a free one. Verify the actual Vercel Preview provider and model in Diagnostics before enabling automatic customer replies.
-- **Meta WhatsApp:** separate the webhook verify token and Meta App Secret in QOTAN before production use, then validate inbound signature checks and outbound replies with Meta test numbers.
+- **Meta WhatsApp:** apply migration `042_whatsapp_meta_app_secret.sql`, then validate the Meta dashboard handshake, signed inbound events, and outbound replies with Meta test numbers before production use.
 - **Vercel:** the GitHub Vercel status for the current PR is failing. The configured schedules exceed Hobby limits, and a commercial production app cannot use Hobby under Vercel's published terms. Resolve the plan/scheduler and get a successful Preview/production build before merging.
 - **Supabase migration history:** the live project is active and its 57 public tables have RLS enabled, but there is no migration ledger. Reconcile the live schema with migrations on staging before any production migration push.
 - **Auth and privacy:** enable leaked-password protection, finish production SMTP, CAPTCHA and MFA settings as appropriate, publish privacy/terms and customer-data retention/deletion instructions, and provide a support contact.
@@ -263,6 +271,7 @@ The AI-focused automated run completed with **249 tests passing and 32 skipped**
 - [README.md](../README.md) — overview and quick start.
 - [SUPABASE_SETUP.md](SUPABASE_SETUP.md) — Supabase setup and schema guidance.
 - [CHANNEL_SETUP.md](CHANNEL_SETUP.md) — provider-specific channel setup notes.
+- [IMPROVEMENT_BACKLOG.md](IMPROVEMENT_BACKLOG.md) — prioritized launch blockers and product improvements.
 - [LAUNCH_GUIDE.md](LAUNCH_GUIDE.md) — production deployment checklist.
 - [SECURITY.md](SECURITY.md) — tenant isolation and security design.
 - [ADMIN_GUIDE.md](ADMIN_GUIDE.md) — platform-owner setup and tools.

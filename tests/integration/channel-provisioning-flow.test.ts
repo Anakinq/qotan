@@ -22,6 +22,9 @@ function buildVault() {
       if (name === 'get_channel_secret') {
         return { data: store.get(`channel_connection:${args.p_connection_id}`) ?? null, error: null }
       }
+      if (name === 'get_channel_meta_app_secret') {
+        return { data: store.get(`channel_connection_meta_app:${args.p_connection_id}`) ?? null, error: null }
+      }
       if (name === 'get_channel_outbound_secret') {
         return { data: store.get(`channel_connection_outbound:${args.p_connection_id}`) ?? null, error: null }
       }
@@ -46,6 +49,7 @@ function seedDb(channel: ChannelType): FakeDatabase {
         enabled: true,
         config_metadata: {},
         webhook_secret_id: null,
+        meta_app_secret_id: null,
         outbound_secret_id: null,
         last_error: null,
         last_error_at: null,
@@ -101,6 +105,24 @@ describe('channel provisioning (4.4E)', () => {
     expect(JSON.stringify(db.integration_audit_logs)).not.toContain(BOT_TOKEN)
     // Sanity: the fake supabase client is used as both member + admin contexts.
     expect(supabase).toBeTruthy()
+  })
+
+  it('stores the WhatsApp verify token and Meta App Secret in separate Vault references', async () => {
+    const db = seedDb('whatsapp')
+    const vault = buildVault()
+    const admin = createFakeSupabase(db, vault.handler)
+
+    const result = await setConnectionSecrets(admin, 'b-1', 'conn-1', {
+      inboundSecret: 'whatsapp-verify-token',
+      metaAppSecret: 'whatsapp-meta-app-secret',
+    }, 'user-1')
+
+    expect(result).toEqual({ inboundConfigured: true, metaAppSecretConfigured: true, outboundConfigured: false })
+    expect(db.channel_connections[0].webhook_secret_id).not.toBe(db.channel_connections[0].meta_app_secret_id)
+    expect(vault.store.get('channel_connection:conn-1')).toBe('whatsapp-verify-token')
+    expect(vault.store.get('channel_connection_meta_app:conn-1')).toBe('whatsapp-meta-app-secret')
+    expect(JSON.stringify(db.integration_audit_logs)).not.toContain('whatsapp-verify-token')
+    expect(JSON.stringify(db.integration_audit_logs)).not.toContain('whatsapp-meta-app-secret')
   })
 
   it('verifying a Telegram connection probes getMe, matches the account and flips to connected', async () => {

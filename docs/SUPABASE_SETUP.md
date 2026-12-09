@@ -57,11 +57,13 @@ You have two options:
 1. Open your Supabase project dashboard
 2. Go to **SQL Editor**
 3. Click **New Query**
-4. Run migrations in order: `001_foundation_tables.sql`, `002_enhance_rls_and_audit.sql`, `003_foundation_repair.sql`, `004_business_core.sql`, then continue through `023_whapi_channel.sql` (and any `024+` if present) — all live in `supabase/migrations/`.
+4. For a **new, empty project**, apply the individual migration files in numeric order from `supabase/migrations/`, through `038_rpc_additional.sql`. Do not also run the overlapping snapshots `021+024-033_combined.sql`, `021-033_complete.sql`, or `024-033_combined.sql`.
 
-**Result:** You'll see "Success" and the tables will appear under **Tables** in the left sidebar
+For an **existing project**, do not replay the numbered migrations or apply a combined snapshot just because a table is missing. First reconcile the live schema with the migration history; some deployments may have been created manually and have no migration ledger. Then validate prerequisites and apply only the specific missing migration(s). In particular, AI retrieval requires `035_topic_rules.sql` followed by `036_scope_guard.sql`.
 
 #### Option B: Using Supabase CLI (Recommended for ongoing)
+
+Use the CLI only when the linked project's migration history is aligned with the repository. Check the local and remote migration lists first. If the project has an existing schema but no recognized migration history, reconcile its baseline before running `db push`; do not treat an empty migration list as an empty database.
 
 ```bash
 # Install Supabase CLI (if not already installed)
@@ -70,12 +72,21 @@ npm install -g @supabase/cli
 # Link your project
 supabase link --project-ref your-project-ref
 
+# Compare local and remote migration history before pushing
+supabase migration list
+
 # Push migrations
 supabase db push
 
 # Verify
 supabase db pull
 ```
+
+For production scheduled jobs, add the six Supabase Vault entries listed in
+`docs/LAUNCH_GUIDE.md` before applying migration
+`039_supabase_cron.sql`. Deploy the Vercel configuration without Cron schedules
+before applying that migration so the old Vercel jobs do not overlap with
+Supabase Cron.
 
 ### Step 2: Verify Tables Created
 
@@ -84,6 +95,30 @@ In Supabase dashboard, go to **Tables** and verify:
 - ✅ `businesses` table
 - ✅ `business_members` table
 - ✅ `audit_logs` table
+
+The deterministic AI retrieval path also requires `ai_topic_rules` and
+`ai_scope_guard`. Run this read-only check in the SQL Editor against the same
+project configured for the application:
+
+```sql
+select
+  expected.table_name,
+  (actual.table_name is not null) as table_exists,
+  coalesce(relation.relrowsecurity, false) as rls_enabled
+from (values ('ai_topic_rules'), ('ai_scope_guard')) as expected(table_name)
+left join information_schema.tables as actual
+  on actual.table_schema = 'public'
+  and actual.table_name = expected.table_name
+left join pg_class as relation
+  on relation.oid = to_regclass('public.' || expected.table_name)
+order by expected.table_name;
+```
+
+Both rows should report `table_exists = true` and `rls_enabled = true`. If one
+is missing, confirm the migration prerequisites and apply the corresponding
+migration (`035` for topic rules, then `036` for scope guard). If both exist but
+the API still reports that a table is absent from the schema cache, reload the
+PostgREST cache with `notify pgrst, 'reload schema';` and retry.
 
 Each table should have:
 - Primary key (id)

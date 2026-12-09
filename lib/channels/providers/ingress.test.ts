@@ -10,18 +10,26 @@ vi.mock('@/lib/channels/ai/bridge', () => ({
 }))
 
 const BUSINESS = 'bus-1'
-const SECRET = 'secret-token'
+const SECRET = 'verify-token'
+const META_APP_SECRET = 'meta-app-secret'
 
-function setup(channel: string, options: { secret?: string | null; externalAccountId?: string | null } = {}) {
+function setup(
+  channel: string,
+  options: { secret?: string | null; metaAppSecret?: string | null; externalAccountId?: string | null } = {},
+) {
   const { client } = createFakeChannelClient()
   const secretId = `vault-${channel}`
   client.store.secrets.set(secretId, options.secret ?? SECRET)
+  const metaAppSecret = options.metaAppSecret === undefined && channel === 'whatsapp' ? META_APP_SECRET : options.metaAppSecret
+  const metaAppSecretId = metaAppSecret ? `vault-meta-app-${channel}` : null
+  if (metaAppSecret && metaAppSecretId) client.store.secrets.set(metaAppSecretId, metaAppSecret)
   const connection = seedConnection(client.store, {
     business_id: BUSINESS,
     channel,
     enabled: true,
     external_account_id: options.externalAccountId ?? null,
     webhook_secret_id: options.secret === null ? null : secretId,
+    meta_app_secret_id: metaAppSecretId,
   })
   return { client, connection }
 }
@@ -73,7 +81,7 @@ function whatsappBody(phoneNumberId: string) {
   }
 }
 
-function whatsappRequest(body: unknown, signingSecret: string = SECRET): Request {
+function whatsappRequest(body: unknown, signingSecret: string = META_APP_SECRET): Request {
   const rawText = JSON.stringify(body)
   const signature = `sha256=${createHmac('sha256', signingSecret).update(rawText).digest('hex')}`
   return new Request(`https://qotan.test/api/webhooks/whatsapp?businessId=${BUSINESS}`, {
@@ -173,6 +181,24 @@ describe('handleWebhookPost — WhatsApp', () => {
     expect(client.store.auditLogs.some((log) => log.action === 'channel.webhook_rejected')).toBe(true)
   })
 
+  it('does not use the GET verification token to validate POST signatures', async () => {
+    const { client } = setup('whatsapp')
+    await expect(
+      handleWebhookPost(client, 'whatsapp', BUSINESS, whatsappRequest(whatsappBody('107961423147018'), SECRET)),
+    ).rejects.toMatchObject({ code: 'CHANNEL_INPUT_INVALID' })
+    expect(client.store.channelMessages).toHaveLength(0)
+    expect(client.store.auditLogs.some((log) => (log.metadata as { reason?: string }).reason === 'verification_failed')).toBe(true)
+  })
+
+  it('fails closed when the Meta App Secret is missing even if a verify token is configured', async () => {
+    const { client } = setup('whatsapp', { metaAppSecret: null })
+    await expect(
+      handleWebhookPost(client, 'whatsapp', BUSINESS, whatsappRequest(whatsappBody('107961423147018'))),
+    ).rejects.toMatchObject({ code: 'CHANNEL_INPUT_INVALID' })
+    expect(client.store.channelMessages).toHaveLength(0)
+    expect(client.store.channelIdentities).toHaveLength(0)
+  })
+
   it('rejects a payload for another tenant when the connection pins an account id', async () => {
     const { client } = setup('whatsapp', { externalAccountId: '107961423147018' })
     await expect(handleWebhookPost(client, 'whatsapp', BUSINESS, whatsappRequest(whatsappBody('OTHER_NUMBER_42')))).rejects.toMatchObject({
@@ -233,6 +259,16 @@ describe('handleWebhookPost — routing and isolation', () => {
     await expect(handleWebhookPost(client, 'telegram', BUSINESS, telegramRequest(telegramUpdate()))).rejects.toMatchObject({
       code: 'CHANNEL_CONNECTION_NOT_FOUND',
     })
+  })
+
+  it('rejects webhook ingress for a soft-deleted workspace', async () => {
+    const { client } = setup('telegram')
+    client.store.businesses[0].deleted_at = '2026-12-09T12:00:00.000Z'
+
+    await expect(
+      handleWebhookPost(client, 'telegram', BUSINESS, telegramRequest(telegramUpdate())),
+    ).rejects.toMatchObject({ code: 'CHANNEL_CONNECTION_NOT_FOUND', statusCode: 404 })
+    expect(client.store.channelMessages).toHaveLength(0)
   })
 
   it('does not let a valid secret for business B authenticate a request routed to business A', async () => {

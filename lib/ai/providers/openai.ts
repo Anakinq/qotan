@@ -60,7 +60,9 @@ export class OpenAiProvider implements AiProvider {
         model: request.model,
         messages: request.messages,
         temperature: request.temperature ?? this.defaults.temperature,
-        max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens,
+        ...(this.name === 'gemini'
+          ? { max_tokens: request.maxTokens ?? this.defaults.maxTokens }
+          : { max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens }),
       }
 
       if (request.tools && request.tools.length > 0) {
@@ -80,6 +82,7 @@ export class OpenAiProvider implements AiProvider {
       return {
         text: message?.content ?? '',
         model: resolved.model,
+        provider: this.name,
         usage: resolved.usage
           ? {
               promptTokens: resolved.usage.prompt_tokens,
@@ -91,7 +94,7 @@ export class OpenAiProvider implements AiProvider {
         toolCalls: mapToolCalls(message?.tool_calls as unknown[] | undefined),
       }
     } catch (error) {
-      throw mapOpenAiError(error)
+      throw mapOpenAiError(error, this.name)
     }
   }
 
@@ -101,7 +104,9 @@ export class OpenAiProvider implements AiProvider {
         model: request.model,
         messages: request.messages,
         temperature: request.temperature ?? this.defaults.temperature,
-        max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens,
+        ...(this.name === 'gemini'
+          ? { max_tokens: request.maxTokens ?? this.defaults.maxTokens }
+          : { max_completion_tokens: request.maxTokens ?? this.defaults.maxTokens }),
         stream: true,
         stream_options: { include_usage: true },
       }
@@ -151,49 +156,50 @@ export class OpenAiProvider implements AiProvider {
 
       yield { text: '', done: true }
     } catch (error) {
-      throw mapOpenAiError(error)
+      throw mapOpenAiError(error, this.name)
     }
   }
 }
 
-export function mapOpenAiError(error: unknown): AiProviderError {
+export function mapOpenAiError(error: unknown, providerName = 'openai'): AiProviderError {
+  const providerLabel = providerName === 'openrouter' ? 'OpenRouter' : providerName === 'gemini' ? 'Gemini' : 'OpenAI'
   if (error instanceof OpenAI.APIConnectionTimeoutError) {
-    return new AiProviderError('timeout', 'OpenAI request timed out', { cause: error })
+    return new AiProviderError('timeout', `${providerLabel} request timed out`, { cause: error })
   }
 
   if (error instanceof OpenAI.APIUserAbortError) {
-    return new AiProviderError('timeout', 'OpenAI request aborted', { cause: error })
+    return new AiProviderError('timeout', `${providerLabel} request aborted`, { cause: error })
   }
 
   if (error instanceof OpenAI.APIConnectionError) {
-    return new AiProviderError('unavailable', 'OpenAI connection failed', { cause: error, retryable: true })
+    return new AiProviderError('unavailable', `${providerLabel} connection failed`, { cause: error, retryable: true })
   }
 
   if (error instanceof OpenAI.AuthenticationError || error instanceof OpenAI.PermissionDeniedError) {
-    return new AiProviderError('configuration', 'OpenAI rejected the configured API key', { cause: error, retryable: false })
+    return new AiProviderError('configuration', `${providerLabel} rejected the configured API key`, { cause: error, retryable: false })
   }
 
   if (error instanceof OpenAI.RateLimitError) {
-    return new AiProviderError('rate_limit', 'OpenAI rate limit reached', { cause: error, retryable: true })
+    return new AiProviderError('rate_limit', `${providerLabel} rate limit reached`, { cause: error, retryable: true })
   }
 
   if (error instanceof OpenAI.InternalServerError) {
-    return new AiProviderError('unavailable', 'OpenAI server error', { cause: error, retryable: true })
+    return new AiProviderError('unavailable', `${providerLabel} server error`, { cause: error, retryable: true })
   }
 
   if (error instanceof OpenAI.BadRequestError || error instanceof OpenAI.UnprocessableEntityError) {
-    return new AiProviderError('invalid_request', 'OpenAI rejected the request payload', { cause: error, retryable: false })
+    return new AiProviderError('invalid_request', `${providerLabel} rejected the request payload`, { cause: error, retryable: false })
   }
 
   if (error instanceof OpenAI.APIError) {
     const status = error.status
     if (status === 429) {
-      return new AiProviderError('rate_limit', 'OpenAI rate limit reached', { cause: error, retryable: true })
+      return new AiProviderError('rate_limit', `${providerLabel} rate limit reached`, { cause: error, retryable: true })
     }
     if (status && status >= 500) {
-      return new AiProviderError('unavailable', 'OpenAI server error', { cause: error, retryable: true })
+      return new AiProviderError('unavailable', `${providerLabel} server error`, { cause: error, retryable: true })
     }
   }
 
-  return new AiProviderError('internal', 'OpenAI request failed unexpectedly', { cause: error, retryable: false })
+  return new AiProviderError('internal', `${providerLabel} request failed unexpectedly`, { cause: error, retryable: false })
 }

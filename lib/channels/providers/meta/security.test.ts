@@ -33,6 +33,10 @@ describe('verifyHmacSha256Signature (Meta scheme)', () => {
   it('rejects a missing header', () => {
     expect(verifyHmacSha256Signature(SECRET, null, raw)).toBe(false)
   })
+
+  it('rejects a correctly sized signature containing non-hex characters', () => {
+    expect(verifyHmacSha256Signature(SECRET, `sha256=${'z'.repeat(64)}`, raw)).toBe(false)
+  })
 })
 
 describe('verifyHubChallenge', () => {

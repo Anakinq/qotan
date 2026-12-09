@@ -25,6 +25,7 @@ import {
   DEFAULT_CHANNEL_OUTBOUND_RETRY_DELAY_MS,
 } from './outbound/queue'
 import type { ChannelDb } from './types'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 
 const DISCOVERY_ROW_CAP = 10000
 
@@ -90,5 +91,12 @@ export async function findPendingChannelBusinesses(admin: ChannelDb, now: Date =
     pendingBusinessesFromChannelMessages(admin, now),
     pendingBusinessesFromChannelOutbound(admin, now),
   ])
-  return [...new Set([...ai, ...outbound])]
+  const candidates = [...new Set([...ai, ...outbound])]
+  const availability = await Promise.all(
+    candidates.map(async (businessId) => ({
+      businessId,
+      available: await isBusinessAvailable(admin, businessId),
+    })),
+  )
+  return availability.filter(({ available }) => available).map(({ businessId }) => businessId)
 }

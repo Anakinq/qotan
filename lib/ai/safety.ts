@@ -12,6 +12,8 @@ import {
   getAiModelConfig,
   getApiKeyForProvider,
   getProviderName,
+  getProviderOrder,
+  SUPPORTED_AI_PROVIDERS,
   type AiEnv,
 } from '@/lib/ai/config'
 
@@ -31,7 +33,7 @@ const OPENROUTER_KEY_PREFIX = 'sk-or-v1-'
 const OPENAI_MODEL_PATTERN = /^(gpt-[0-9]|o[1-4])/
 
 /** Providers QOTAN knows how to build. Keys resolved by {@link getApiKeyForProvider}. */
-const KNOWN_PROVIDERS = ['openai', 'openrouter'] as const
+const KNOWN_PROVIDERS = SUPPORTED_AI_PROVIDERS
 
 /**
  * A timeout above this is almost certainly unreachable on the default
@@ -59,6 +61,8 @@ function rawKey(env: AiEnv, provider: string): string | undefined {
  */
 export function validateAiConfig(env: AiEnv = process.env): AiConfigIssue[] {
   const provider = getProviderName(env)
+  const providerOrder = getProviderOrder(env, provider)
+  const providerOrderSet = new Set(providerOrder)
   const modelConfig = getAiModelConfig(env)
   const model = modelConfig.model
   const issues: AiConfigIssue[] = []
@@ -66,12 +70,38 @@ export function validateAiConfig(env: AiEnv = process.env): AiConfigIssue[] {
   const activeKeyEnv = apiKeyEnvForProvider(provider)
   const activeKey = getApiKeyForProvider(provider, env)
   const activeKeyRaw = rawKey(env, provider)
+  const configuredFallback = providerOrder.slice(1).find((name) => {
+    const key = getApiKeyForProvider(name, env)
+    if (!key) return false
+    if (name === 'openai' && key.startsWith(OPENROUTER_KEY_PREFIX)) return false
+    if (name === 'openrouter' && key.startsWith(OPENAI_KEY_PREFIX)) return false
+    return true
+  })
+
+  const unsupportedFallbacks = providerOrder.slice(1).filter((name) => !KNOWN_PROVIDERS.includes(name as typeof KNOWN_PROVIDERS[number]))
+  for (const unsupported of unsupportedFallbacks) {
+    issues.push({
+      severity: 'warning',
+      code: 'AI_FALLBACK_PROVIDER_UNKNOWN',
+      message: `AI_FALLBACK_PROVIDERS includes unsupported provider "${unsupported}". Supported values are ${KNOWN_PROVIDERS.join(', ')}.`,
+    })
+  }
+
+  if (!KNOWN_PROVIDERS.includes(provider as typeof KNOWN_PROVIDERS[number])) {
+    issues.push({
+      severity: configuredFallback ? 'warning' : 'error',
+      code: 'AI_PROVIDER_UNKNOWN',
+      message: `AI_PROVIDER="${provider}" is not supported. Supported providers are ${KNOWN_PROVIDERS.join(', ')}.${configuredFallback ? ` QOTAN will try ${configuredFallback} as a fallback.` : ''}`,
+    })
+  }
 
   if (!activeKey) {
     issues.push({
-      severity: 'error',
-      code: 'AI_KEY_MISSING',
-      message: `No usable ${activeKeyEnv} for provider "${provider}". Set ${activeKeyEnv} (or change AI_PROVIDER) — AI requests will fail without it.`,
+      severity: configuredFallback ? 'warning' : 'error',
+      code: configuredFallback ? 'AI_PRIMARY_KEY_MISSING' : 'AI_KEY_MISSING',
+      message: configuredFallback
+        ? `No usable ${activeKeyEnv} for the primary provider "${provider}". QOTAN can still try configured fallback ${configuredFallback}; add the primary key for the intended provider order.`
+        : `No usable ${activeKeyEnv} for provider "${provider}". Set ${activeKeyEnv} (or change AI_PROVIDER) — AI requests will fail without it.`,
     })
   }
 
@@ -79,14 +109,14 @@ export function validateAiConfig(env: AiEnv = process.env): AiConfigIssue[] {
   // failure PHASE19_STAGE1_REPORT traced to 503s.
   if (provider === 'openai' && activeKeyRaw?.startsWith(OPENROUTER_KEY_PREFIX)) {
     issues.push({
-      severity: 'error',
+      severity: configuredFallback ? 'warning' : 'error',
       code: 'AI_KEY_PROVIDER_MISMATCH',
       message: `${activeKeyEnv} holds an OpenRouter-style key (${OPENROUTER_KEY_PREFIX}…), but AI_PROVIDER="openai". Move it to OPENROUTER_API_KEY and set AI_PROVIDER=openrouter, or replace it with a real OpenAI key (sk-proj-…).`,
     })
   }
   if (provider === 'openrouter' && activeKeyRaw?.startsWith(OPENAI_KEY_PREFIX)) {
     issues.push({
-      severity: 'error',
+      severity: configuredFallback ? 'warning' : 'error',
       code: 'AI_KEY_PROVIDER_MISMATCH',
       message: `${activeKeyEnv} holds an OpenAI-style key (${OPENAI_KEY_PREFIX}…), but AI_PROVIDER="openrouter". Replace it with an OpenRouter key (${OPENROUTER_KEY_PREFIX}…), or set AI_PROVIDER=openai.`,
     })
@@ -97,7 +127,7 @@ export function validateAiConfig(env: AiEnv = process.env): AiConfigIssue[] {
   // configured" even though a key is present.
   if (!activeKey) {
     for (const other of KNOWN_PROVIDERS) {
-      if (other === provider) continue
+      if (other === provider || providerOrderSet.has(other)) continue
       const otherKey = getApiKeyForProvider(other, env)
       if (!otherKey) continue
       issues.push({
@@ -105,6 +135,16 @@ export function validateAiConfig(env: AiEnv = process.env): AiConfigIssue[] {
         code: 'AI_KEY_WRONG_SLOT',
         message: `${activeKeyEnv} is not set, but a key is present in ${apiKeyEnvForProvider(other)}. With AI_PROVIDER="${provider}" requests read ${activeKeyEnv} and will fail. If that key belongs to ${provider}, move it to ${activeKeyEnv}; otherwise set AI_PROVIDER=${other}.`,
       })
+    }
+    if (provider === 'openrouter') {
+      const openAiSlotRaw = rawKey(env, 'openai')
+      if (openAiSlotRaw?.startsWith(OPENROUTER_KEY_PREFIX)) {
+        issues.push({
+          severity: 'error',
+          code: 'AI_KEY_WRONG_SLOT',
+          message: `${activeKeyEnv} is not set, but an OpenRouter-style key is present in OPENAI_API_KEY. Move it to ${activeKeyEnv} or set AI_PROVIDER=openrouter.`,
+        })
+      }
     }
   }
 
@@ -131,7 +171,7 @@ export function validateAiConfig(env: AiEnv = process.env): AiConfigIssue[] {
   // key is present, so this does not double-report the wrong-slot error above).
   if (activeKey) {
     for (const other of KNOWN_PROVIDERS) {
-      if (other === provider) continue
+      if (other === provider || providerOrderSet.has(other)) continue
       if (!rawKey(env, other)) continue
       issues.push({
         severity: 'warning',

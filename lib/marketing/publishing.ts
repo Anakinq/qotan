@@ -12,6 +12,7 @@
 import { logger } from '@/lib/logger'
 import { getChannel } from '@/lib/channels/registry'
 import { getChannelOutboundSecret } from '@/lib/channels/secrets'
+import { isBusinessAvailable } from '@/lib/auth/tenant'
 import type { ChannelType, OutboundMessage } from '@/lib/channels/types'
 
 import {
@@ -245,6 +246,15 @@ async function processClaimedPublication(
   const channel = publication.channel as MarketingChannel
   const attempt = publication.attempt_count ?? 1
 
+  if (!(await isBusinessAvailable(supabase, businessId))) {
+    await markPublicationFailed(supabase, businessId, publicationId, {
+      code: 'BUSINESS_UNAVAILABLE',
+      message: 'Business workspace is unavailable.',
+      retryable: true,
+    })
+    return { publicationId, ok: false, error: 'Business workspace is unavailable.' }
+  }
+
   // 1. Assert publishable channel
   assertPublishableChannel(channel)
 
@@ -388,6 +398,10 @@ export async function processPendingPublications(
   supabase: any,
   businessId: string,
 ): Promise<ProcessPublicationsResult> {
+  if (!(await isBusinessAvailable(supabase, businessId))) {
+    return { processed: 0, sent: 0, failed: 0, results: [] }
+  }
+
   const claimed = await claimPublicationBatch(supabase, businessId)
 
   if (claimed.length === 0) {

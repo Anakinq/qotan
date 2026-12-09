@@ -13,6 +13,7 @@ import type {
 } from '@/lib/types/database'
 
 import type { QueryIntent, RetrievalSourceName } from './intents'
+import type { ProductSubIntent } from './product-subintent'
 
 export type { BusinessDelivery, BusinessPaymentInfo, BusinessProfile }
 
@@ -147,6 +148,7 @@ export interface BusinessContext {
   policies: RetrievedKnowledgeItem[]
   knowledge: RetrievedKnowledgeItem[]
   products: RetrievedProduct[]
+  productSubIntent?: ProductSubIntent
   orders: RetrievedOrder[]
   customer: RetrievedCustomer | null
   recommendations: RetrievedRecommendation[]

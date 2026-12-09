@@ -35,6 +35,10 @@ function buildVault() {
 
 function seedDb(): FakeDatabase {
   return {
+    businesses: [
+      { id: 'b-1', deleted_at: null },
+      { id: 'b-2', deleted_at: null },
+    ],
     channel_connections: [
       {
         id: 'conn-1',

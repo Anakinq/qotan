@@ -220,8 +220,8 @@ export type ParseResult =
   | { ok: true; instruction: ParsedTeachingInstruction }
   | { ok: false; error: string; code: 'INVALID_INSTRUCTION' | 'AMBIGUOUS_INSTRUCTION' | 'UNSUPPORTED_AREA' }
 
-const CONTEXTUAL_REFERENCE = /\b(?:sell|selling|offer|offering|stock|add|price|cost|available|carry|carrying)\s+(?:the\s+)?(?:this|that|it|these|those|one|ones|same\s+(?:item|thing))\b/i
-const UNRESOLVED_REFERENCE = /^(?:this|that|it|these|those|one|ones|same(?:\s+(?:item|thing))?)$/i
+const CONTEXTUAL_REFERENCE = /\b(?:this|it|its|that price|that product|that item|that one|the previous product|the previous item|the first one'?s?|the second one'?s?|the third one'?s?|the first product|the second product|the third product)\b/i
+const UNRESOLVED_REFERENCE = /^(?:this|that|it|its|these|those|one|ones|same(?:\s+(?:item|thing))?)$/i
 
 export function teachingNeedsConversationContext(message: string): boolean {
   return CONTEXTUAL_REFERENCE.test(message)
@@ -510,6 +510,13 @@ function deterministicParse(message: string): ParseResult | null {
     const changePriceXTo = norm.match(/\b(?:change|update|set|modify)\b\s+(.+?)\s+price\s+to\s+(?:₦|naira|NGN)?/i)
     if (changePriceXTo) {
       const target = cleanProductName(changePriceXTo[1])
+      return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price, currency: 'NGN' }, explanation: `Update price of ${target} to ₦${price.toLocaleString()}` } }
+    }
+
+    // "Change chocolate cake to ₦2,500" is a price update, not a create.
+    const changeProductToPrice = norm.match(/\b(?:change|update|set|modify)\s+(?:the\s+)?(.+?)\s+to\s+(?=(?:₦|naira|NGN)?\s*[\d,.])/i)
+    if (changeProductToPrice) {
+      const target = cleanProductName(changeProductToPrice[1])
       return { ok: true, instruction: { knowledge_area: 'prices', operation: 'update', target_name: target, fields: { price, currency: 'NGN' }, explanation: `Update price of ${target} to ₦${price.toLocaleString()}` } }
     }
 
